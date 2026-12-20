@@ -5,6 +5,7 @@ import { CombatAI } from '../src/combatAI.ts';
 import { swordAttackMotionForState } from '../src/vrmAvatar.ts';
 import { AIState, MoveType } from '../src/types.ts';
 import { GAME_PACKS } from '../src/platform/gamePack.ts';
+import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
 import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
 import { chooseStageWeapon, nextWeaponId, stableRunSeed, weaponStatAdjustment, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
@@ -29,6 +30,43 @@ test('VRM hand targets stay on the correct side and within safe reach', () => {
   for (const target of [left, right]) {
     assert.ok(target.y >= 0.12 && target.y <= 0.84);
     assert.ok(target.z >= 0.18 && target.z <= 0.72);
+  }
+});
+
+test('bundled VRMs include complete humanoids and explicit game redistribution permissions', () => {
+  const requiredBones = [
+    'hips', 'spine', 'head', 'leftUpperArm', 'leftLowerArm', 'leftHand',
+    'rightUpperArm', 'rightLowerArm', 'rightHand', 'leftUpperLeg',
+    'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
+  ];
+  for (const model of BUNDLED_VRM_MODELS) {
+    const bytes = readFileSync(new URL(`../public${model.url}`, import.meta.url));
+    assert.equal(bytes.toString('ascii', 0, 4), 'glTF', `${model.fileName} should be a GLB based VRM`);
+    const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as {
+      extensionsUsed?: string[];
+      extensions?: { VRM?: {
+        humanoid?: { humanBones?: Array<{ bone: string; node: number }> };
+        meta?: {
+          allowedUserName?: string;
+          commercialUssageName?: string;
+          violentUssageName?: string;
+          otherPermissionUrl?: string;
+        };
+      } };
+      nodes?: unknown[];
+    };
+    assert.ok(json.extensionsUsed?.includes('VRM'), `${model.fileName} should declare the VRM 0.x extension`);
+    const vrm = json.extensions?.VRM;
+    assert.ok(vrm);
+    const bones = vrm.humanoid?.humanBones ?? [];
+    const boneNames = new Set(bones.map((entry) => entry.bone));
+    assert.ok(bones.length >= 54, `${model.fileName} should retain the full humanoid bone map`);
+    for (const bone of requiredBones) assert.ok(boneNames.has(bone), `${model.fileName} is missing ${bone}`);
+    for (const bone of bones) assert.ok(bone.node >= 0 && bone.node < (json.nodes?.length ?? 0), `${model.fileName} has an invalid ${bone.bone} node`);
+    assert.equal(vrm.meta?.allowedUserName, 'Everyone');
+    assert.equal(vrm.meta?.commercialUssageName, 'Allow');
+    assert.equal(vrm.meta?.violentUssageName, 'Allow');
+    assert.match(vrm.meta?.otherPermissionUrl ?? '', /redistribution=allow.*violent_expression=allow/);
   }
 });
 
