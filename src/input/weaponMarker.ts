@@ -18,6 +18,28 @@ export class MarkerDetector {
     this.luminance = new Uint8Array(width * height);
   }
 
+  /** Detect several separated print markers. `detect` remains the legacy best-hit API. */
+  detectAll(rgba: Uint8ClampedArray, maxMarkers = 4): MarkerPoint[] {
+    if (rgba.length !== this.width * this.height * 4) return [];
+    const work = new Uint8ClampedArray(rgba);
+    const found: MarkerPoint[] = [];
+    for (let n = 0; n < Math.max(1, Math.min(8, maxMarkers)); n++) {
+      const point = this.detect(work);
+      if (!point) break;
+      found.push(point);
+      const cx = Math.round((1 - point.x) * this.width);
+      const cy = Math.round(point.y * this.height);
+      const radius = Math.ceil(point.radius * this.width * 1.8);
+      for (let y = Math.max(0, cy-radius); y < Math.min(this.height, cy+radius); y++) {
+        for (let x = Math.max(0, cx-radius); x < Math.min(this.width, cx+radius); x++) {
+          const i = (y*this.width+x)*4;
+          work[i] = work[i+1] = work[i+2] = 128;
+        }
+      }
+    }
+    return found;
+  }
+
   detect(rgba: Uint8ClampedArray): MarkerPoint | null {
     const { width, height, luminance, runs } = this;
     if (rgba.length !== luminance.length * 4) return null;

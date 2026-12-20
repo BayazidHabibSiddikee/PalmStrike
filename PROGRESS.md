@@ -7,4 +7,5 @@
 - Temporal smoothing keeps raw motion for strike detection; focused marker tests still pass, including brief loss and recovery.
 - `bun run lint`, `bun run test`, `bun run build`, `bun run check:bundle`, `node --check cloudflare/worker.js` and `node scripts/pack-motions.mjs --check` passed after the marker changes. The full test runner passed (72 tests).
 - Added repository guidance and architecture/testing/release notes in `AGENTS.md`, `ARCHITECTURE.md`, `TESTING.md`, `CHANGELOG.md` and `KNOWN_ISSUES.md`.
+- Added `MarkerDetector.detectAll` and verified two separated marker identities in one synthetic frame (5/5 focused marker tests pass).
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.

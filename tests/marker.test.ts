@@ -42,6 +42,24 @@ test('asymmetric marker code identifies supported weapon and estimates in-plane 
   }
 });
 
+test('detectAll returns two separated coded markers in one frame', () => {
+  const a = codedImage('chevalier_sword', 0);
+  const b = codedImage('soulsucker_sword', Math.PI / 2);
+  const frame = new Uint8ClampedArray(320*240*4);
+  for (let i=0;i<frame.length;i+=4) frame[i]=frame[i+1]=frame[i+2]=220, frame[i+3]=255;
+  for (const [source,cx] of [[a,80],[b,240]] as const) {
+    for (let sy=76;sy<164;sy++) for (let sx=116;sx<204;sx++) {
+      if ((sx-160)**2+(sy-120)**2>44**2) continue;
+      const x=sx-160+cx, y=sy;
+      const si=(sy*320+sx)*4, di=(y*320+x)*4;
+      frame[di]=source[si]!; frame[di+1]=source[si+1]!; frame[di+2]=source[si+2]!;
+    }
+  }
+  const points = new MarkerDetector().detectAll(frame);
+  assert.equal(points.length,2);
+  assert.deepEqual(new Set(points.map(p=>p.weaponId)),new Set(['chevalier_sword','soulsucker_sword']));
+});
+
 test('camera pixels detect printed rings across scales and mirror only the preview position', () => {
   const detector = new MarkerDetector();
   for (const [rx, ry] of [[12,12],[17,19],[22,18],[28,28]]) {

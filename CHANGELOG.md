@@ -5,3 +5,4 @@
 - Added marker identity and planar angle decoding, pose smoothing and short tracking-loss hold.
 - Added local Sword Duel auto-selection after a stable high-confidence marker reading.
 - Added synthetic tests for marker identity, angle and tracking behavior.
+- Added multi-marker frame detection while retaining the single-marker API.
