@@ -4,7 +4,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { GamePackId } from './platform/gamePack.ts';
 import { ArenaId, FighterPalette, MoveType } from './types.ts';
 import type { TrackedHands } from './types.ts';
-import { chooseStageWeapon, WEAPONS, WeaponId } from './platform/weaponRegistry.ts';
+import { chooseStageWeapon, WEAPONS, WeaponId, type WeaponDefinition } from './platform/weaponRegistry.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { VrmAvatarController, VrmAvatarInfo } from './vrmAvatar.ts';
 
@@ -37,6 +37,26 @@ export type FighterAnimState =
   | 'get_up'
   | 'ko'
   | 'victory';
+
+/** Convert the two differently oriented asset pivots to the same wrist frame. */
+export function swordAtGrip(scene: THREE.Group, definition: WeaponDefinition, side: 'left' | 'right'): THREE.Group {
+  const model = scene.clone(true);
+  const scale = definition.modelScale * (side === 'left' ? 0.82 : 1);
+  model.scale.setScalar(scale);
+  model.rotation.set(definition.modelPitch, 0, 0);
+  model.position.set(...definition.modelGrip).multiplyScalar(-scale).applyQuaternion(model.quaternion);
+  model.traverse(obj => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    // Soulsucker includes two ground circles for its original turntable.
+    if (obj.name.startsWith('vfx_circle')) {
+      obj.visible = false;
+      return;
+    }
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+  });
+  return model;
+}
 
 export class FighterRig {
   private static readonly weaponModelPromises = new Map<WeaponId, Promise<GLTF>>();
@@ -713,6 +733,7 @@ export class FighterRig {
       this.packPropGroups.sword_duel.splice(0, this.packPropGroups.sword_duel.length, ...this.packPropGroups.sword_duel.filter((group) => !stale.has(group)));
       this.externalWeaponGroups.length = 0;
       this.externalWeaponId = null;
+      for (const group of this.packPropGroups.sword_duel) group.visible = this.packId === 'sword_duel';
     }
     let request = FighterRig.weaponModelPromises.get(requestedWeapon);
     if (!request) {
@@ -730,17 +751,8 @@ export class FighterRig {
         group.userData.externalWeapon = true;
         group.position.set(...definition.gripPosition);
         group.rotation.set(...definition.gripRotation);
-        const model = gltf.scene.clone(true);
-        model.scale.setScalar(definition.modelScale * (side === 'left' ? 0.82 : 1));
-        model.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            mesh.frustumCulled = false;
-          }
-        });
-        group.add(model);
+        group.rotation.z += side === 'left' ? 0.08 : -0.08;
+        group.add(swordAtGrip(gltf.scene, definition, side));
         const defaultParent = side === 'right' ? this.rightElbow : this.leftElbow;
         defaultParent.add(group);
         const prop = { group, parent: defaultParent, side } as const;
@@ -757,7 +769,10 @@ export class FighterRig {
         if (prop.group.parent && this.packPropGroups.sword_duel.includes(prop.group)) prop.group.visible = false;
       }
     } catch {
-      // Keep the original procedural dual blades if the imported mesh fails.
+      // A later stage can retry a transient failure. Never evict a newer request.
+      if (FighterRig.weaponModelPromises.get(requestedWeapon) === request) {
+        FighterRig.weaponModelPromises.delete(requestedWeapon);
+      }
     }
   }
 

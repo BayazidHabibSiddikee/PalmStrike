@@ -47,3 +47,7 @@ The three.ws character-studio and animation-sources folders include Boxing, Punc
 ## Sword audio
 
 Kenney Vleugels, RPG Audio (CC0). The supplied `Game_assets/audio/sfx/kenney_rpg-audio` folder provides knifeSlice for air cuts, metalClick for guard contact and drawKnife2 for parry accents. The three original Ogg files and [license](../public/audio/blades/License.txt) ship together. Only sword mode loads them. Synthesized effects remain available on decode failure.
+
+## Weapon alignment and avatar sizing
+
+Chevalier points along source +Z and Soulsucker along −Y. Each registry entry defines a source grip center and rotation to the common +Y blade axis. Soulsucker’s two turntable effects are hidden. The four original VRMs live in `assets/vrm`, with [texture export details](VRM_CONTENT.md) for the browser copies.

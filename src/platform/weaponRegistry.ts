@@ -11,6 +11,9 @@ export interface WeaponDefinition {
   /** Grip position and Euler rotation, tuned for a right-handed VRM wrist. */
   gripPosition: readonly [number, number, number];
   gripRotation: readonly [number, number, number];
+  /** Source-space center of the handle and rotation to point the tip along +Y. */
+  modelGrip: readonly [number, number, number];
+  modelPitch: number;
   modelScale: number;
   damageMultiplier: number;
   reachMultiplier: number;
@@ -30,6 +33,8 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     animationSet: 'sword_shield',
     gripPosition: [0, -0.38, 0.06],
     gripRotation: [Math.PI * 0.42, 0, 0],
+    modelGrip: [0.0065, 0.029, -0.73],
+    modelPitch: -Math.PI / 2,
     modelScale: 0.46,
     damageMultiplier: 1.12,
     reachMultiplier: 1.28,
@@ -45,7 +50,9 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     animationSet: 'sword_shield',
     gripPosition: [0, -0.38, 0.06],
     gripRotation: [Math.PI * 0.42, 0, 0],
-    modelScale: 0.035,
+    modelGrip: [-0.025, 2.45, 0.024],
+    modelPitch: Math.PI,
+    modelScale: 0.41,
     damageMultiplier: 1.2,
     reachMultiplier: 1.35,
     attackSpeedMultiplier: 0.9,
