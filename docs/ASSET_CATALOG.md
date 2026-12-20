@@ -43,3 +43,7 @@ Full Blender exports live under `assets/motions`. Run `node scripts/pack-motions
 A local search of Documents and Downloads found 79 top-level ZIPs plus six nested ZIP entries. Two files, smb_ep.zip and snake-city.zip, failed ZIP parsing. The five nested archives in Game_assets contain industrial buildings, two copies of NewCity, a trailer and P90 components. None provides a missing melee rig. The sixth contains unrelated project material. Private unrelated filenames are omitted.
 
 The three.ws character-studio and animation-sources folders include Boxing, Punching, DodgingRight, Shoved, HurricaneKick, MmaKick and Great_Sword_Idle FBX candidates. The code license alone does not establish third-party motion rights. No additional files from those projects were bundled. The VRM viewer moves include greetings, running and dance motions. The existing licensed roster remains selected.
+
+## Sword audio
+
+Kenney Vleugels, RPG Audio (CC0). The supplied `Game_assets/audio/sfx/kenney_rpg-audio` folder provides knifeSlice for air cuts, metalClick for guard contact and drawKnife2 for parry accents. The three original Ogg files and [license](../public/audio/blades/License.txt) ship together. Only sword mode loads them. Synthesized effects remain available on decode failure.

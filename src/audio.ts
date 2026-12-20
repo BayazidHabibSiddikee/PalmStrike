@@ -21,7 +21,48 @@ export type AmbianceMode = 'calm' | 'combat' | 'boss';
 const MASTER_GAIN_LEVEL = 0.9;
 const RESUME_MAX_STALE_MS = 250;
 
+const bladeSamples = ['knifeSlice', 'metalClick', 'drawKnife2'] as const;
+type BladeSample = typeof bladeSamples[number];
+
 export class SoundEngine {
+  private bladesActive = false;
+  private readonly bladeBuffers = new Map<BladeSample, AudioBuffer>();
+  private bladeController: AbortController | null = null;
+
+  public setGamePack(pack: GamePackId): void {
+    this.bladesActive = pack === 'sword_duel';
+    if (this.bladesActive && this.ctx) this.loadBlades(this.ctx);
+  }
+
+  private loadBlades(ctx: AudioContext): void {
+    if (this.bladeController || this.bladeBuffers.size === bladeSamples.length) return;
+    const controller = this.bladeController = new AbortController();
+    void Promise.allSettled(bladeSamples.map(async name => {
+      if (this.bladeBuffers.has(name)) return;
+      const response = await fetch('/audio/blades/' + name + '.ogg', { signal: controller.signal });
+      if (!response.ok || controller.signal.aborted) return;
+      const audio = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (!controller.signal.aborted && this.ctx === ctx) this.bladeBuffers.set(name, audio);
+    })).finally(() => {
+      if (this.bladeController === controller) this.bladeController = null;
+    });
+  }
+
+  // Leave the synthesized attack intact when an optional sample is unavailable.
+  private blade(ctx: AudioContext, dest: AudioNode, name: BladeSample, rate: number, level: number): void {
+    if (!this.bladesActive) return;
+    const buffer = this.bladeBuffers.get(name);
+    if (!buffer) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    gain.gain.value = level;
+    source.connect(gain);
+    gain.connect(dest);
+    source.start();
+  }
+
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
@@ -141,6 +182,7 @@ export class SoundEngine {
       this.driveCurve = this.buildDriveCurve(14);
       this.heavyDriveCurve = this.buildDriveCurve(26);
       this.startAmbianceBed();
+      if (this.bladesActive) this.loadBlades(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -350,6 +392,7 @@ export class SoundEngine {
       if (!this.noiseBuffer) return;
       const now = ctx.currentTime;
       const dest = this.routeOutput(ctx, out, pan);
+      this.blade(ctx, dest, 'knifeSlice', pitch, 0.32);
       const jitter = 1 + (Math.random() - 0.5) * 0.08;
 
       const src = ctx.createBufferSource();
@@ -750,6 +793,7 @@ export class SoundEngine {
     this.withAudio((ctx, out) => {
       const now = ctx.currentTime;
       const dest = this.routeOutput(ctx, out, pan);
+      this.blade(ctx, dest, 'metalClick', strong ? 0.82 : 1, 0.45);
       const jitter = 1 + (Math.random() - 0.5) * 0.05;
 
       // 1. Damped forearm impact thud
@@ -1022,6 +1066,7 @@ export class SoundEngine {
     this.withAudio((ctx, out) => {
       const now = ctx.currentTime;
       const dest = this.routeOutput(ctx, out, pan);
+      this.blade(ctx, dest, 'drawKnife2', 1.15, 0.48);
       // Resonant crystalline-bronze perfect parry ring
       [587.33, 880, 1318.51, 2093].forEach((f, idx) => {
         const osc = ctx.createOscillator();
@@ -1291,6 +1336,9 @@ export class SoundEngine {
   }
 
   public dispose(): void {
+    this.bladeController?.abort();
+    this.bladeController = null;
+    this.bladeBuffers.clear();
     if (this.ambiancePulseTimer !== null) {
       window.clearInterval(this.ambiancePulseTimer);
       this.ambiancePulseTimer = null;

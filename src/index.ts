@@ -402,6 +402,7 @@ class PalmStrikeScript extends xb.Script {
       this.textures,
       { name: 'PlayerFighter', scale: 1.0 },
     );
+    this.sound.setGamePack(this.gamePack);
     this.playerRig.setGamePack(this.gamePack);
     this.add(this.playerRig.root);
 
@@ -822,7 +823,7 @@ class PalmStrikeScript extends xb.Script {
       onServerCreateRoom: (mode, gamePack) => {
         this.sound.unlock();
         this.requestCameraThen(() => {
-          this.gamePack = gamePack;
+          this.setGamePack(gamePack);
           this.authClient.connectAndJoin({
             action: 'create',
             mode,
@@ -1335,6 +1336,7 @@ class PalmStrikeScript extends xb.Script {
 
   private setGamePack(pack: GamePackId): void {
     this.gamePack = pack;
+    this.sound.setGamePack(pack);
     this.playerRig?.setGamePack(pack);
     this.enemyRig?.setGamePack(pack);
     for (const rig of this.remoteRigs.values()) rig.setGamePack(pack);
@@ -2737,7 +2739,7 @@ class PalmStrikeScript extends xb.Script {
           : move === MoveType.RIGHT_PUNCH
             ? -0.25
             : 0;
-      this.sound.playHit(enemyVariant, this.mode === 'versus' ? this.enemyComboCount : 1, enemyPan);
+      this.sound.playPackStrike(this.gamePack, enemyVariant, this.mode === 'versus' ? this.enemyComboCount : 1, enemyPan);
       this.spawnWorldPopup(
         impactPos,
         `-${dmg}`,
@@ -2999,7 +3001,9 @@ class PalmStrikeScript extends xb.Script {
         (this.voiceChat?.isJoined || this.voiceChat?.getState().status === 'connecting')) {
       void this.voiceChat.leave();
     }
-    this.gamePack = srv.gamePack;
+    if (srv.connected && srv.fighters.length && this.gamePack !== srv.gamePack) {
+      this.setGamePack(srv.gamePack);
+    }
     if (srv.mode === '1v1') {
       const nextPlayerRounds = srv.selfTeam === 'blue' ? srv.blueScore : srv.redScore;
       const nextEnemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
@@ -3092,7 +3096,7 @@ class PalmStrikeScript extends xb.Script {
         this.sound.playKo();
         this.particles.spawnRing(this._scratchA, 0xff5a3c, 4.8);
       } else {
-        this.sound.playHit('right', 2, 0);
+        this.sound.playPackStrike(srv.gamePack, 'right', 2, 0);
         this.particles.spawnBurst(this._scratchA, 0xffbe55, 14, 4.0, 0.9);
       }
       if (ev.attackerId === srv.selfId && (ev.kind === 'hit' || ev.kind === 'break' || ev.kind === 'ko')) {
@@ -4012,6 +4016,7 @@ class PalmStrikeScript extends xb.Script {
       style.gloveColor,
       style.auraColor,
     );
+    this.sound.setGamePack(replay.gamePack);
     this.playerRig.setGamePack(replay.gamePack);
     this.enemyRig.setGamePack(replay.gamePack);
     this.enemyRig.root.visible = true;
@@ -4041,6 +4046,7 @@ class PalmStrikeScript extends xb.Script {
       this.loadArena(this.replayReturnArenaId);
     }
     this.applyPlayerCustomization();
+    this.sound.setGamePack(this.gamePack);
     this.playerRig.setGamePack(this.gamePack);
     this.enemyRig.setGamePack(this.gamePack);
     this.resetPositions();
@@ -4114,7 +4120,7 @@ class PalmStrikeScript extends xb.Script {
         this.replayDirectorTimer = 1.8;
       }
     } else {
-      this.sound.playHit(ev.kind === 'crit' ? 'heavy' : 'right', 2, ev.pan ?? 0);
+      this.sound.playPackStrike(this.activeReplay?.gamePack ?? this.gamePack, ev.kind === 'crit' ? 'heavy' : 'right', 2, ev.pan ?? 0);
       this.particles.spawnBurst(this._scratchA, ev.color ?? 0xffbe55, 14, 4.0, 0.9);
     }
   }
