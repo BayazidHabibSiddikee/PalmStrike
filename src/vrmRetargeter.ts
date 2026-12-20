@@ -249,7 +249,6 @@ export class VrmSkeletalRetargeter {
     animState: FighterAnimState,
     progress: number,
     moveSpeed: number,
-    trackedHands?: TrackedHands | null,
   ): void {
     this.time += dt;
     const t = this.time;
@@ -260,22 +259,6 @@ export class VrmSkeletalRetargeter {
     const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
 
     const spec = this.evaluatePose(animState, p, t, moveSpeed);
-    const applyTrackedHand = (side: 'left' | 'right'): void => {
-      const hand = trackedHands?.[side];
-      if (!hand?.valid) return;
-      const target = trackedHandToVrmTarget(side, hand);
-      const base = side === 'left' ? spec.leftTarget : spec.rightTarget;
-      const confidence = Math.max(0, Math.min(1, hand.confidence));
-      base[0] += (target.x - base[0]) * confidence;
-      base[1] += (target.y - base[1]) * confidence;
-      base[2] += (target.z - base[2]) * confidence;
-      const curl = hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92;
-      if (side === 'left') spec.leftFistCurl += (curl - spec.leftFistCurl) * confidence;
-      else spec.rightFistCurl += (curl - spec.rightFistCurl) * confidence;
-    };
-    applyTrackedHand('left');
-    applyTrackedHand('right');
-
     // 1. Hips & Spine chain
     const hips = this.bones.get('hips');
     if (hips) {
@@ -374,7 +357,7 @@ export class VrmSkeletalRetargeter {
       );
     }
 
-    this.vrm.update(dt);
+
   }
 
   private evaluatePose(
@@ -863,47 +846,49 @@ export class VrmSkeletalRetargeter {
     }
   }
 
-  /** Reapply webcam-controlled arms after a motion clip has driven the body. */
+  // The clip and the camera need independent filters. Mixing guard into
+  // the camera target every frame prevents the hand reaching its target.
+  private readonly cameraTargets = {
+    left: new THREE.Vector3(0.16, 0.44, 0.44),
+    right: new THREE.Vector3(-0.17, 0.42, 0.34),
+  };
+  private readonly cameraWeights = { left: 0, right: 0 };
+
   public applyTrackedHands(
     dt: number,
     animState: FighterAnimState,
     progress: number,
     moveSpeed: number,
-    trackedHands: TrackedHands,
+    trackedHands?: TrackedHands | null,
   ): void {
-    const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
+    if (!trackedHands?.left?.valid && !trackedHands?.right?.valid &&
+        !this.cameraWeights.left && !this.cameraWeights.right) return;
     const spec = this.evaluatePose(animState, Math.max(0, Math.min(1, progress)), this.time, moveSpeed);
-    const resolveTarget = (side: 'left' | 'right'): [number, number, number] => {
-      const target = side === 'left' ? spec.leftTarget : spec.rightTarget;
-      const hand = trackedHands[side];
-      if (!hand?.valid) return target;
-      const mapped = trackedHandToVrmTarget(side, hand);
-      const confidence = Math.max(0, Math.min(1, hand.confidence));
-      return [
-        target[0] + (mapped.x - target[0]) * confidence,
-        target[1] + (mapped.y - target[1]) * confidence,
-        target[2] + (mapped.z - target[2]) * confidence,
-      ];
-    };
-    const left = resolveTarget('left');
-    const right = resolveTarget('right');
-    this._leftTarget.set(left[0], left[1], left[2]);
-    this._rightTarget.set(right[0], right[1], right[2]);
-    this._filteredLeftTarget.lerp(this._leftTarget, blend);
-    this._filteredRightTarget.lerp(this._rightTarget, blend);
-    this.vrm.scene.updateMatrixWorld(true);
-    this.solveArmIK('left', this._filteredLeftTarget, spec.leftPole, spec.leftWristRoll, blend);
-    this.solveArmIK('right', this._filteredRightTarget, spec.rightPole, spec.rightWristRoll, blend);
-    const leftHand = trackedHands.left;
-    const rightHand = trackedHands.right;
-    const leftCurl = leftHand?.valid
-      ? leftHand.pose === 'palm' ? 0.08 : leftHand.pose === 'neutral' ? 0.45 : 0.92
-      : spec.leftFistCurl;
-    const rightCurl = rightHand?.valid
-      ? rightHand.pose === 'palm' ? 0.08 : rightHand.pose === 'neutral' ? 0.45 : 0.92
-      : spec.rightFistCurl;
-    this.applyFingers('left', leftCurl, blend);
-    this.applyFingers('right', rightCurl, blend);
+    const blend = 1 - Math.exp(-18 * Math.min(dt, 0.05));
+    for (const side of ['left', 'right'] as const) {
+      const hand = trackedHands?.[side];
+      const target = this.cameraTargets[side];
+      const confidence = hand?.valid ? Math.max(0, Math.min(1, hand.confidence)) : 0;
+      const weight = this.cameraWeights[side] += (confidence - this.cameraWeights[side]) * blend;
+      const left = side === 'left';
+      const fallback = left ? spec.leftTarget : spec.rightTarget;
+      if (weight < 0.001) {
+        this.cameraWeights[side] = 0;
+        target.set(...fallback);
+        continue;
+      }
+      if (hand?.valid) {
+        const mapped = trackedHandToVrmTarget(side, hand);
+        target.lerp(this._vTmpA.set(mapped.x, mapped.y, mapped.z), blend);
+      } else {
+        target.lerp(this._vTmpA.set(...fallback), blend);
+      }
+      this.solveArmIK(side, target, left ? spec.leftPole : spec.rightPole,
+        left ? spec.leftWristRoll : spec.rightWristRoll, weight);
+      if (hand?.valid) {
+        this.applyFingers(side, hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92, weight);
+      }
+    }
   }
 
   public dispose(): void {
@@ -920,33 +905,28 @@ export function retargetAnimationClipToVrm(
   vrm: VRM,
   options: {
     sourceRig?: THREE.Object3D;
+    mirror?: boolean;
     sourceRestQuaternions?: ReadonlyMap<string, THREE.Quaternion>;
     includeBones?: ReadonlySet<VRMHumanBoneName>;
   } = {},
 ): THREE.AnimationClip {
   const tracks: THREE.KeyframeTrack[] = [];
-  const aliasMap: Array<[RegExp, VRMHumanBoneName]> = [
-    [/hips|pelvis/i, 'hips'],
-    [/spine2|upperchest/i, 'upperChest'],
-    [/spine1|chest/i, 'chest'],
-    [/spine/i, 'spine'],
-    [/neck/i, 'neck'],
-    [/head/i, 'head'],
-    [/left.*shoulder|shoulder.*l|clavicle.*l/i, 'leftShoulder'],
-    [/left.*(upperarm|arm)|upperarm.*l/i, 'leftUpperArm'],
-    [/left.*(forearm|lowerarm)|forearm.*l/i, 'leftLowerArm'],
-    [/left.*hand|hand.*l/i, 'leftHand'],
-    [/right.*shoulder|shoulder.*r|clavicle.*r/i, 'rightShoulder'],
-    [/right.*(upperarm|arm)|upperarm.*r/i, 'rightUpperArm'],
-    [/right.*(forearm|lowerarm)|forearm.*r/i, 'rightLowerArm'],
-    [/right.*hand|hand.*r/i, 'rightHand'],
-    [/left.*(upleg|thigh|upperleg)|thigh.*l/i, 'leftUpperLeg'],
-    [/left.*(leg|shin|calf|lowerleg)|calf.*l/i, 'leftLowerLeg'],
-    [/left.*foot|foot.*l/i, 'leftFoot'],
-    [/right.*(upleg|thigh|upperleg)|thigh.*r/i, 'rightUpperLeg'],
-    [/right.*(leg|shin|calf|lowerleg)|calf.*r/i, 'rightLowerLeg'],
-    [/right.*foot|foot.*r/i, 'rightFoot'],
-  ];
+  const aliases = new Map<string, VRMHumanBoneName>();
+  for (const bone of CORE_BONES) aliases.set(bone.toLowerCase(), bone);
+  aliases.set('pelvis', 'hips');
+  aliases.set('spine1', 'chest');
+  aliases.set('spine2', 'upperChest');
+  for (const side of ['left', 'right'] as const) {
+    aliases.set(side + 'arm', `${side}UpperArm`);
+    aliases.set(side + 'forearm', `${side}LowerArm`);
+    aliases.set(side + 'upleg', `${side}UpperLeg`);
+    aliases.set(side + 'leg', `${side}LowerLeg`);
+    aliases.set(side + 'thigh', `${side}UpperLeg`);
+    aliases.set(side + 'calf', `${side}LowerLeg`);
+    aliases.set(side + 'shin', `${side}LowerLeg`);
+    aliases.set(side + 'clavicle', `${side}Shoulder`);
+  }
+  const bound = new Set<VRMHumanBoneName>();
 
   for (const track of clip.tracks) {
     const dot = track.name.indexOf('.');
@@ -957,14 +937,15 @@ export function retargetAnimationClipToVrm(
     // owns root motion, while the imported clip supplies skeletal locomotion.
     if (prop !== 'quaternion') continue;
 
-    let mapped: VRMHumanBoneName | null = null;
-    for (const [pattern, targetName] of aliasMap) {
-      if (pattern.test(rawBone)) {
-        mapped = targetName;
-        break;
-      }
-    }
-    if (!mapped) continue;
+    // Match complete joint names. Control bones, fingers and end sites
+    // must never compete for the wrist, elbow or head binding.
+    let key = rawBone.toLowerCase().replace(/^mixamorig\d*:?/, '')
+      .replace(/_\d+$/, '').replace(/^(.*)[_-](left|right|l|r)$/, (_, bone, side) =>
+        (side.startsWith('l') ? 'left' : 'right') + bone).replace(/[_-]/g, '');
+    if (options.mirror) key = key.replace(/^(left|right)/, side => side === 'left' ? 'right' : 'left');
+    const mapped = aliases.get(key);
+    if (!mapped || bound.has(mapped)) continue;
+    bound.add(mapped);
 
     const normNode = vrm.humanoid.getNormalizedBoneNode(mapped);
     if (!normNode) continue;
@@ -973,15 +954,21 @@ export function retargetAnimationClipToVrm(
     const sourceNode = options.sourceRig?.getObjectByName(rawBone);
     const sourceRest = options.sourceRestQuaternions?.get(rawBone) ?? sourceNode?.quaternion;
     if (track instanceof THREE.QuaternionKeyframeTrack && sourceRest) {
-      // Transfer animated rotation deltas from the source rest pose onto the
-      // normalized VRM rest pose, rather than copying source absolute rotations.
-      const sourceRestInverse = sourceRest.clone().invert();
-      const targetRest = normNode.quaternion.clone();
+      // Express the local rotation change in the source rest-world basis.
+      // Normalized VRM bones rest at identity, even if the avatar is already
+      // moving when this asynchronous clip finishes loading.
+      const parentRest = new THREE.Quaternion();
+      sourceNode?.parent?.getWorldQuaternion(parentRest);
+      const inverseWorldRest = parentRest.clone().multiply(sourceRest).invert();
       const values = new Float32Array(track.values.length);
       const sample = new THREE.Quaternion();
       for (let offset = 0; offset < track.values.length; offset += 4) {
         sample.fromArray(track.values, offset);
-        sample.premultiply(sourceRestInverse).premultiply(targetRest).normalize();
+        sample.premultiply(parentRest).multiply(inverseWorldRest).normalize();
+        if (options.mirror) {
+          sample.y = -sample.y;
+          sample.z = -sample.z;
+        }
         sample.toArray(values, offset);
       }
       tracks.push(new THREE.QuaternionKeyframeTrack(`${normNode.name}.${prop}`, track.times, values));
