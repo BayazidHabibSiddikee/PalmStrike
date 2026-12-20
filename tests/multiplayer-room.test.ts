@@ -269,6 +269,70 @@ test('team battle damage ignores teammates and still hits an opposing fighter', 
   assert.ok((fighters.find((fighter) => fighter.id === enemy.id)?.hp ?? 100) < 100);
 });
 
+test('4v4 awards team points for a knockout and respawns the defeated fighter', async () => {
+  await startServer();
+  const players = await Promise.all(Array.from({ length: 8 }, () => openSocket()));
+  const created = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
+  players[0]!.send(JSON.stringify({ type: 'create_room', mode: '4v4', name: 'Red Striker' }));
+  const lobby = await created;
+  for (let index = 1; index < players.length; index++) {
+    const hostState = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === index + 1);
+    const guestState = waitForRoomState(players[index]!, (state) => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === index + 1);
+    players[index]!.send(JSON.stringify({ type: 'join_room', roomCode: lobby.roomCode, name: `Battle Fighter ${index + 1}` }));
+    await Promise.all([hostState, guestState]);
+  }
+
+  const startedWait = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  players[0]!.send(JSON.stringify({ type: 'start_match' }));
+  let current = await startedWait;
+  const hostId = String(current.hostId);
+  const firstTarget = (current.fighters as Array<{ id: string; team: string; hp: number }>)
+    .find((fighter) => fighter.team === 'blue');
+  assert.ok(firstTarget);
+  const targetSocket = players[(current.fighters as Array<{ id: string }>).findIndex((fighter) => fighter.id === firstTarget.id)];
+  assert.ok(targetSocket);
+  targetSocket.send(JSON.stringify({
+    type: 'input', moveX: 0, moveZ: 1, action: 'none', pressed: false,
+    blocking: false, strongGuard: false,
+  }));
+
+  let targetHp = firstTarget.hp;
+  for (let strike = 0; strike < 9; strike++) {
+    const attacker = (current.fighters as Array<{ id: string; move: string }>).find((fighter) => fighter.id === hostId);
+    if (attacker?.move !== 'none') {
+      current = await waitForRoomState(players[0]!, (state) =>
+        (state.fighters as Array<{ id: string; move: string }>).find((fighter) => fighter.id === hostId)?.move === 'none',
+      );
+    }
+    const before = targetHp;
+    const hit = waitForRoomStateLong(players[0]!, (state) => {
+      const target = (state.fighters as Array<{ id: string; hp: number; ko: boolean }>).find((fighter) => fighter.id === firstTarget.id);
+      return !!target && (target.hp < before || target.ko);
+    }, 2_500);
+    players[0]!.send(JSON.stringify({
+      type: 'input', moveX: 0, moveZ: 0, action: 'heavy_strike', pressed: true,
+      blocking: false, strongGuard: false,
+    }));
+    current = await hit;
+    const target = (current.fighters as Array<{ id: string; hp: number; ko: boolean }>).find((fighter) => fighter.id === firstTarget.id)!;
+    targetHp = target.hp;
+    if (target.ko) break;
+  }
+
+  const knockedOut = (current.fighters as Array<{ id: string; hp: number; ko: boolean; deaths: number }>).find((fighter) => fighter.id === firstTarget.id);
+  const striker = (current.fighters as Array<{ id: string; kills: number }>).find((fighter) => fighter.id === hostId);
+  assert.ok(knockedOut?.ko && knockedOut.deaths === 1, 'the opposing fighter should be knocked out once');
+  assert.equal(current.redScore, 1);
+  assert.equal(striker?.kills, 1);
+
+  const respawned = await waitForRoomStateLong(players[0]!, (state) => {
+    const target = (state.fighters as Array<{ id: string; hp: number; ko: boolean }>).find((fighter) => fighter.id === firstTarget.id);
+    return !!target && !target.ko && target.hp === 100;
+  }, 4_000);
+  assert.equal((respawned.fighters as Array<{ id: string; hp: number; ko: boolean }>).find((fighter) => fighter.id === firstTarget.id)?.ko, false);
+  assert.equal(respawned.redScore, 1, 'respawning should preserve the team score');
+});
+
 test('1v1 duel completes best-of-three rounds and ends after two round wins', async () => {
   await startServer();
   const [host, guest] = await Promise.all([openSocket(), openSocket()]);
