@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
@@ -98,6 +99,8 @@ export function buildArenaEnvironment(
 ): BuiltArena {
   const cfg = ARENAS[arenaId];
   const group = new THREE.Group();
+  let disposed = false;
+  const importedAssets: THREE.Object3D[] = [];
   group.name = `Arena_${arenaId}`;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -261,10 +264,12 @@ export function buildArenaEnvironment(
     ropeRing.position.y = 0.84;
     group.add(ropeRing);
 
-    // Thatched training dojo house in background
-    const house = new THREE.Group();
-    house.position.set(-4.2, 0, -10.5);
-    house.rotation.y = 0.35;
+    // Original Blender-authored dojo. Keep a procedural stand-in visible until
+    // the GLB is ready so a slow or unavailable asset request never leaves an
+    // empty part of the arena.
+    const fallbackHouse = new THREE.Group();
+    fallbackHouse.position.set(-4.2, 0, -10.5);
+    fallbackHouse.rotation.y = 0.35;
     const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xded3be, roughness: 0.92 }));
     const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x705136, roughness: 0.94 }));
     const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.6, 2.8, 3.8)), wallMat);
@@ -276,8 +281,34 @@ export function buildArenaEnvironment(
     roof.castShadow = true;
     const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 2.0, 0.12)), woodMat);
     door.position.set(0, 1.0, 1.9);
-    house.add(body, roof, door);
-    group.add(house);
+    fallbackHouse.add(body, roof, door);
+    group.add(fallbackHouse);
+
+    new GLTFLoader().load(
+      '/models/village-dojo.glb',
+      (gltf) => {
+        if (disposed) {
+          disposeImportedAsset(gltf.scene);
+          return;
+        }
+        gltf.scene.position.set(-4.2, 0, -10.5);
+        gltf.scene.rotation.y = 0.35;
+        gltf.scene.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.frustumCulled = false;
+        });
+        importedAssets.push(gltf.scene);
+        group.remove(fallbackHouse);
+        group.add(gltf.scene);
+      },
+      undefined,
+      () => {
+        // Retain the stand-in if the static model was omitted from a deployment.
+      },
+    );
 
     // Wing-chun wooden training dummy off to the side
     const dummyPost = new THREE.Group();
@@ -620,8 +651,26 @@ export function buildArenaEnvironment(
     ambientDrifter,
     update,
     dispose: () => {
+      disposed = true;
+      for (const asset of importedAssets) disposeImportedAsset(asset);
+      importedAssets.length = 0;
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },
   };
+}
+
+function disposeImportedAsset(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    geometries.add(mesh.geometry);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      materials.add(material);
+    }
+  });
+  for (const geometry of geometries) geometry.dispose();
+  for (const material of materials) material.dispose();
 }
