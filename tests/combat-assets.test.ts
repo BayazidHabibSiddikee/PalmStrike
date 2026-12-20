@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
+import { swordAttackMotionForState } from '../src/vrmAvatar.ts';
 import { AIState, MoveType } from '../src/types.ts';
 import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
 import { chooseStageWeapon, nextWeaponId, stableRunSeed, WEAPONS } from '../src/platform/weaponRegistry.ts';
@@ -105,6 +106,15 @@ test('stage weapon selection is reproducible and supplied models retain CC-BY me
     const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { asset?: { extras?: { license?: string } } };
     assert.match(json.asset?.extras?.license ?? '', /CC-BY-4\.0/);
   }
+});
+
+test('sword duel strikes select the supplied sword animation clips', () => {
+  assert.equal(swordAttackMotionForState('left_punch'), 'sword:sword_and_shield_slash');
+  assert.equal(swordAttackMotionForState('right_punch'), 'sword:sword_and_shield_slash_variant_2');
+  assert.equal(swordAttackMotionForState('heavy_strike'), 'sword:sword_and_shield_attack');
+  assert.equal(swordAttackMotionForState('finisher'), 'sword:sword_and_shield_attack_variant_3');
+  assert.equal(swordAttackMotionForState('special'), 'sword:sword_and_shield_attack_variant_3');
+  assert.equal(swordAttackMotionForState('block'), null);
 });
 
 test('high difficulty AI enters its second boss phase below half health', () => {

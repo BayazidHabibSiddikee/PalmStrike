@@ -19,6 +19,15 @@ import {
 
 export type VrmAnimState = FighterAnimState;
 
+/** Uses the supplied blade animations for sword attacks, not the unarmed axe drills. */
+export function swordAttackMotionForState(state: VrmAnimState): string | null {
+  if (state === 'left_punch') return 'sword:sword_and_shield_slash';
+  if (state === 'right_punch') return 'sword:sword_and_shield_slash_variant_2';
+  if (state === 'heavy_strike') return 'sword:sword_and_shield_attack';
+  if (state.startsWith('finisher') || state === 'special') return 'sword:sword_and_shield_attack_variant_3';
+  return null;
+}
+
 export interface VrmAvatarInfo {
   name: string;
   sourceLabel: string;
@@ -512,10 +521,8 @@ export class VrmAvatarController {
         if (moveZ < -0.16) return 'sword:sword_and_shield_walk_variant_2';
         return speed > 0.76 ? 'sword:sword_and_shield_run' : 'sword:sword_and_shield_walk';
       }
-      if (state === 'left_punch') return 'axe:standing_melee_attack_backhand';
-      if (state === 'right_punch') return 'axe:standing_melee_attack_horizontal';
-      if (state === 'heavy_strike') return 'axe:standing_melee_attack_downward';
-      if (state.startsWith('finisher') || state === 'special') return 'axe:standing_melee_combo_attack_ver_1';
+      const swordAttack = swordAttackMotionForState(state);
+      if (swordAttack) return swordAttack;
       if (state === 'victory') return 'sword:sword_and_shield_turn';
       return 'sword:sword_and_shield_idle';
     }
