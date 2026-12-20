@@ -64,7 +64,8 @@ for (const side of ['left', 'right'] as const) {
     assert.equal(sample(150, 0.48)?.swing, true);
     assert.equal(sample(195, 0.55)?.swing, false);
     assert.equal(sample(240, 0.6)?.swing, false);
-    assert.equal(tracker.update(null, null, null, 300), null);
+    assert.equal(tracker.update(null, null, null, 300)?.swing, false);
+    assert.equal(tracker.update(null, null, null, 500), null);
     assert.equal(sample(355, 0.45)?.swing, false);
     assert.equal(tracker.update({ x: 0.5, y: 0.5, radius: 0.05 }, hand, hand, 410), null);
   });

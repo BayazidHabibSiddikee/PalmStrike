@@ -4,4 +4,7 @@
 - Added asymmetric weapon code marks to `public/weapon-marker.svg`.
 - Detector decodes the two registered sword IDs and estimates in-plane angle.
 - `node --import tsx --test tests/marker.test.ts` passed 4 tests, including both identities at 0, 45, 90 and 180 degrees.
+- Temporal smoothing keeps raw motion for strike detection; focused marker tests still pass, including brief loss and recovery.
+- `bun run lint`, `bun run test`, `bun run build`, `bun run check:bundle`, `node --check cloudflare/worker.js` and `node scripts/pack-motions.mjs --check` passed after the marker changes. The full test runner passed (72 tests).
+- Added repository guidance and architecture/testing/release notes in `AGENTS.md`, `ARCHITECTURE.md`, `TESTING.md`, `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.

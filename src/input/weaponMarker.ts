@@ -114,29 +114,50 @@ export class MarkerDetector {
 
 export class MarkerTracker {
   private last: { point: MarkerPoint; time: number; side: AnatomicalHandSide } | null = null;
+  private filtered: MarkerPoint | null = null;
+  private missingSince = -1;
   private armed = false;
   private stillSince = -1;
   reset(): void {
     this.last = null;
+    this.filtered = null;
+    this.missingSince = -1;
     this.armed = false;
     this.stillSince = -1;
   }
 
   update(point: MarkerPoint | null, left: MarkerGrip | null, right: MarkerGrip | null, now: number): WeaponMarker | null {
-    if (!point) { this.reset(); return null; }
+    if (!point) {
+      if (this.missingSince < 0) this.missingSince = now;
+      if (this.last && now - this.missingSince <= 120) {
+        return { ...this.filtered!, side: this.last.side, speed: 0, swing: false };
+      }
+      this.reset();
+      return null;
+    }
+    const detectedPoint = point;
+    this.missingSince = -1;
     const distance = (grip: MarkerGrip | null) => grip && grip.confidence >= 0.65
-      ? Math.hypot(point.x - grip.x, point.y - grip.y) : Infinity;
+      ? Math.hypot(detectedPoint.x - grip.x, detectedPoint.y - grip.y) : Infinity;
     const l = distance(left), r = distance(right);
     if (Math.min(l, r) > 0.27 || Math.abs(l - r) < 0.045) { this.reset(); return null; }
     const side = l < r ? 'left' : 'right';
+    this.filtered = this.filtered
+      ? { ...detectedPoint, x: this.filtered.x + (detectedPoint.x - this.filtered.x) * 0.42,
+          y: this.filtered.y + (detectedPoint.y - this.filtered.y) * 0.42,
+          radius: this.filtered.radius + (detectedPoint.radius - this.filtered.radius) * 0.35 }
+      : { ...detectedPoint };
+    point = this.filtered;
     const last = this.last;
-    this.last = { point: { ...point }, side, time: now };
+    this.last = { point: { ...detectedPoint }, side, time: now };
     if (!last || side !== last.side || now - last.time > 175 || now <= last.time) {
       this.armed = false;
       this.stillSince = now;
       return { ...point, side, speed: 0, swing: false };
     }
-    const delta = Math.hypot(point.x - last.point.x, point.y - last.point.y);
+    // Keep strike velocity on raw detections. Filtering is for pose stability
+    // and must not erase a fast real swing.
+    const delta = Math.hypot(detectedPoint.x - last.point.x, detectedPoint.y - last.point.y);
     const speed = delta * 1000 / Math.max(25, now - last.time);
     if (speed < 0.32) {
       if (this.stillSince < 0) this.stillSince = now;
