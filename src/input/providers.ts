@@ -139,19 +139,22 @@ export class WebcamHandProvider implements InputProvider {
     }
 
     const snap = this.gesture.getSnapshot();
-    const actions = this.queuedActions.splice(0, this.queuedActions.length);
+    // A frozen video frame must not keep walking or replay a queued strike.
+    const stale = nowMs - snap.timestamp > 300;
+    const queued = this.queuedActions.splice(0, this.queuedActions.length);
+    const actions = stale ? queued.filter(event => !event.pressed) : queued;
     return {
       timestamp: nowMs,
-      moveX: snap.moveX,
-      moveZ: snap.moveZ,
+      moveX: stale ? 0 : snap.moveX,
+      moveZ: stale ? 0 : snap.moveZ,
       aimYaw: 0,
-      leftIntensity: snap.leftPower,
-      rightIntensity: snap.rightPower,
+      leftIntensity: stale ? 0 : snap.leftPower,
+      rightIntensity: stale ? 0 : snap.rightPower,
       guardHeld: this.guardHeld,
       strongGuardHeld: this.strongGuardHeld,
       actions,
       rawPoses: { left: snap.leftPose, right: snap.rightPose },
-      trackedHands: snap.trackedHands,
+      trackedHands: stale ? undefined : snap.trackedHands,
     };
   }
 

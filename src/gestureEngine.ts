@@ -57,7 +57,11 @@ export class GestureEngine {
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
-  private lastPunchTime = 0;
+  private previousDetectionMs = -Infinity;
+  private lastPunchTime = -Infinity;
+  private leftArmed = true;
+  private rightArmed = true;
+  private specialHeld = false;
   private holdLabel = '';
   private holdLabelUntil = 0;
   private lastSnapshot: GestureSnapshot = {
@@ -277,6 +281,9 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
+    this.lastPunchTime = -Infinity;
+    this.leftArmed = this.rightArmed = true;
+    this.specialHeld = false;
     this.displayLandmarks.clear();
     this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
@@ -397,6 +404,10 @@ export class GestureEngine {
       return;
     }
 
+    this.processLandmarks(result, now);
+  }
+
+  private processLandmarks(result: ReturnType<HandLandmarker['detectForVideo']>, now: number): void {
     const hands = result.landmarks ?? [];
     const handedness = result.handedness ?? [];
 
@@ -474,7 +485,7 @@ export class GestureEngine {
       let smoothedScale = rawScale;
       let smoothX = cx;
       let smoothY = cy;
-      if (prev && now - prev.time < 550) {
+      if (prev && prev.time === this.previousDetectionMs && now - prev.time < 180) {
         const dt = Math.max(0.025, (now - prev.time) / 1000);
         const moveBlend = 1 - Math.exp(-dt * 18);
         smoothX = prev.x + (cx - prev.x) * moveBlend;
@@ -520,6 +531,7 @@ export class GestureEngine {
         rightConfidence = handedness[assigned.indexOf(entry)]?.[0]?.score ?? 0.8;
       }
     }
+    this.previousDetectionMs = now;
     const avgHandScale = handScaleCount > 0 ? handScaleSum / handScaleCount : 0;
     const peakThrustVel = Math.max(0, leftRelScaleVel, rightRelScaleVel);
 
@@ -529,6 +541,7 @@ export class GestureEngine {
         const prev = this.prevHands.get(side);
         if (prev && now - prev.time > 600) {
           this.prevHands.delete(side);
+          this.displayLandmarks.delete(side);
         }
       }
     }
@@ -608,19 +621,24 @@ export class GestureEngine {
     const moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
     const moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
 
-    const leftCanPunch =
-      !!leftLm && ((leftFist && leftPower >= 1.0) || (leftPose === 'neutral' && leftPower >= 1.45));
-    const rightCanPunch =
-      !!rightLm && ((rightFist && rightPower >= 1.0) || (rightPose === 'neutral' && rightPower >= 1.45));
+    // A single sweep can outlast the cooldown. Require a quieter sample
+    // before that same hand can start another strike.
+    if (leftPower < 0.55 || leftOpen) this.leftArmed = true;
+    if (rightPower < 0.55 || rightOpen) this.rightArmed = true;
+    const leftCanPunch = this.leftArmed && leftConfidence >= 0.35 &&
+      ((leftFist && leftPower >= 1) || (leftPose === 'neutral' && leftPower >= 1.45));
+    const rightCanPunch = this.rightArmed && rightConfidence >= 0.35 &&
+      ((rightFist && rightPower >= 1) || (rightPose === 'neutral' && rightPower >= 1.45));
+    if (leftCanPunch) this.leftArmed = false;
+    if (rightCanPunch) this.rightArmed = false;
 
-    if (
-      cooldownOk &&
-      bothHigh &&
-      (leftFist || rightFist) &&
-      leftPose !== 'palm' &&
-      rightPose !== 'palm' &&
-      handDist < 0.42
-    ) {
+    const specialPose = bothHigh && (leftFist || rightFist) &&
+      leftPose !== 'palm' && rightPose !== 'palm' && handDist < 0.42;
+    const newSpecial = specialPose && !this.specialHeld;
+    if (bothHandsTracked) this.specialHeld = specialPose;
+    else if (!this.prevHands.size) this.specialHeld = false;
+
+    if (cooldownOk && newSpecial) {
       move = MoveType.SPECIAL;
       label = 'SPECIAL!';
       isEdge = true;
