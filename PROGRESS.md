@@ -15,4 +15,5 @@
 - Audited model assets and `gestureEngine.ts`: only the Apache-2.0 MediaPipe Hand Landmarker is bundled, with GPU then CPU fallback and two-hand input. No weapon detection model or labelled weapon dataset exists. Architecture and blocker docs now state that markerless detection needs an independently evaluated model and dataset.
 - Camera video-track termination now stops tracking, clears stale hand/marker state and reports `Camera Disconnected` through the existing app recovery callback. Lint and all 74 automated tests pass.
 - Centralized camera startup error mapping, including `SecurityError` and `OverconstrainedError`; focused camera and webcam tests pass 11/11. One parallel full-suite run timed out in two multiplayer tests; the isolated multiplayer suite then passed 8/8, consistent with load-sensitive timing.
+- Trivy 0.77.0 filesystem vulnerability scan completed against `bun.lock`: 0 findings. This checks known vulnerabilities in the locked dependency versions at scan time, not application security or future disclosures.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.
