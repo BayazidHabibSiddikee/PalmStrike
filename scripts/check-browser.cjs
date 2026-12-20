@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const baseUrl = process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173';
 
 async function check() {
   const detector = execFileSync('bun', ['build', 'src/input/weaponMarker.ts', '--format=esm'], { encoding: 'utf8' });
@@ -18,11 +19,11 @@ async function check() {
     page.on('pageerror', error => failures.push(error.message));
     page.on('response', response => {
       const url = new URL(response.url());
-      if (url.origin !== 'http://127.0.0.1:4173') return;
+      if (url.origin !== new URL(baseUrl).origin) return;
       if (response.status() >= 400) failures.push(response.status() + ' ' + url.pathname);
       if (response.ok()) loaded.add(url.pathname);
     });
-    await page.goto('http://127.0.0.1:4173/');
+    await page.goto(baseUrl + '/');
     await page.locator('#ps-tab-loadout').click();
     await page.locator('.ps-pack-card').filter({ hasText: 'Sword Duel' }).click();
     const guide = page.locator('#ps-marker-guide a');
