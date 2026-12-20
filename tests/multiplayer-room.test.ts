@@ -162,6 +162,43 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   assert.equal((afterHit.events as Array<{ kind: string }>).some((event) => event.kind === 'hit'), true);
 });
 
+test('team battle damage ignores teammates and still hits an opposing fighter', async () => {
+  await startServer();
+  const players = await Promise.all(Array.from({ length: 4 }, () => openSocket()));
+  const created = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
+  players[0]!.send(JSON.stringify({ type: 'create_room', mode: '4v4', name: 'Red One' }));
+  const lobby = await created;
+  const roomCode = lobby.roomCode;
+  for (let index = 1; index < players.length; index++) {
+    const joined = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === index + 1);
+    const peerState = waitForRoomState(players[index]!, (state) => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === index + 1);
+    players[index]!.send(JSON.stringify({ type: 'join_room', roomCode, name: `Team Fighter ${index + 1}` }));
+    await Promise.all([joined, peerState]);
+  }
+  const startedWait = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  players[0]!.send(JSON.stringify({ type: 'start_match' }));
+  const started = await startedWait;
+  const startFighters = started.fighters as Array<{ id: string; team: string; hp: number }>;
+  const teammate = startFighters.find((fighter) => fighter.team === 'red' && fighter.id !== started.hostId);
+  const enemy = startFighters.find((fighter) => fighter.team === 'blue');
+  assert.ok(teammate && enemy);
+
+  const result = waitForRoomState(players[0]!, (state) => {
+    const fighters = state.fighters as Array<{ id: string; hp: number }>;
+    const ally = fighters.find((fighter) => fighter.id === teammate.id);
+    const rival = fighters.find((fighter) => fighter.id === enemy.id);
+    return ally?.hp === 100 && (rival?.hp ?? 100) < 100;
+  });
+  players[0]!.send(JSON.stringify({
+    type: 'input', moveX: 0, moveZ: 0, action: 'right_punch', pressed: true,
+    blocking: false, strongGuard: false,
+  }));
+  const afterHit = await result;
+  const fighters = afterHit.fighters as Array<{ id: string; hp: number }>;
+  assert.equal(fighters.find((fighter) => fighter.id === teammate.id)?.hp, 100);
+  assert.ok((fighters.find((fighter) => fighter.id === enemy.id)?.hp ?? 100) < 100);
+});
+
 test('1v1 duel completes best-of-three rounds and ends after two round wins', async () => {
   await startServer();
   const [host, guest] = await Promise.all([openSocket(), openSocket()]);
