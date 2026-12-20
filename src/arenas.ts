@@ -19,6 +19,15 @@ export interface BuiltArena {
   dispose: () => void;
 }
 
+export function createArenaRandom(arenaId: ArenaId): () => number {
+  let seed = 0x811c9dc5;
+  for (const char of arenaId) seed = Math.imul(seed ^ char.charCodeAt(0), 0x01000193) >>> 0;
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+}
+
 function createSkyDome(topHex: number, horizonHex: number): THREE.Mesh {
   const geo = new THREE.SphereGeometry(72, 24, 16);
   const mat = new THREE.ShaderMaterial({
@@ -98,12 +107,7 @@ export function buildArenaEnvironment(
   unlockedArenas: ArenaId[],
 ): BuiltArena {
   const cfg = ARENAS[arenaId];
-  let scenerySeed = 0x811c9dc5;
-  for (const char of arenaId) scenerySeed = Math.imul(scenerySeed ^ char.charCodeAt(0), 0x01000193) >>> 0;
-  const random = (): number => {
-    scenerySeed = (Math.imul(scenerySeed, 1664525) + 1013904223) >>> 0;
-    return scenerySeed / 0x100000000;
-  };
+  const random = createArenaRandom(arenaId);
   const group = new THREE.Group();
   let disposed = false;
   const importedAssets: THREE.Object3D[] = [];
