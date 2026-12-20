@@ -1,6 +1,6 @@
 # Included VRM fighters
 
-The Character Studio ships four real VRM 0.x files. It downloads each model only when a player selects it, then stores the selected fighter locally in IndexedDB.
+The Character Studio ships four real VRM 0.x files. It downloads each model only when a player selects it, then stores the selected fighter locally in IndexedDB. A fresh install uses Long Hair as the player fighter and Dress Style as the Training Village rival so the game opens with real VRMs; saved selections take precedence.
 
 | In game | VRoid Hub title | Creator | File |
 | --- | --- | --- | --- |

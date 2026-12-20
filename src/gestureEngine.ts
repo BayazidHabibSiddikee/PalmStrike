@@ -11,6 +11,7 @@ import {
   HandPose,
   MoveType,
 } from './types.ts';
+import { anatomicalSideFromMediaPipe } from './input/handMapping.ts';
 
 interface HandHistory {
   rawX: number;
@@ -79,6 +80,7 @@ export class GestureEngine {
     peakThrustVel: 0,
     handsDetected: 0,
     confidence: 0,
+    trackedHands: { left: null, right: null },
     timestamp: 0,
   };
 
@@ -300,6 +302,7 @@ export class GestureEngine {
       peakThrustVel: 0,
       handsDetected: 0,
       confidence: 0,
+      trackedHands: { left: null, right: null },
       timestamp: performance.now(),
     };
     this.setStatus('off', 'Camera Off');
@@ -399,11 +402,12 @@ export class GestureEngine {
     const hands = result.landmarks ?? [];
     const handedness = result.handedness ?? [];
 
-    // Resolve handedness with mirroring + disambiguate duplicate labels during fast crosses
+    // MediaPipe assumes mirrored selfie input; convert labels to anatomy here.
+    // Detection uses the raw camera frame, while only the visible preview mirrors.
     const assigned: Array<{ side: 'Left' | 'Right'; lm: NormalizedLandmark[] }> = hands.map(
       (lm, i) => {
         const rawCat = handedness[i]?.[0]?.categoryName ?? 'Right';
-        const side: 'Left' | 'Right' = rawCat === 'Left' ? 'Right' : 'Left';
+        const side: 'Left' | 'Right' = anatomicalSideFromMediaPipe(rawCat) === 'left' ? 'Left' : 'Right';
         return { side, lm };
       },
     );
@@ -445,6 +449,10 @@ export class GestureEngine {
     let rightRelScaleVel = 0;
     let leftZVel = 0;
     let rightZVel = 0;
+    let leftVelocity = { x: 0, y: 0, z: 0 };
+    let rightVelocity = { x: 0, y: 0, z: 0 };
+    let leftConfidence = 0;
+    let rightConfidence = 0;
     let leftLm: NormalizedLandmark[] | null = null;
     let rightLm: NormalizedLandmark[] | null = null;
     let leftPose: HandPose = 'none';
@@ -468,6 +476,8 @@ export class GestureEngine {
       let spd = 0;
       let relScVel = 0;
       let zVel = 0;
+      let vx = 0;
+      let vy = 0;
       let smoothedScale = rawScale;
       let smoothX = cx;
       let smoothY = cy;
@@ -479,6 +489,8 @@ export class GestureEngine {
         smoothedScale = rawScale * 0.65 + prev.scale * 0.35;
         const moveDist = Math.hypot(cx - prev.rawX, cy - prev.rawY);
         spd = moveDist / dt;
+        vx = (cx - prev.rawX) / dt;
+        vy = (cy - prev.rawY) / dt;
         relScVel = (smoothedScale - prev.scale) / (Math.max(0.04, prev.scale) * dt);
         // MediaPipe negative Z = closer to webcam
         zVel = (prev.rawZ - cz) / dt;
@@ -500,15 +512,19 @@ export class GestureEngine {
         leftSpeed = spd;
         leftRelScaleVel = relScVel;
         leftZVel = zVel;
+        leftVelocity = { x: vx, y: vy, z: zVel };
         leftPose = pose;
         leftCurlRatio = curlRatio;
+        leftConfidence = handedness[assigned.indexOf(entry)]?.[0]?.score ?? 0.8;
       } else {
         rightLm = lm;
         rightSpeed = spd;
         rightRelScaleVel = relScVel;
         rightZVel = zVel;
+        rightVelocity = { x: vx, y: vy, z: zVel };
         rightPose = pose;
         rightCurlRatio = curlRatio;
+        rightConfidence = handedness[assigned.indexOf(entry)]?.[0]?.score ?? 0.8;
       }
     }
     const avgHandScale = handScaleCount > 0 ? handScaleSum / handScaleCount : 0;
@@ -676,6 +692,36 @@ export class GestureEngine {
       peakThrustVel,
       handsDetected: hands.length,
       confidence: hands.length > 0 ? 1 : 0,
+      trackedHands: {
+        left: leftLm
+          ? {
+              position: {
+                x: 1 - (displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].x ?? leftLm[9].x),
+                y: displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].y ?? leftLm[9].y,
+                z: -(displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].z ?? leftLm[9].z) * 1.1,
+              },
+              velocity: leftVelocity,
+              pose: leftPose,
+              power: leftPower,
+              confidence: leftConfidence,
+              valid: leftConfidence >= 0.35,
+            }
+          : null,
+        right: rightLm
+          ? {
+              position: {
+                x: 1 - (displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].x ?? rightLm[9].x),
+                y: displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].y ?? rightLm[9].y,
+                z: -(displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].z ?? rightLm[9].z) * 1.1,
+              },
+              velocity: rightVelocity,
+              pose: rightPose,
+              power: rightPower,
+              confidence: rightConfidence,
+              valid: rightConfidence >= 0.35,
+            }
+          : null,
+      },
       timestamp: now,
     };
 

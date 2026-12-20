@@ -1,4 +1,5 @@
 import { MoveType } from '../types.ts';
+import type { TrackedHands } from '../types.ts';
 import {
   InputProvider,
   InputProviderInfo,
@@ -14,6 +15,7 @@ export interface AggregatedInputState {
   strongGuardHeld: boolean;
   leftIntensity: number;
   rightIntensity: number;
+  trackedHands: TrackedHands | null;
   actions: NormalizedActionEvent[];
   activeSources: InputProviderInfo[];
 }
@@ -34,6 +36,7 @@ export class InputHub {
     strongGuardHeld: false,
     leftIntensity: 0,
     rightIntensity: 0,
+    trackedHands: null,
     actions: [],
     activeSources: [],
   };
@@ -77,6 +80,7 @@ export class InputHub {
     let strongGuardHeld = false;
     let leftIntensity = 0;
     let rightIntensity = 0;
+    let trackedHands: TrackedHands | null = null;
     const actions: NormalizedActionEvent[] = [];
     const activeSources: InputProviderInfo[] = [];
 
@@ -95,6 +99,7 @@ export class InputHub {
       if (frame.strongGuardHeld) strongGuardHeld = true;
       if (frame.leftIntensity > leftIntensity) leftIntensity = frame.leftIntensity;
       if (frame.rightIntensity > rightIntensity) rightIntensity = frame.rightIntensity;
+      if (frame.trackedHands) trackedHands = frame.trackedHands;
 
       for (const ev of frame.actions) {
         if (ev.action === MoveType.NONE) continue;
@@ -117,6 +122,7 @@ export class InputHub {
       strongGuardHeld,
       leftIntensity,
       rightIntensity,
+      trackedHands,
       actions,
       activeSources,
     };

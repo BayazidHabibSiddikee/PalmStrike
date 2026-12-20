@@ -1,4 +1,4 @@
-import { HandPose, MoveType } from '../types.ts';
+import { HandPose, MoveType, TrackedHands } from '../types.ts';
 
 export type InputProviderKind =
   | 'webcam'
@@ -30,6 +30,7 @@ export interface NormalizedInputFrame {
   strongGuardHeld: boolean;
   actions: NormalizedActionEvent[];
   rawPoses?: { left: HandPose; right: HandPose };
+  trackedHands?: TrackedHands;
 }
 
 export interface InputProviderInfo {

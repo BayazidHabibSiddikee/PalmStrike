@@ -151,6 +151,7 @@ export class WebcamHandProvider implements InputProvider {
       strongGuardHeld: this.strongGuardHeld,
       actions,
       rawPoses: { left: snap.leftPose, right: snap.rightPose },
+      trackedHands: snap.trackedHands,
     };
   }
 

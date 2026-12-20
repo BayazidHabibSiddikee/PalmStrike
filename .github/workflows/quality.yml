@@ -32,6 +32,9 @@ jobs:
       - name: Type-check browser and server code
         run: bun run lint
 
+      - name: Run combat and asset checks
+        run: bun run test
+
       - name: Validate Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
 

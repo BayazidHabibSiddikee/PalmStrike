@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import {
   VRM,
   VRMHumanBoneName,
@@ -7,8 +8,13 @@ import {
   VRMUtils,
 } from '@pixiv/three-vrm';
 import type { FighterAnimState } from './fighterRig.ts';
+import type { TrackedHands } from './types.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
-import { VrmRetargetStats, VrmSkeletalRetargeter } from './vrmRetargeter.ts';
+import {
+  retargetAnimationClipToVrm,
+  VrmRetargetStats,
+  VrmSkeletalRetargeter,
+} from './vrmRetargeter.ts';
 
 export type VrmAnimState = FighterAnimState;
 
@@ -35,6 +41,8 @@ const TARGET_AVATAR_HEIGHT = 1.72;
  * VrmSkeletalRetargeter across every combat state, expression, and look-at target.
  */
 export class VrmAvatarController {
+  private static motionLibraryPromise: Promise<Awaited<ReturnType<GLTFLoader['loadAsync']>>> | null = null;
+  private static kickMotionPromise: Promise<THREE.Group> | null = null;
   public readonly group = new THREE.Group();
   public readonly vrm: VRM;
   public readonly info: VrmAvatarInfo;
@@ -45,6 +53,11 @@ export class VrmAvatarController {
     mat: THREE.MeshStandardMaterial;
     base: THREE.Color;
   }> = [];
+  private motionMixer: THREE.AnimationMixer | null = null;
+  private readonly motionActions = new Map<string, THREE.AnimationAction>();
+  private activeMotion = '';
+  private activeMotionState: VrmAnimState | '' = '';
+  private lastMotionProgress = 0;
 
   private constructor(vrm: VRM, info: VrmAvatarInfo) {
     this.vrm = vrm;
@@ -239,6 +252,7 @@ export class VrmAvatarController {
       };
 
       const controller = new VrmAvatarController(vrm, tempInfo);
+      await controller.loadIncludedMotion();
       tempInfo.retargetStats = controller.retargeter.getStats();
       if (tempInfo.retargetStats.mappedRequired < tempInfo.retargetStats.totalRequired) {
         const missing =
@@ -315,11 +329,97 @@ export class VrmAvatarController {
     animState: VrmAnimState,
     progress: number,
     moveSpeed: number,
+    trackedHands?: TrackedHands | null,
+    packId: 'hand_combat' | 'sword_duel' | 'wrestling_brawl' | 'sorcery_clash' = 'hand_combat',
   ): void {
-    this.retargeter.update(dt, animState, progress, moveSpeed);
+    this.retargeter.update(dt, animState, progress, moveSpeed, null);
+    this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId);
+    if (trackedHands) {
+      this.retargeter.applyTrackedHands(dt, animState, progress, moveSpeed, trackedHands);
+      this.vrm.update(0);
+    }
+  }
+
+  private async loadIncludedMotion(): Promise<void> {
+    try {
+      if (!VrmAvatarController.motionLibraryPromise) {
+        const loader = new GLTFLoader();
+        const url = new URL('/animations/mixamo-humanoid.glb', window.location.href).toString();
+        VrmAvatarController.motionLibraryPromise = loader.loadAsync(url);
+      }
+      const library = await VrmAvatarController.motionLibraryPromise;
+      this.motionMixer = new THREE.AnimationMixer(this.vrm.scene);
+      for (const source of library.animations) {
+        const key = source.name.toLowerCase();
+        if (!['idle', 'walk', 'run', 'punch', 'kick', 'slash', 'die'].includes(key)) continue;
+        const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
+        if (clip.tracks.length === 0) continue;
+        const action = this.motionMixer.clipAction(clip);
+        action.enabled = true;
+        this.motionActions.set(key, action);
+      }
+      if (!VrmAvatarController.kickMotionPromise) {
+        VrmAvatarController.kickMotionPromise = new FBXLoader().loadAsync(
+          new URL('/animations/kick.fbx', window.location.href).toString(),
+        );
+      }
+      const kickFbx = await VrmAvatarController.kickMotionPromise;
+      const kickSource = kickFbx.animations[0];
+      if (kickSource) {
+        const kickClip = retargetAnimationClipToVrm(kickSource, this.vrm, { sourceRig: kickFbx });
+        if (kickClip.tracks.length > 0) this.motionActions.set('kick', this.motionMixer.clipAction(kickClip));
+      }
+    } catch {
+      // Procedural locomotion remains active when the optional clip cannot load.
+    }
+  }
+
+  private updateIncludedMotion(
+    dt: number,
+    animState: VrmAnimState,
+    progress: number,
+    moveSpeed: number,
+    packId: 'hand_combat' | 'sword_duel' | 'wrestling_brawl' | 'sorcery_clash',
+  ): void {
+    if (!this.motionMixer || this.motionActions.size === 0) return;
+    const motion = this.motionForState(animState, moveSpeed, packId);
+    const action = motion ? this.motionActions.get(motion) : undefined;
+    if (action && (motion !== this.activeMotion || (animState === this.activeMotionState && progress + 0.05 < this.lastMotionProgress && !['idle', 'walk', 'run'].includes(motion)))) {
+      const previous = this.motionActions.get(this.activeMotion);
+      action.reset();
+      action.enabled = true;
+      action.setLoop(['idle', 'walk', 'run'].includes(motion) ? THREE.LoopRepeat : THREE.LoopOnce,
+        ['idle', 'walk', 'run'].includes(motion) ? Infinity : 1);
+      action.clampWhenFinished = motion === 'die';
+      action.setEffectiveWeight(1).fadeIn(0.16).play();
+      previous?.fadeOut(0.16);
+      this.activeMotion = motion;
+    }
+    this.activeMotionState = animState;
+    this.lastMotionProgress = progress;
+    this.motionMixer.update(dt);
+  }
+
+  private motionForState(
+    state: VrmAnimState,
+    speed: number,
+    packId: 'hand_combat' | 'sword_duel' | 'wrestling_brawl' | 'sorcery_clash',
+  ): string {
+    if (state === 'ko') return 'die';
+    if (state === 'walk') return speed > 3 ? 'run' : 'walk';
+    if (state === 'dodge_left' || state === 'dodge_right') return 'run';
+    if (state === 'left_punch' || state === 'right_punch' || state === 'parry') return 'punch';
+    if (state === 'heavy_strike') return packId === 'sword_duel' ? 'slash' : 'kick';
+    if (state.startsWith('finisher') || state === 'special') return packId === 'sword_duel' ? 'slash' : 'kick';
+    return 'idle';
   }
 
   public dispose(): void {
+    this.motionMixer?.stopAllAction();
+    this.motionMixer?.uncacheRoot(this.vrm.scene);
+    this.motionMixer = null;
+    this.motionActions.clear();
+    this.activeMotion = '';
     this.retargeter.dispose();
     VRMUtils.deepDispose(this.vrm.scene);
     this.group.clear();

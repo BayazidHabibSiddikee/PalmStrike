@@ -1212,6 +1212,7 @@ class PalmStrikeScript extends xb.Script {
       this.vrmStore.loadSlot('p1'),
       this.vrmStore.loadSlot('p2'),
     ]);
+    let playerVrmRestored = false;
     if (p1Rec) {
       try {
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
@@ -1221,9 +1222,26 @@ class PalmStrikeScript extends xb.Script {
             : p1Rec.buffer
               ? await VrmAvatarController.loadFromBuffer(p1Rec.buffer, p1Rec.fileName)
               : null;
-        if (avatar) this.attachLoadedVrm('p1', avatar, true);
+        if (avatar) {
+          this.attachLoadedVrm('p1', avatar, true);
+          playerVrmRestored = true;
+        }
       } catch {
         // Ignore stale stored VRM
+      }
+    }
+    if (!playerVrmRestored) {
+      try {
+        // New players start with a real, redistributable VRM. Existing saved
+        // custom models remain preferred and are never replaced.
+        const { VrmAvatarController } = await import('./vrmAvatar.ts');
+        const defaultPlayer = BUNDLED_VRM_MODELS[1];
+        const { controller } = await VrmAvatarController.loadFromUrl(
+          new URL(defaultPlayer.url, window.location.href).toString(),
+        );
+        this.attachLoadedVrm('p1', controller, true);
+      } catch {
+        // Keep the built-in fighter available if offline or VRM parsing fails.
       }
     }
     if (p2Rec) {
@@ -2968,6 +2986,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updateServerArena(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
+    this.playerRig.setTrackedHands(input.trackedHands);
     const srv = this.authClient.getSnapshot();
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
     this.roundTimer = srv.roundTimer;
@@ -3414,6 +3433,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const inputState = this.inputHub.poll(dt, nowMs);
+    this.playerRig.setTrackedHands(inputState.trackedHands);
 
     if (inputState.guardHeld && !this.playerHeldBlock) {
       this.sound.playGuardRaise(false);
@@ -4063,6 +4083,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updatePlayerExploration(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
+    this.playerRig.setTrackedHands(input.trackedHands);
     const f = input.moveZ;
     const s = input.moveX;
 

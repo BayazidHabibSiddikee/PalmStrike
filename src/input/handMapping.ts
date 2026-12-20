@@ -1,0 +1,35 @@
+import type { TrackedHandData } from '../types.ts';
+
+export type AnatomicalHandSide = 'left' | 'right';
+
+/**
+ * MediaPipe Hands labels assume a mirrored selfie image. PalmStrike runs
+ * detection on the unmirrored camera frame and mirrors only the preview, so
+ * convert MediaPipe's label once here and keep anatomy stable downstream.
+ */
+export function anatomicalSideFromMediaPipe(categoryName: string): AnatomicalHandSide {
+  return categoryName.toLowerCase() === 'left' ? 'right' : 'left';
+}
+
+export interface VrmHandTarget {
+  x: number;
+  y: number;
+  z: number;
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+/** Convert mirrored preview coordinates to a bounded, anatomically fixed VRM target. */
+export function trackedHandToVrmTarget(
+  side: AnatomicalHandSide,
+  hand: TrackedHandData,
+): VrmHandTarget {
+  const baseX = side === 'left' ? 0.16 : -0.17;
+  const x = baseX + (0.5 - hand.position.x) * 0.55;
+  return {
+    x: side === 'left' ? clamp(x, 0.04, 0.48) : clamp(x, -0.48, -0.04),
+    y: clamp(0.5 + (0.5 - hand.position.y) * 0.62, 0.12, 0.84),
+    z: clamp(0.35 + hand.position.z * 0.9, 0.18, 0.72),
+  };
+}

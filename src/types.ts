@@ -109,6 +109,20 @@ export interface StyleConfig {
 
 export type HandPose = 'none' | 'fist' | 'palm' | 'neutral';
 
+export interface TrackedHandData {
+  position: { x: number; y: number; z: number };
+  velocity: { x: number; y: number; z: number };
+  pose: HandPose;
+  power: number;
+  confidence: number;
+  valid: boolean;
+}
+
+export interface TrackedHands {
+  left: TrackedHandData | null;
+  right: TrackedHandData | null;
+}
+
 export interface GestureCalibration {
   punchVelocityThreshold: number;
   depthThrustThreshold: number;
@@ -134,6 +148,7 @@ export interface GestureSnapshot {
   peakThrustVel: number;
   handsDetected: number;
   confidence: number;
+  trackedHands: TrackedHands;
   timestamp: number;
 }
 

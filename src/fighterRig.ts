@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GamePackId } from './platform/gamePack.ts';
 import { FighterPalette, MoveType } from './types.ts';
+import type { TrackedHands } from './types.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { VrmAvatarController, VrmAvatarInfo } from './vrmAvatar.ts';
 
@@ -55,6 +56,7 @@ export class FighterRig {
 
   private readonly flashMats: THREE.MeshStandardMaterial[] = [];
   private readonly baseEmissives: THREE.Color[] = [];
+  private trackedHands: TrackedHands | null = null;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -827,6 +829,10 @@ export class FighterRig {
     return out;
   }
 
+  public setTrackedHands(hands: TrackedHands | null): void {
+    this.trackedHands = hands;
+  }
+
   public update(dt: number): void {
     this.time += dt;
     const t = this.time;
@@ -1135,7 +1141,7 @@ export class FighterRig {
     }
 
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;
