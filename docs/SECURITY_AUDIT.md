@@ -8,6 +8,7 @@
 
 - Webcam initialization requests video only with `audio: false`. Hand landmarks and weapon-marker pixels are processed in the browser. No camera-frame upload path was found in `src`.
 - The Node WebSocket server caps payloads at 16 KiB and disconnects clients exceeding 90 messages per second. The Cloudflare Worker applies the same message limits in its room handler.
+- Room invite codes use cryptographic random generation in both the Node server and Cloudflare Worker.
 - Combat damage, weapon IDs and match state are checked by the server. Weapon selection is constrained to registered IDs and the proper mode.
 - Cloudflare voice operations require a random per-connection `voiceToken`, look up the connection in its room, and reject spectators. Voice secrets are read by the Worker and the health route exposes only configured booleans.
 - The quality workflow sets `contents: read` and uses a frozen Bun lockfile install.

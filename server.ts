@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { randomInt } from 'node:crypto';
 import { WEAPONS, weaponStatAdjustment } from './src/platform/weaponRegistry.ts';
 import type { WeaponId } from './src/platform/weaponRegistry.ts';
 
@@ -127,7 +128,7 @@ function clampToRing(f: { x: number; z: number }): void {
 function genRoomCode(): string {
   let out = '';
   for (let i = 0; i < 6; i++) {
-    out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    out += CODE_CHARS[randomInt(CODE_CHARS.length)];
   }
   return out;
 }

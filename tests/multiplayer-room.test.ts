@@ -114,6 +114,7 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   players[0]!.send(JSON.stringify({ type: 'create_room', mode: '4v4', name: 'Host' }));
   const first = await hostState;
   const roomCode = first.roomCode;
+  assert.match(String(roomCode), /^[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(first.maxPlayers, 8);
   const hostReady = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === 8);
   for (let index = 1; index < players.length; index++) {

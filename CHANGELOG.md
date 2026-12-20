@@ -17,6 +17,7 @@
 - Added a seven-day Dependabot version-update cooldown while preserving immediate security update eligibility. Ran Semgrep's focused security rules across source and deployment files.
 - Corrected asymmetric marker-code projection to use measured ellipse axes under vertical foreshortening. Added synthetic perspective, lighting-gradient, partial-ring-occlusion and blur regressions.
 - Added anatomical-side hysteresis while marker-to-hand distance is ambiguous, allowing a clear marker transfer only after the opposite grip is measurably closer.
+- Changed local authoritative room-code generation to Node's cryptographic random integer API, matching the Cloudflare Worker.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
 - Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.
 - Added a local contract test for Cloudflare Worker health and voice configuration fields.
