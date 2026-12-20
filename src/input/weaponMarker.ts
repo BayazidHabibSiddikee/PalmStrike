@@ -1,7 +1,7 @@
 import type { AnatomicalHandSide } from './handMapping.ts';
 
 export type MarkerWeaponId = 'chevalier_sword' | 'soulsucker_sword';
-export interface MarkerPoint { x: number; y: number; radius: number; rotation?: number; confidence?: number; weaponId?: MarkerWeaponId }
+export interface MarkerPoint { x: number; y: number; radius: number; radiusY?: number; aspectRatio?: number; tiltRadians?: number; rotation?: number; confidence?: number; weaponId?: MarkerWeaponId }
 export interface MarkerGrip { x: number; y: number; confidence: number }
 export interface WeaponMarker extends MarkerPoint {
   side: AnatomicalHandSide;
@@ -64,7 +64,7 @@ export class MarkerDetector {
     const contrast = this.options.minContrast ?? 75;
     if (high - low < contrast) return null;
     const threshold = (high + low) / 2;
-    let best = 0, bx = 0, by = 0;
+    let best = 0, bestY = 0, bx = 0, by = 0;
     for (let y = 1; y < height - 1; y++) {
       const row = y * width;
       let count = 0;
@@ -114,7 +114,7 @@ export class MarkerDetector {
             if ((luminance[py * width + px] < threshold) === (band % 2 === 1)) matches++;
           }
         }
-        if (matches >= (this.options.minRingMatches ?? 29)) { best = r; bx = cx; by = cy; }
+        if (matches >= (this.options.minRingMatches ?? 29)) { best = r; bestY = vertical; bx = cx; by = cy; }
       }
     }
     if (!best) return null;
@@ -143,7 +143,9 @@ export class MarkerDetector {
     }
     this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
       pixelsScanned: width * height, detections: 1 };
+    const aspectRatio = Math.min(1, bestY / best);
     return { x: 1 - bx / width, y: by / height, radius: best / width,
+      radiusY: bestY / height, aspectRatio, tiltRadians: Math.acos(aspectRatio),
       rotation, confidence: score || 0.35, weaponId };
   }
 }

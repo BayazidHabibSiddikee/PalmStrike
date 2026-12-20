@@ -37,6 +37,7 @@ test('asymmetric marker code identifies supported weapon and estimates in-plane 
       assert.ok(point, id + ' ' + angle);
       assert.equal(point.weaponId, id);
       assert.ok((point.confidence ?? 0) >= 0.7);
+      assert.ok((point.aspectRatio ?? 0) > 0.9 && (point.tiltRadians ?? 9) < 0.5);
       assert.ok(Math.abs(Math.sin((point.rotation ?? 0)-angle)) < 0.3, `${id} expected ${angle}, got ${point.rotation}`);
     }
   }
@@ -76,6 +77,7 @@ test('camera pixels detect printed rings across scales and mirror only the previ
     const point = detector.detect(image(239, 109, rx, ry));
     assert.ok(point, rx + ' x ' + ry);
     assert.ok(Math.abs(point.x - 0.25) < 0.01 && Math.abs(point.y - 109/240) < 0.01);
+    assert.ok((point.aspectRatio ?? 0) > 0.65 && (point.aspectRatio ?? 1) <= 1);
   }
   assert.equal(detector.detect(image(95, 35, 30, 30, true)), null);
   assert.equal(detector.detect(new Uint8ClampedArray(320 * 240 * 4)), null);
