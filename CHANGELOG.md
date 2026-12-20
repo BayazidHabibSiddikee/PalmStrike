@@ -12,6 +12,9 @@
 - Corrected multi-marker detector metrics to report cumulative pixel scans, elapsed time and result count for the complete frame pass.
 - Added configurable marker-loss grace with a 220 ms default and regression coverage for retained weapon identity and stale-state expiry.
 - Evaluated browser markerless detection options. Recorded why generic COCO models cannot identify swords and the dataset, licensing and device validation required before custom model integration.
+- Audited camera processing, server authority, socket limits, dependencies and GitHub controls. Recorded the unprotected `main` branch and rate-limit/action-pinning work as release hardening tasks.
+- Pinned quality-workflow actions to verified commit SHAs and enabled weekly Dependabot checks for GitHub Actions.
+- Added a seven-day Dependabot version-update cooldown while preserving immediate security update eligibility. Ran Semgrep's focused security rules across source and deployment files.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
 - Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.
 - Added a local contract test for Cloudflare Worker health and voice configuration fields.
