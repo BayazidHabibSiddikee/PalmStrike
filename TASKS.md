@@ -4,7 +4,7 @@
 - [x] Add distinct printed codes for both registered sword markers.
 - [x] Decode marker identity and in-plane orientation in the camera detector.
 - [x] Add synthetic rotation and identity regression tests.
-- [ ] Feed stable marker identity into sword selection, with confidence and cooldown.
+- [x] Feed stable high-confidence marker identity into local sword selection with a stability window.
 - [ ] Derive perspective-aware pose and validate with real camera calibration.
 - [x] Add a multi-marker detection API while preserving the legacy single-marker method.
 - [x] Expose configurable contrast, size, ring-match and result-count thresholds plus scan timing metrics.
@@ -12,7 +12,8 @@
 - [x] Add a repeatable CPU microbenchmark for the single-marker scan.
 - [x] Stop polling and surface recovery status when an active camera video track ends.
 - [x] Centralize camera permission, missing-device and constraint error mapping and test browser names.
-- [ ] Track multiple marker identities independently through occlusion and expose configurable thresholds.
+- [x] Track up to two marker detections independently on anatomical hands and show both in the debug preview.
+- [ ] Improve multi-marker identity continuity through longer occlusions; current hold is brief and shared tracker policy is still conservative.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
 - [ ] Evaluate candidate markerless model options against licences, size, browser delegates, device latency and held-out weapon images before integration.
