@@ -172,6 +172,7 @@ class PalmStrikeScript extends xb.Script {
   private authClient!: AuthoritativeRoomClient;
   private lastServerRoomPhase: 'lobby' | 'fighting' | 'ended' = 'lobby';
   private voiceChat!: RoomVoiceChat;
+  private readonly activeRemoteIds = new Set<string>();
   private remoteRigs = new Map<string, FighterRig>();
   private remotePositions = new Map<string, THREE.Vector3>();
   private srvInputTimer = 0;
@@ -346,11 +347,11 @@ class PalmStrikeScript extends xb.Script {
 
     // Studio PBR environment reflections (RoomEnvironment via PMREMGenerator)
     const renderer = xb.core.renderer;
+    const lowPower = navigator.hardwareConcurrency <= 4;
     let maxAniso = 4;
     if (renderer instanceof THREE.WebGLRenderer) {
       configureOptimizedRenderer(renderer, {
-        shadowMapResolution: 1024,
-        maxPixelRatio: 1.5,
+        maxPixelRatio: lowPower ? 1 : 1.5,
         toneMappingExposure: 1.08,
       });
 
@@ -372,7 +373,7 @@ class PalmStrikeScript extends xb.Script {
 
     this.keyLight = new THREE.DirectionalLight(0xffdfab, 2.6);
     this.keyLight.position.set(7, 13, 8);
-    configureOptimizedShadowLight(this.keyLight, navigator.hardwareConcurrency <= 4 ? 512 : 1024);
+    configureOptimizedShadowLight(this.keyLight, lowPower ? 512 : 1024);
     this.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(0xaad0ff, 0.85);
@@ -957,6 +958,11 @@ class PalmStrikeScript extends xb.Script {
     xb.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
     this.keyLight.color.setHex(cfg.keyColor);
     this.keyLight.intensity = cfg.keyIntensity;
+    // Preserve the shadow camera's coverage while changing sun angle per arena.
+    if (id === ArenaId.MOUNTAIN_DOJO) this.keyLight.position.set(-9, 10, 7);
+    else if (id === ArenaId.SKY_SHRINE) this.keyLight.position.set(4, 16, -5);
+    else if (id === ArenaId.DARK_ARENA) this.keyLight.position.set(-6, 12, -8);
+    else this.keyLight.position.set(7, 13, 8);
     this.hemiLight.color.setHex(cfg.hemiSky);
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.hemiLight.intensity = cfg.hemiIntensity;
@@ -3160,7 +3166,8 @@ class PalmStrikeScript extends xb.Script {
     }
 
     this.enemyRig.root.visible = false;
-    const activeIds = new Set<string>();
+    const activeIds = this.activeRemoteIds;
+    activeIds.clear();
     const damp = 1 - Math.exp(-16 * dt);
 
     let selfFighter = null;
@@ -3201,9 +3208,18 @@ class PalmStrikeScript extends xb.Script {
       }
 
       this._scratchA.set(f.x, 0, f.z);
-      rPos.lerp(this._scratchA, damp);
+      // Snap respawns without playing a sprint through the arena. Project
+      // rendered displacement onto the server's forward and right axes.
+      const snap = !rig.root.visible || rPos.distanceToSquared(this._scratchA) > 9;
+      const rate = snap || dt <= 0 ? 0 : damp / (dt * 3.1);
+      const vx = (f.x - rPos.x) * rate;
+      const vz = (f.z - rPos.z) * rate;
+      const speed = Math.min(1, Math.hypot(vx, vz));
+      const sin = Math.sin(f.yaw);
+      const cos = Math.cos(f.yaw);
+      rPos.lerp(this._scratchA, snap ? 1 : damp);
       rig.root.position.copy(rPos);
-      rig.root.rotation.y = lerpAngle(rig.root.rotation.y, f.yaw, damp);
+      rig.root.rotation.y = lerpAngle(rig.root.rotation.y, f.yaw, snap ? 1 : damp);
       rig.root.visible = !f.ko;
       const anim: FighterAnimState = f.ko
         ? 'ko'
@@ -3215,8 +3231,8 @@ class PalmStrikeScript extends xb.Script {
               ? 'strong_guard'
               : f.blocking
                 ? 'block'
-                : 'idle';
-      rig.setMoveState(anim, f.moveProgress || 0, 0);
+                : speed > 0.12 ? 'walk' : 'idle';
+      rig.setMoveState(anim, f.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
       rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
@@ -3224,7 +3240,7 @@ class PalmStrikeScript extends xb.Script {
       const dx = f.x - this.playerPos.x;
       const dz = f.z - this.playerPos.z;
       const d2 = dx * dx + dz * dz;
-      if (f.team !== srv.selfTeam && d2 < bestOppD2) {
+      if (!f.ko && (srv.mode === 'royale' || f.team !== srv.selfTeam) && d2 < bestOppD2) {
         bestOppD2 = d2;
         focusOpponent = f;
       }
@@ -3242,7 +3258,7 @@ class PalmStrikeScript extends xb.Script {
     if (selfFighter) {
       this.playerRig.setWeapon(selfFighter.weaponId);
       this._scratchA.set(selfFighter.x, 0, selfFighter.z);
-      this.playerPos.lerp(this._scratchA, damp);
+      this.playerPos.lerp(this._scratchA, this.playerRig.root.visible ? damp : 1);
       this.playerRig.root.position.copy(this.playerPos);
       this.playerRig.root.rotation.y = lerpAngle(
         this.playerRig.root.rotation.y,
