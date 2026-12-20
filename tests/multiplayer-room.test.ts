@@ -21,6 +21,7 @@ async function unusedPort(): Promise<number> {
 }
 
 async function startServer(): Promise<void> {
+  if (serverProcess && serverProcess.exitCode === null && serverPort > 0) return;
   serverPort = await unusedPort();
   serverProcess = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: process.cwd(),
@@ -100,4 +101,38 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   const live = await started;
   assert.equal(live.roundNumber, 1);
   assert.equal((live.fighters as Array<{ hp: number }>).every((fighter) => fighter.hp === 100), true);
+});
+
+test('authoritative 1v1 applies a valid attack to server-owned health', async () => {
+  await startServer();
+  const [host, guest] = await Promise.all([openSocket(), openSocket()]);
+  const created = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
+  host.send(JSON.stringify({ type: 'create_room', mode: '1v1', name: 'Duel Host' }));
+  const lobby = await created;
+  const roomCode = lobby.roomCode;
+  const joined = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 2);
+  const guestJoined = waitForRoomState(guest, (state) => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === 2);
+  guest.send(JSON.stringify({ type: 'join_room', roomCode, name: 'Duel Guest' }));
+  await Promise.all([joined, guestJoined]);
+
+  const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  host.send(JSON.stringify({ type: 'start_match' }));
+  const started = await live;
+  const fighters = started.fighters as Array<{ id: string; hp: number }>;
+  const attacker = fighters.find((fighter) => fighter.id === started.hostId);
+  assert.ok(attacker);
+  assert.equal(attacker.hp, 100);
+
+  const hit = waitForRoomState(host, (state) => {
+    const current = state.fighters as Array<{ id: string; hp: number }>;
+    return current.some((fighter) => fighter.id !== started.hostId && fighter.hp < 100);
+  });
+  host.send(JSON.stringify({
+    type: 'input', moveX: 0, moveZ: 0, action: 'right_punch', pressed: true,
+    blocking: false, strongGuard: false,
+  }));
+  const afterHit = await hit;
+  const rival = (afterHit.fighters as Array<{ id: string; hp: number }>).find((fighter) => fighter.id !== started.hostId);
+  assert.ok(rival && rival.hp < 100, 'the server should apply damage after resolving the attack');
+  assert.equal((afterHit.events as Array<{ kind: string }>).some((event) => event.kind === 'hit'), true);
 });
