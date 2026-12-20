@@ -1,4 +1,5 @@
 import { GamePackId } from './platform/gamePack.ts';
+import type { WeaponId } from './platform/weaponRegistry.ts';
 import { FighterStyleId, MoveType } from './types.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
@@ -8,6 +9,7 @@ export interface AuthFighterState {
   id: string;
   name: string;
   styleId: FighterStyleId;
+  weaponId: WeaponId;
   team: TeamSide;
   x: number;
   z: number;
@@ -423,6 +425,11 @@ export class AuthoritativeRoomClient {
   public switchTeam(team: TeamSide): void {
     if (!this.isConnected) return;
     this.ws!.send(JSON.stringify({ type: 'switch_team', team }));
+  }
+
+  public selectWeapon(weaponId: WeaponId): void {
+    if (!this.isConnected || this.state.phase !== 'lobby' || this.state.gamePack !== 'sword_duel') return;
+    this.ws!.send(JSON.stringify({ type: 'select_weapon', weaponId }));
   }
 
   public sendInput(payload: AuthoritativeInputPayload): void {

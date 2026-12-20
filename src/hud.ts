@@ -2517,8 +2517,14 @@ export class GameHUD {
       btn.classList.toggle('active', snap.styleId === id);
       btn.style.opacity = unlocked ? '1' : '0.4';
     }
-    this.dockWeaponBtn.hidden = snap.gamePack !== 'sword_duel' || snap.mode === 'server_arena' || snap.mode === 'online' || snap.mode === 'versus';
-    const selectedWeapon = WEAPONS[snap.playerWeaponId];
+    const serverLobby = snap.serverRoom?.connected === true && snap.serverRoom.phase === 'lobby';
+    this.dockWeaponBtn.hidden = snap.gamePack !== 'sword_duel' || (serverLobby
+      ? false
+      : snap.mode === 'server_arena' || snap.mode === 'online' || snap.mode === 'versus');
+    const serverSelf = serverLobby
+      ? snap.serverRoom?.fighters.find((fighter) => fighter.id === snap.serverRoom?.selfId)
+      : undefined;
+    const selectedWeapon = WEAPONS[serverSelf?.weaponId ?? snap.playerWeaponId];
     this.dockWeaponBtn.textContent = `Sword: ${selectedWeapon?.displayName ?? 'Choose'}`;
     this.dockWeaponBtn.setAttribute('aria-label', `Change sword, currently ${selectedWeapon?.displayName ?? 'unknown'}`);
     this.dockWeaponBtn.title = 'Choose the sword you carry in this stage';

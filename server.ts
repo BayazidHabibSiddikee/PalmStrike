@@ -3,6 +3,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { WEAPONS, weaponStatAdjustment } from './src/platform/weaponRegistry.ts';
+import type { WeaponId } from './src/platform/weaponRegistry.ts';
 
 type RoomMode = '1v1' | '4v4' | 'royale';
 type GamePackId = 'hand_combat' | 'sword_duel' | 'wrestling_brawl' | 'sorcery_clash';
@@ -38,6 +40,7 @@ interface ServerFighter {
   id: string;
   name: string;
   styleId: string;
+  weaponId: WeaponId;
   team: TeamSide;
   x: number;
   z: number;
@@ -109,6 +112,7 @@ interface ArenaRoom {
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RING_RADIUS = 5.6;
 const KNOCKBACK_DECAY = 9; // exponential velocity decay, in 1/s
+const WEAPON_IDS = new Set(Object.keys(WEAPONS));
 
 function clampToRing(f: { x: number; z: number }): void {
   const len = Math.hypot(f.x, f.z);
@@ -234,6 +238,7 @@ function broadcastRoom(room: ArenaRoom): void {
       id: f.id,
       name: f.name,
       styleId: f.styleId,
+      weaponId: f.weaponId,
       team: f.team,
       x: Number(f.x.toFixed(3)),
       z: Number(f.z.toFixed(3)),
@@ -480,7 +485,13 @@ function resolveAuthoritativeHit(
 ): void {
   const spec = MOVE_SPECS[attacker.move];
   if (!spec || spec.dmg <= 0) return;
-  const maxRange = spec.range * pack.range + 0.35;
+  const weaponReach = room.gamePack === 'sword_duel'
+    ? weaponStatAdjustment(attacker.weaponId, 'reachMultiplier')
+    : 1;
+  const weaponDamage = room.gamePack === 'sword_duel'
+    ? weaponStatAdjustment(attacker.weaponId, 'damageMultiplier')
+    : 1;
+  const maxRange = spec.range * pack.range * weaponReach + 0.35;
 
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;
@@ -529,7 +540,7 @@ function resolveAuthoritativeHit(
 
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
-      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
+      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * weaponDamage * (target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (attacker.move === 'heavy_strike' ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
@@ -559,7 +570,7 @@ function resolveAuthoritativeHit(
       continue;
     }
 
-    const dmg = Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1.0));
+    const dmg = Math.round(spec.dmg * pack.dmg * weaponDamage * (guardBroken ? 1.18 : 1.0));
     target.hp = Math.max(0, target.hp - dmg);
     target.hitstunTimer = guardBroken ? 0.52 : 0.24;
     target.move = 'none';
@@ -786,6 +797,7 @@ async function main(): Promise<void> {
             id: conn.id,
             name: conn.name,
             styleId: conn.styleId,
+            weaponId: 'chevalier_sword',
             team,
             x: 0,
             z: 0,
@@ -868,6 +880,16 @@ async function main(): Promise<void> {
         return;
       }
 
+      if (msg.type === 'select_weapon' && !conn.spectator && room.phase === 'lobby' && room.gamePack === 'sword_duel') {
+        const fighter = room.fighters.get(conn.id);
+        const weaponId = msg.weaponId;
+        if (fighter && typeof weaponId === 'string' && WEAPON_IDS.has(weaponId)) {
+          fighter.weaponId = weaponId as WeaponId;
+          broadcastRoom(room);
+        }
+        return;
+      }
+
       if (msg.type === 'start_match' && conn.id === room.hostId && room.phase === 'lobby') {
         if (room.fighters.size < 2) {
           ws.send(JSON.stringify({
@@ -922,7 +944,10 @@ async function main(): Promise<void> {
           const pack = PACK_TUNING[room.gamePack] ?? PACK_TUNING.hand_combat;
           f.move = action;
           f.moveTimer = 0;
-          f.moveDur = spec.dur / pack.speed;
+          const weaponSpeed = room.gamePack === 'sword_duel'
+            ? weaponStatAdjustment(f.weaponId, 'attackSpeedMultiplier')
+            : 1;
+          f.moveDur = spec.dur / (pack.speed * weaponSpeed);
           f.hitDone = false;
           if (action === 'dodge_left' || action === 'dodge_right') {
             f.dodgeTimer = 0.34;

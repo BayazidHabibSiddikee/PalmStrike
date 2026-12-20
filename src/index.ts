@@ -469,6 +469,10 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSelectWeapon: (weaponId) => {
+        if (this.authClient?.isConnected) {
+          this.authClient.selectWeapon(weaponId);
+          return;
+        }
         if (this.gamePack !== 'sword_duel' || !this.playerRig) return;
         this.playerRig.setWeapon(weaponId);
         this.triggerCallout(`${WEAPONS[weaponId].displayName.toUpperCase()} EQUIPPED`);
@@ -3152,6 +3156,7 @@ class PalmStrikeScript extends xb.Script {
                 ? 'block'
                 : 'idle';
       rig.setMoveState(anim, f.moveProgress || 0, 0);
+      rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
 
@@ -3174,6 +3179,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (selfFighter) {
+      this.playerRig.setWeapon(selfFighter.weaponId);
       this._scratchA.set(selfFighter.x, 0, selfFighter.z);
       this.playerPos.lerp(this._scratchA, damp);
       this.playerRig.root.position.copy(this.playerPos);
@@ -4430,7 +4436,10 @@ class PalmStrikeScript extends xb.Script {
       onlineMaxPlayers: MAX_ROOM_PLAYERS,
       onlineMyGroupRole: this.net?.myGroupRole ?? 'none',
       gamePack: isRep && this.activeReplay ? this.activeReplay.gamePack : this.gamePack,
-      playerWeaponId: this.playerRig?.getWeaponId() ?? 'chevalier_sword',
+      playerWeaponId:
+        this.authClient?.getSnapshot().fighters.find((fighter) => fighter.id === this.authClient?.getSnapshot().selfId)?.weaponId ??
+        this.playerRig?.getWeaponId() ??
+        'chevalier_sword',
       inputProviders: this.inputHub?.getProviderInfos() ?? [],
       serverRoom: this.authClient?.getSnapshot() ?? null,
       replays: this.replayStore.getSummaries(),

@@ -186,6 +186,52 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   assert.equal((afterHit.events as Array<{ kind: string }>).some((event) => event.kind === 'hit'), true);
 });
 
+test('server validates sword selection and applies weapon stats to online combat', async () => {
+  await startServer();
+  const [host, guest] = await Promise.all([openSocket(), openSocket()]);
+  const created = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
+  host.send(JSON.stringify({ type: 'create_room', mode: '1v1', gamePack: 'sword_duel', name: 'Sword Host' }));
+  const lobby = await created;
+  const roomCode = lobby.roomCode;
+  const joinedHost = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 2);
+  const joinedGuest = waitForRoomState(guest, (state) => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === 2);
+  guest.send(JSON.stringify({ type: 'join_room', roomCode, name: 'Sword Guest' }));
+  await Promise.all([joinedHost, joinedGuest]);
+
+  const selected = waitForRoomState(host, (state) => {
+    const fighters = state.fighters as Array<{ id: string; weaponId?: string }>;
+    return fighters.find((fighter) => fighter.id === state.hostId)?.weaponId === 'soulsucker_sword';
+  });
+  host.send(JSON.stringify({ type: 'select_weapon', weaponId: 'soulsucker_sword' }));
+  const selectedState = await selected;
+  const invalidSelectionCheck = waitForRoomState(host, (state) => {
+    const fighters = state.fighters as Array<{ id: string; weaponId?: string }>;
+    return fighters.find((fighter) => fighter.id === state.hostId)?.weaponId === 'soulsucker_sword';
+  });
+  host.send(JSON.stringify({ type: 'select_weapon', weaponId: 'not_a_weapon' }));
+  host.send(JSON.stringify({ type: 'room_config', gamePack: 'sword_duel' }));
+  const invalidSelectionState = await invalidSelectionCheck;
+  assert.equal((invalidSelectionState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id === invalidSelectionState.hostId)?.weaponId, 'soulsucker_sword');
+  assert.equal((selectedState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id !== selectedState.hostId)?.weaponId, 'chevalier_sword');
+
+  const startedWait = waitForRoomState(host, (state) => state.phase === 'fighting');
+  host.send(JSON.stringify({ type: 'start_match' }));
+  const started = await startedWait;
+  host.send(JSON.stringify({ type: 'select_weapon', weaponId: 'chevalier_sword' }));
+  const hit = waitForRoomState(host, (state) => {
+    const rival = (state.fighters as Array<{ id: string; hp: number }>).find((fighter) => fighter.id !== started.hostId);
+    return rival?.hp === 86;
+  });
+  host.send(JSON.stringify({
+    type: 'input', moveX: 0, moveZ: 0, action: 'right_punch', pressed: true,
+    blocking: false, strongGuard: false,
+  }));
+  const afterHit = await hit;
+  const fighters = afterHit.fighters as Array<{ id: string; hp: number; weaponId?: string }>;
+  assert.equal(fighters.find((fighter) => fighter.id === started.hostId)?.weaponId, 'soulsucker_sword');
+  assert.equal(fighters.find((fighter) => fighter.id !== started.hostId)?.hp, 86);
+});
+
 test('team battle damage ignores teammates and still hits an opposing fighter', async () => {
   await startServer();
   const players = await Promise.all(Array.from({ length: 4 }, () => openSocket()));
