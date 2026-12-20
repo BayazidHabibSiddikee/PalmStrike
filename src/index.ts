@@ -3353,6 +3353,7 @@ class PalmStrikeScript extends xb.Script {
       } else if (this.phase === GamePhase.DEFEAT) {
         this.playerKoProgress = Math.min(1, this.playerKoProgress + dt * 2.2);
         this.playerRig.setMoveState('ko', this.playerKoProgress, 0);
+        this.enemyRig.setMoveState('victory', 0, 0);
       }
       this.playerRig.update(worldDt);
       this.enemyRig.update(worldDt);

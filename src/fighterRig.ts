@@ -1248,7 +1248,7 @@ export class FighterRig {
     }
 
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId, this.moveX, this.moveZ);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId, this.moveX, this.moveZ, this.isBoss);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;

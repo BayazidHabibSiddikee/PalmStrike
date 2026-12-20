@@ -130,6 +130,17 @@ test('sword pack loads and plays its actual special attack', async () => {
     avatar.updateIncludedMotion(0.2, 'special', 0.4, 0, 'sword_duel', 0, 0);
     assert.equal(avatar.activeMotion, 'sword:sword_and_shield_attack_variant_3');
     assert.ok(bones.get('rightLowerArm')!.quaternion.angleTo(new THREE.Quaternion()) > 0.01);
+    avatar.updateIncludedMotion(0.2, 'ko', 0.6, 0, 'sword_duel', 0, 0, true);
+    assert.equal(avatar.activeMotion, 'sword:sword_and_shield_death_variant_2');
+    avatar.updateIncludedMotion(0.2, 'victory', 0, 0, 'sword_duel', 0, 0, true);
+    assert.equal(avatar.activeMotion, 'sword:sword_and_shield_power_up');
+    const win = avatar.motionActions.get(avatar.activeMotion);
+    const t = win.time;
+    avatar.updateIncludedMotion(0.2, 'victory', 0, 0, 'sword_duel', 0, 0, true);
+    assert.ok(win.time > t);
+    avatar.updateIncludedMotion(4, 'victory', 0, 0, 'sword_duel', 0, 0, true);
+    assert.equal(win.time, win.getClip().duration);
+    assert.ok(win.enabled && win.paused);
   } finally {
     libraries.clear();
   }
