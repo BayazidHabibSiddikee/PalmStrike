@@ -8,6 +8,8 @@ export type InputProviderKind =
   | 'hardware_bridge';
 
 export interface NormalizedActionEvent {
+  hand?: 'left' | 'right';
+  strikePath?: import('./handIntent.ts').StrikePath;
   action: MoveType;
   pressed: boolean;
   intensity: number; // 0..1+ normalized strike/guard strength

@@ -336,7 +336,7 @@ export class GameHUD {
   private voiceStatusEl!: HTMLSpanElement;
   private dockStyleBtns = new Map<FighterStyleId, HTMLButtonElement>();
   private dockArenaBtns = new Map<ArenaId, HTMLButtonElement>();
-  private dockCollapsed = false;
+  private dockCollapsed = true;
   private pipVisible = false;
 
   // Modal elements
@@ -523,6 +523,7 @@ export class GameHUD {
                 <span>MAKE IT YOURS</span>
               </div>
               <div class="ps-pack-grid" id="ps-pack-grid"></div>
+              <p id="ps-marker-guide" hidden>Hold the <a href="/weapon-marker.svg" target="_blank" rel="noopener">printable marker</a> near either hand. Pause for the gold ring, then sweep to slash. Use paper or soft foam.</p>
               <div class="ps-hub-btn-row">
                 <button class="ps-btn-secondary" id="ps-open-roster" type="button">Fighter Roster</button>
                 <button class="ps-btn-secondary" id="ps-open-abilities" type="button">Ability Designer</button>
@@ -794,8 +795,8 @@ export class GameHUD {
         </div>
       </div>
 
-      <div class="ps-dock-anchor" id="ps-dock-anchor">
-        <button class="ps-dock-toggle" id="ps-dock-toggle">&#9662; Hide Dock</button>
+      <div class="ps-dock-anchor collapsed" id="ps-dock-anchor">
+        <button class="ps-dock-toggle" id="ps-dock-toggle" aria-expanded="false" aria-controls="ps-dock-bar">&#9652; Show Dock</button>
         <div class="ps-dock-bar" id="ps-dock-bar"></div>
       </div>
 
@@ -948,6 +949,7 @@ export class GameHUD {
     this.dockToggleBtn.addEventListener('click', () => {
       this.dockCollapsed = !this.dockCollapsed;
       this.dockAnchorEl.classList.toggle('collapsed', this.dockCollapsed);
+      this.dockToggleBtn.setAttribute('aria-expanded', String(!this.dockCollapsed));
       this.dockToggleBtn.textContent = this.dockCollapsed ? '▴ Show Dock' : '▾ Hide Dock';
     });
 
@@ -2149,6 +2151,7 @@ export class GameHUD {
       const dailyStreak = snap.save.dailyTrial.streak > 0 ? ` · DAILY ${snap.save.dailyTrial.streak}D` : '';
       this.titleStatsEl.textContent = `WINS ${snap.save.wins} · BEST ${snap.save.highScore}${streak}${crowns}${dailyStreak}`;
 
+      this.titleEl.querySelector<HTMLElement>('#ps-marker-guide')!.hidden = snap.gamePack !== 'sword_duel';
       const packDef = GAME_PACKS[snap.gamePack];
       const stDef = STYLES[snap.styleId];
       const arDef = ARENAS[snap.arenaId];

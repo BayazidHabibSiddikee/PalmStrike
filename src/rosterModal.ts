@@ -1,3 +1,4 @@
+import { STYLE_GUIDES } from './input/handIntent.ts';
 import {
   DEFAULT_FIGHTER_PROFILE,
   GI_COLOR_PRESETS,
@@ -80,7 +81,7 @@ export class FighterRosterModal {
             <div class="ps-ros-section">
               <div class="ps-ros-label-row">
                 <span class="ps-vrm-slot-lbl">Martial Style Roster</span>
-                <span class="ps-vrm-meta">Changes finisher &amp; base feel</span>
+                <span class="ps-vrm-meta">Hand gestures and signature moves</span>
               </div>
               <div class="ps-ros-style-grid" id="ps-ros-styles"></div>
             </div>
@@ -253,6 +254,7 @@ export class FighterRosterModal {
           <span class="ps-ros-style-fin">${unlocked ? cfg.finisherName : `${cfg.unlockWins} Win${cfg.unlockWins === 1 ? '' : 's'}`}</span>
         </div>
         <div class="ps-ros-style-meta">
+          ${STYLE_GUIDES[sId]}<br>
           DMG ${Math.round(cfg.damageMult * 100)}% &middot; SPD ${Math.round(cfg.speedMult * 100)}% &middot; GRD ${Math.round(cfg.guardReduction * 100)}%
         </div>
       `;

@@ -307,7 +307,7 @@ test('fallback joints preserve anatomy, smooth loss and ground each boot', async
 test('all compact clips retain the complete core skeleton without gameplay translation', async () => {
   let bytes = 0;
   for (const [name, count] of Object.entries({
-    'capoeira-pack': 7, 'melee-axe-pack': 11, 'sword-shield-pack': 19, 'combat-extras': 3,
+    'capoeira-pack': 14, 'melee-axe-pack': 11, 'sword-shield-pack': 19, 'combat-extras': 3,
   })) {
     bytes += readFileSync(new URL('../public/animations/' + name + '.glb', import.meta.url)).length;
     const library = await loadMotion(name);
@@ -321,5 +321,16 @@ test('all compact clips retain the complete core skeleton without gameplay trans
       }
     }
   }
-  assert.ok(bytes < 1_100_000);
+  assert.ok(bytes < 1_400_000);
+});
+
+test('each fighting style has a distinct heavy and special pair in the deployed libraries', async () => {
+  const { STYLE_MOTIONS } = await import('../src/input/handIntent.ts');
+  const available = new Set<string>();
+  for (const [prefix, pack] of [['', 'mixamo-humanoid'], ['capoeira:', 'capoeira-pack'], ['extra:', 'combat-extras']]) {
+    for (const clip of (await loadMotion(pack)).animations) available.add(prefix + clip.name);
+  }
+  const pairs = Object.values(STYLE_MOTIONS);
+  assert.equal(new Set(pairs.map(pair => pair.join('/'))).size, 6);
+  for (const name of pairs.flat()) assert.ok(available.has(name), name);
 });

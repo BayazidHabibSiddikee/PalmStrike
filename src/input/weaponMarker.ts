@@ -1,0 +1,123 @@
+import type { AnatomicalHandSide } from './handMapping.ts';
+
+export interface MarkerPoint { x: number; y: number; radius: number }
+export interface MarkerGrip { x: number; y: number; confidence: number }
+export interface WeaponMarker extends MarkerPoint {
+  side: AnatomicalHandSide;
+  speed: number;
+  swing: boolean;
+}
+
+// Match concentric bands in both axes. Pixels stay in raw camera coordinates
+// until the result is projected into the same preview space as tracked hands.
+export class MarkerDetector {
+  private readonly luminance: Uint8Array;
+  private readonly runs = new Int32Array(8);
+  constructor(readonly width = 320, readonly height = 240) {
+    this.luminance = new Uint8Array(width * height);
+  }
+
+  detect(rgba: Uint8ClampedArray): MarkerPoint | null {
+    const { width, height, luminance, runs } = this;
+    if (rgba.length !== luminance.length * 4) return null;
+    let low = 255, high = 0;
+    for (let i = 0, j = 0; i < luminance.length; i++, j += 4) {
+      const v = (rgba[j] + 2 * rgba[j + 1] + rgba[j + 2]) >> 2;
+      luminance[i] = v;
+      if (v > high) high = v;
+      if (v < low) low = v;
+    }
+    if (high - low < 75) return null;
+    const threshold = (high + low) / 2;
+    let best = 0, bx = 0, by = 0;
+    for (let y = 1; y < height - 1; y++) {
+      const row = y * width;
+      let count = 0;
+      let dark = luminance[row] < threshold;
+      for (let x = 1; x < width; x++) {
+        if ((luminance[row + x] < threshold) === dark) continue;
+        dark = !dark;
+        runs[count++ & 7] = x;
+        if (dark || count < 8) continue;
+        const start = runs[count & 7];
+        const r = (x - start) / 2;
+        if (r < 9 || r > 70 || r < best) continue;
+        const cx = Math.floor(start + r);
+        const unit = r / 4;
+        let valid = true;
+        for (let k = 1; k <= 6; k++) {
+          const expected = start + (k <= 3 ? k : k + 1) * unit;
+          if (Math.abs(runs[(count + k) & 7] - expected) > unit * 0.56) {
+            valid = false;
+            break;
+          }
+        }
+        if (!valid) continue;
+        // The center is white. Find both edges of its vertical chord.
+        let top = y, bottom = y;
+        while (top > 0 && luminance[(top - 1) * width + cx] >= threshold && y - top < r) top--;
+        while (bottom < height - 1 && luminance[(bottom + 1) * width + cx] >= threshold && bottom - y < r) bottom++;
+        const cy = Math.round((top + bottom) / 2);
+        const ry = (bottom - top + 1) * 2;
+        if (ry < 0.55 * r || ry > r * 1.6 || cy < ry || cy + ry >= height) continue;
+        // Search the outer edge to avoid amplifying center quantization.
+        let vertical = 0;
+        for (let v = Math.round(0.65 * r); v <= Math.min(cy - 1, height - cy - 2, r * 1.45); v++) {
+          if (luminance[(cy - v) * width + cx] < threshold &&
+              luminance[(cy + v) * width + cx] < threshold &&
+              luminance[(cy - Math.round(v * 0.63)) * width + cx] >= threshold &&
+              luminance[(cy + Math.round(v * 0.63)) * width + cx] >= threshold) vertical = v;
+        }
+        if (!vertical || Math.abs(vertical - ry) > r * 0.38) continue;
+        let matches = 0;
+        for (let d = 0; d < 8; d++) {
+          const angle = d * Math.PI / 4;
+          for (let band = 0; band < 4; band++) {
+            const scale = (band + 0.5) / 4;
+            const px = cx + Math.round(Math.cos(angle) * r * scale);
+            const py = cy + Math.round(Math.sin(angle) * (vertical + 0.5) * scale);
+            if ((luminance[py * width + px] < threshold) === (band % 2 === 1)) matches++;
+          }
+        }
+        if (matches >= 29) { best = r; bx = cx; by = cy; }
+      }
+    }
+    return best ? { x: 1 - bx / width, y: by / height, radius: best / width } : null;
+  }
+}
+
+export class MarkerTracker {
+  private last: { point: MarkerPoint; time: number; side: AnatomicalHandSide } | null = null;
+  private armed = false;
+  private stillSince = -1;
+  reset(): void {
+    this.last = null;
+    this.armed = false;
+    this.stillSince = -1;
+  }
+
+  update(point: MarkerPoint | null, left: MarkerGrip | null, right: MarkerGrip | null, now: number): WeaponMarker | null {
+    if (!point) { this.reset(); return null; }
+    const distance = (grip: MarkerGrip | null) => grip && grip.confidence >= 0.65
+      ? Math.hypot(point.x - grip.x, point.y - grip.y) : Infinity;
+    const l = distance(left), r = distance(right);
+    if (Math.min(l, r) > 0.27 || Math.abs(l - r) < 0.045) { this.reset(); return null; }
+    const side = l < r ? 'left' : 'right';
+    const last = this.last;
+    this.last = { point: { ...point }, side, time: now };
+    if (!last || side !== last.side || now - last.time > 175 || now <= last.time) {
+      this.armed = false;
+      this.stillSince = now;
+      return { ...point, side, speed: 0, swing: false };
+    }
+    const delta = Math.hypot(point.x - last.point.x, point.y - last.point.y);
+    const speed = delta * 1000 / Math.max(25, now - last.time);
+    if (speed < 0.32) {
+      if (this.stillSince < 0) this.stillSince = now;
+      if (now - this.stillSince >= 90) this.armed = true;
+    } else this.stillSince = -1;
+    const swing = this.armed && speed >= 0.84 && delta >= 0.025 && delta < 0.24;
+    if (swing || delta >= 0.24) this.armed = false;
+    return { ...point, side, speed, swing };
+  }
+}

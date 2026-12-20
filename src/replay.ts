@@ -50,6 +50,7 @@ export interface ReplayEvent {
 }
 
 export interface ReplayFighterFrame {
+  strikePath?: import('./input/handIntent.ts').StrikePath;
   weaponId?: WeaponId;
   x: number;
   z: number;
@@ -264,6 +265,7 @@ export class ReplayRecorder {
         maxHp: Math.round(frame.p1.maxHp),
         chi: Math.round(frame.p1.chi),
         guard: Math.round(frame.p1.guard),
+        strikePath: frame.p1.strikePath,
         anim: frame.p1.anim,
         animP: roundNum(frame.p1.animP, 3),
         speed: roundNum(frame.p1.speed, 2),
@@ -595,6 +597,7 @@ export function sampleReplayAt(
       maxHp: fb.maxHp,
       chi: fa.chi + (fb.chi - fa.chi) * alpha,
       guard: fa.guard + (fb.guard - fa.guard) * alpha,
+      strikePath: alpha < 0.5 ? fa.strikePath : fb.strikePath,
       anim: alpha < 0.5 ? fa.anim : fb.anim,
       animP: sameAnim
         ? fa.animP + (fb.animP - fa.animP) * alpha

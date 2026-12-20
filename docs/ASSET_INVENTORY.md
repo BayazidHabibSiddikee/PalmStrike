@@ -1167,6 +1167,13 @@ textures/P90All_Modules_Albedo.Silencer.tga
 - `esquiva_1`
 - `martelo_2`
 - `meia_lua_de_compasso`
+- `bencao`
+- `rasteira_1`
+- `chapa_2`
+- `pontera`
+- `chapa_giratoria`
+- `armada`
+- `martelo_3`
 
 ### combat-extras.glb
 

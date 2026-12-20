@@ -109,9 +109,11 @@ export interface StyleConfig {
   finisherName: string;
 }
 
-export type HandPose = 'none' | 'fist' | 'palm' | 'neutral';
+export type HandPose = 'two_fingers' | 'point' | 'none' | 'fist' | 'palm' | 'neutral';
 
 export interface TrackedHandData {
+  intent?: import('./input/handIntent.ts').HandIntent;
+  marker?: import('./input/weaponMarker.ts').WeaponMarker;
   position: { x: number; y: number; z: number };
   velocity: { x: number; y: number; z: number };
   pose: HandPose;

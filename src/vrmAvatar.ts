@@ -8,6 +8,8 @@ import {
   VRMUtils,
 } from '@pixiv/three-vrm';
 import type { FighterAnimState } from './fighterRig.ts';
+import { STYLE_MOTIONS, type StrikePath } from './input/handIntent.ts';
+import { FighterStyleId } from './types.ts';
 import type { TrackedHands } from './types.ts';
 import type { GamePackId } from './platform/gamePack.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
@@ -82,6 +84,7 @@ export class VrmAvatarController {
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
   private readonly pendingPackMotions = new Map<GamePackId, Promise<void>>();
+  public style = FighterStyleId.BOXING;
   private requestedKick = false;
   private activeMotion = '';
   private activeMotionState: VrmAnimState | '' = '';
@@ -364,6 +367,7 @@ export class VrmAvatarController {
     moveX = 0,
     moveZ = 0,
     boss = false,
+    strikePath?: StrikePath,
   ): void {
     if (this.disposed) return;
     this.retargeter.update(dt, animState, progress, moveSpeed);
@@ -372,6 +376,9 @@ export class VrmAvatarController {
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());
     const cinematic = animState === 'ko' || animState === 'get_up' || animState === 'victory';
     this.retargeter.applyTrackedHands(dt, animState, progress, moveSpeed, cinematic ? null : trackedHands);
+    if (strikePath && (animState === 'left_punch' || animState === 'right_punch')) {
+      this.retargeter.applyStrikePath(animState === 'left_punch' ? 'left' : 'right', strikePath, progress);
+    }
     // Transfer the final normalized pose to the skin and advance springs once.
     this.vrm.update(dt);
   }
@@ -519,7 +526,9 @@ export class VrmAvatarController {
       for (const source of library.animations) {
         const sourceKey = source.name.toLowerCase();
         if (this.motionActions.has(`${prefix}:${sourceKey}`)) continue;
-        const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
+        // Both supplied slash takes lead with the right hand.
+        const mirror = prefix === 'sword' && sourceKey === 'sword_and_shield_slash';
+        const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene, mirror });
         if (clip.tracks.length === 0) continue;
         const action = this.motionMixer.clipAction(clip);
         action.enabled = true;
@@ -589,8 +598,9 @@ export class VrmAvatarController {
       return 'capoeira:ginga_forward';
     }
     if (state === 'dodge_left' || state === 'dodge_right') return 'capoeira:esquiva_1';
-    if (state === 'heavy_strike') return 'capoeira:martelo_2';
-    if (state === 'special') return 'extra:fist_fight_a';
+    const techniques = STYLE_MOTIONS[this.style] ?? STYLE_MOTIONS.boxing;
+    if (state === 'heavy_strike') return techniques[0];
+    if (state === 'special') return techniques[1];
     if (state.startsWith('finisher')) return 'capoeira:meia_lua_de_compasso';
     if (state === 'right_punch') return 'punch';
     if (state === 'idle') return 'idle';

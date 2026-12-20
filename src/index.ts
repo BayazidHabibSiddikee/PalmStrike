@@ -1,3 +1,4 @@
+import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
@@ -220,6 +221,8 @@ class PalmStrikeScript extends xb.Script {
   private p1MoveIsFinisher = false;
   private p1MoveBranch: FinisherBranchId = 'none';
   private p1CounterVulnTimer = 0;
+  private bufferedPath?: StrikePath;
+  private strikePath?: StrikePath;
   private bufferedMove: MoveType = MoveType.NONE;
   private bufferedTimer = 0;
   private customSeqHistory: Array<{ move: MoveType; time: number }> = [];
@@ -403,6 +406,7 @@ class PalmStrikeScript extends xb.Script {
       { name: 'PlayerFighter', scale: 1.0 },
     );
     this.sound.setGamePack(this.gamePack);
+    this.playerRig.setFightingStyle(this.styleId);
     this.playerRig.setGamePack(this.gamePack);
     this.add(this.playerRig.root);
 
@@ -516,6 +520,7 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         if (!this.save.unlockedStyles.includes(id)) return;
         this.styleId = id;
+        this.gesture?.setCombatProfile(id, this.gamePack === 'sword_duel');
         this.save.selectedStyle = id;
         persistSave(this.save);
         this.applyPlayerCustomization();
@@ -976,6 +981,9 @@ class PalmStrikeScript extends xb.Script {
       scale: isBoss ? 1.14 : 1.0,
       name: `Opponent_${cfg.opponentName}`,
     });
+    this.enemyRig.setFightingStyle(id === ArenaId.MOUNTAIN_DOJO ? FighterStyleId.KARATE
+      : id === ArenaId.SKY_SHRINE ? FighterStyleId.TEMPEST_CRANE
+      : isBoss ? FighterStyleId.CRIMSON_DRAGON : FighterStyleId.BOXING);
     this.enemyRig.setGamePack(this.gamePack);
     const stageEquipmentSeed = (this.mode === 'arcade' ? this.save.arcadeRun?.seed : undefined)
       ?? stableRunSeed(this.save.fighterProfile.name || 'PalmStrike');
@@ -1084,6 +1092,7 @@ class PalmStrikeScript extends xb.Script {
           },
         );
 
+        engine.setCombatProfile(this.styleId, this.gamePack === 'sword_duel');
         engine.setSensitivity(this.save.sensitivity);
         engine.setCalibration(this.save.calibration);
         engine.setCalibrationOverlay(this.settingsOpen);
@@ -1323,6 +1332,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private applyPlayerCustomization(): void {
+    this.playerRig.setFightingStyle(this.styleId);
     const prof = this.save.fighterProfile;
     const style = STYLES[this.styleId];
     this.playerRig?.setCustomPalette(
@@ -1336,6 +1346,7 @@ class PalmStrikeScript extends xb.Script {
 
   private setGamePack(pack: GamePackId): void {
     this.gamePack = pack;
+    this.gesture?.setCombatProfile(this.styleId, pack === 'sword_duel');
     this.sound.setGamePack(pack);
     this.playerRig?.setGamePack(pack);
     this.enemyRig?.setGamePack(pack);
@@ -1382,6 +1393,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private resetRoundState(preserveAiRead = false): void {
+    this.bufferedMove = MoveType.NONE;
+    this.bufferedPath = this.strikePath = undefined;
     this.playerHp = PLAYER_MAX_HP;
     this.playerChi = this.phase === GamePhase.TRAINING ? 65 : 25;
     this.enemyMaxHp =
@@ -1782,12 +1795,12 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private queuePlayerAttack(move: MoveType): void {
+  private queuePlayerAttack(move: MoveType, path?: StrikePath): void {
     if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING) return;
     if (this.bossCutsceneTimer > 0) return;
     if (this.mode === 'online' && this.net.role === 'guest') {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
-      this.executePlayerMove(move);
+      this.executePlayerMove(move, path);
       return;
     }
     if (this.mode === 'daily') {
@@ -1801,12 +1814,13 @@ class PalmStrikeScript extends xb.Script {
 
     if (this.playerMove !== MoveType.NONE) {
       // Input buffer for crisp combos
+      this.bufferedPath = path;
       this.bufferedMove = move;
       this.bufferedTimer = 0.22;
       return;
     }
 
-    this.executePlayerMove(move);
+    this.executePlayerMove(move, path);
   }
 
   private queueP2Attack(move: MoveType): void {
@@ -1855,7 +1869,8 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private executePlayerMove(move: MoveType): void {
+  private executePlayerMove(move: MoveType, path?: StrikePath): void {
+    this.strikePath = this.gamePack === 'hand_combat' ? path : undefined;
     if (this.mode === 'online' && this.net.role === 'host' && this.net.isConnected) {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
     }
@@ -3202,6 +3217,7 @@ class PalmStrikeScript extends xb.Script {
           this.textures,
           { name: `Remote_${f.name}`, scale: 1.0 },
         );
+        rig.setFightingStyle(st.id);
         rig.setGamePack(srv.gamePack);
         this.add(rig.root);
         rPos = new THREE.Vector3(f.x, 0, f.z);
@@ -3619,7 +3635,7 @@ class PalmStrikeScript extends xb.Script {
       if (!ev.pressed) continue;
       if (ev.action === MoveType.BLOCK || ev.action === MoveType.STRONG_GUARD) continue;
       this.sound.unlock();
-      this.queuePlayerAttack(ev.action);
+      this.queuePlayerAttack(ev.action, ev.strikePath);
     }
 
     const moveForward = inputState.moveZ;
@@ -3678,7 +3694,7 @@ class PalmStrikeScript extends xb.Script {
         if (this.bufferedMove !== MoveType.NONE) {
           const next = this.bufferedMove;
           this.bufferedMove = MoveType.NONE;
-          this.executePlayerMove(next);
+          this.executePlayerMove(next, this.bufferedPath);
         }
       }
     } else if (this.playerHeldStrongGuard) {
@@ -3693,7 +3709,7 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimP = 0;
       this.p1MoveSpd = mag;
     }
-    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward);
+    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward, this.strikePath);
 
     // Update Opponent (Local 2P Keyboard Versus, Online P2P, OR Adaptive Combat AI)
     this.p2MoveSpd = 0;
@@ -3904,6 +3920,7 @@ class PalmStrikeScript extends xb.Script {
           maxHp: PLAYER_MAX_HP,
           chi: this.playerChi,
           guard: this.playerGuard,
+          strikePath: this.p1AnimState === 'left_punch' || this.p1AnimState === 'right_punch' ? this.strikePath : undefined,
           anim: this.p1AnimState,
           animP: this.p1AnimP,
           speed: this.p1MoveSpd,
@@ -4016,6 +4033,7 @@ class PalmStrikeScript extends xb.Script {
       style.auraColor,
     );
     this.sound.setGamePack(replay.gamePack);
+    this.playerRig.setFightingStyle(replay.styleId);
     this.playerRig.setGamePack(replay.gamePack);
     this.enemyRig.setGamePack(replay.gamePack);
     this.enemyRig.root.visible = true;
@@ -4046,6 +4064,7 @@ class PalmStrikeScript extends xb.Script {
     }
     this.applyPlayerCustomization();
     this.sound.setGamePack(this.gamePack);
+    this.playerRig.setFightingStyle(this.styleId);
     this.playerRig.setGamePack(this.gamePack);
     this.enemyRig.setGamePack(this.gamePack);
     this.resetPositions();
@@ -4155,7 +4174,7 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.root.position.copy(this.enemyPos);
     this.enemyRig.root.rotation.y = frame.p2.yaw;
 
-    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed);
+    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed, 0, 0, frame.p1.strikePath);
     this.playerRig.setChiAura(frame.p1.chi / MAX_CHI);
     if (frame.p1.hitFlash && !suppressEvents) this.playerRig.triggerHitFlash(1.0);
 

@@ -855,7 +855,7 @@ export class VrmSkeletalRetargeter {
     }
   }
 
-  private applyFingers(side: 'left' | 'right', curl: number, blend: number): void {
+  private applyFingers(side: 'left' | 'right', curl: number, blend: number, extended = 0): void {
     const c = Math.max(0, Math.min(1, curl));
     const sign = side === 'left' ? 1 : -1;
     // In VRM normalized T-pose (+X left, -X right), fingers curl downward (-Y) via Z rotation!
@@ -865,7 +865,9 @@ export class VrmSkeletalRetargeter {
     for (const bone of list) {
       const node = this.bones.get(bone);
       if (!node) continue;
-      if (bone.includes('Thumb')) {
+      if ((extended >= 1 && bone.includes('Index')) || (extended === 2 && bone.includes('Middle'))) {
+        this._euler.set(0, 0, 0, 'YXZ');
+      } else if (bone.includes('Thumb')) {
         this._euler.set(0.35 * c * sign, -0.45 * c * sign, -sign * c * 0.45, 'YXZ');
       } else if (bone.includes('Proximal')) {
         this._euler.set(0, 0, proxZ, 'YXZ');
@@ -893,6 +895,26 @@ export class VrmSkeletalRetargeter {
   }
 
   private readonly cameraWeights = { left: 0, right: 0 };
+
+  private readonly techniqueTarget = new THREE.Vector3();
+  private readonly techniquePole: [number, number, number] = [0, 0, 0];
+
+  public applyStrikePath(side: 'left' | 'right', path: import('./input/handIntent.ts').StrikePath, progress: number): void {
+    // Preserve the clip's shoulder and torso timing. Bias only the committed
+    // arm toward the measured gesture arc, peaking at the simulation contact.
+    const sign = side === 'left' ? 1 : -1;
+    const t = Math.min(1, Math.max(0, progress));
+    const weight = Math.min(1, t / 0.26, (1 - t) / 0.48);
+    const arc = Math.tanh((t - 0.33) * 6);
+    const hook = path === 'hook';
+    const rise = path === 'uppercut' ? 1 : path === 'chop' || path === 'hammer' ? -1 : 0;
+    this.techniqueTarget.set(sign * (hook ? 0.16 - 0.24 * arc : 0.1), 0.5 + rise * 0.24 * arc, hook ? 0.49 : 0.7);
+    this.techniquePole[0] = sign * (hook ? 0.85 : 0.36);
+    this.techniquePole[1] = hook ? 0.08 : -0.48;
+    this.techniquePole[2] = 0.16;
+    this.solveArmIK(side, this.techniqueTarget, this.techniquePole, sign * (hook ? 0.78 : 0.12), weight);
+    this.applyFingers(side, path === 'chop' ? 0.07 : 0.93, weight, path === 'fang' ? 2 : 0);
+  }
 
   public applyTrackedHands(
     dt: number,
@@ -931,7 +953,8 @@ export class VrmSkeletalRetargeter {
       this.solveArmIK(side, target, left ? spec.leftPole : spec.rightPole,
         left ? spec.leftWristRoll : spec.rightWristRoll, influence);
       if (hand?.valid) {
-        this.applyFingers(side, hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92, weight);
+        this.applyFingers(side, hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92, weight,
+          hand.pose === 'point' ? 1 : hand.pose === 'two_fingers' ? 2 : 0);
       }
     }
   }

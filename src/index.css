@@ -5243,3 +5243,28 @@ canvas {
     bottom: max(96px, calc(env(safe-area-inset-bottom) + 84px));
   }
 }
+
+/* Keep the center of the ring and the fighters' feet visible. */
+.ps-dock-anchor {
+  width: min(920px, 95vw);
+  pointer-events: none;
+}
+.ps-dock-toggle, .ps-dock-bar { pointer-events: auto; }
+.ps-dock-anchor.collapsed { transform: translateX(-50%); }
+.ps-dock-anchor.collapsed .ps-dock-bar { display: none; }
+.ps-dock-toggle { min-height: 32px; border: 1px solid var(--ps-border); }
+.ps-pip-card { width: clamp(152px, 15vw, 208px); bottom: 14px; }
+.ps-pip-canvas { height: auto; aspect-ratio: 5 / 3; }
+.ps-pip-gesture { text-align: right; }
+#ps-marker-guide { margin: 8px 0; color: var(--ps-ink); line-height: 1.45; font-size: 13px; }
+#ps-marker-guide a { color: var(--ps-gold); text-decoration: underline; }
+@media (max-height: 650px), (max-width: 860px) {
+  .ps-pip-card { width: 136px; right: 8px; bottom: 8px; }
+  .ps-pip-header, .ps-pip-footer { font-size: 9px; letter-spacing: 0; padding: 3px 5px; }
+  .ps-pip-footer > span:first-child { display: none; }
+  .ps-pip-gesture { margin: auto; }
+}
+@media (max-width: 520px) {
+  .ps-dock-anchor { left: 8px; align-items: flex-start; }
+  .ps-dock-anchor, .ps-dock-anchor.collapsed { transform: none; }
+}

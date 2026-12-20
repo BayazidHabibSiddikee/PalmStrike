@@ -6,11 +6,14 @@ import {
 import { clampCalibration, DEFAULT_CALIBRATION } from './storage.ts';
 import {
   CameraStatus,
+  FighterStyleId,
   GestureCalibration,
   GestureSnapshot,
   HandPose,
   MoveType,
 } from './types.ts';
+import { MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
+import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 
 interface HandHistory {
@@ -58,6 +61,40 @@ export class GestureEngine {
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private previousDetectionMs = -Infinity;
+  private style = FighterStyleId.BOXING;
+  private useMarker = false;
+  private readonly tracker = new MarkerTracker();
+  private detector?: MarkerDetector;
+  private markerCtx?: CanvasRenderingContext2D | null;
+  private lastMarkerTime = -Infinity;
+
+  public setCombatProfile(style: FighterStyleId, swords: boolean): void {
+    if (this.style === style && this.useMarker === swords) return;
+    this.style = style;
+    this.useMarker = swords;
+    this.tracker.reset();
+    this.lastMarkerTime = -Infinity;
+  }
+
+  private readMarker(): MarkerPoint | null {
+    if (!this.useMarker) return null;
+    if (!this.detector) {
+      this.detector = new MarkerDetector();
+      const canvas = document.createElement('canvas');
+      canvas.width = this.detector.width;
+      canvas.height = this.detector.height;
+      this.markerCtx = canvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!this.markerCtx) return null;
+    const { width, height } = this.detector;
+    try {
+      this.markerCtx.drawImage(this.video, 0, 0, width, height);
+      return this.detector.detect(this.markerCtx.getImageData(0, 0, width, height).data);
+    } catch {
+      return null;
+    }
+  }
+
   private lastPunchTime = -Infinity;
   private leftArmed = true;
   private rightArmed = true;
@@ -281,6 +318,8 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
+    this.tracker.reset();
+    this.lastMarkerTime = -Infinity;
     this.lastPunchTime = -Infinity;
     this.leftArmed = this.rightArmed = true;
     this.specialHeld = false;
@@ -331,6 +370,7 @@ export class GestureEngine {
 
     let curled = 0;
     let extended = 0;
+    let extendedMask = 0;
     const ratios: number[] = [];
     for (let i = 0; i < 4; i++) {
       const tipDist = dist3(lm[tips[i]], wrist);
@@ -341,6 +381,7 @@ export class GestureEngine {
         curled++;
       } else if (tipDist > pipDist * palmThr && tipDist > mcpDist * palmMcpThr) {
         extended++;
+        extendedMask |= 1 << i;
       }
     }
 
@@ -348,6 +389,8 @@ export class GestureEngine {
     // Average of the two middle fingers gives a stable curl reading for calibration UI
     const curlRatio = (ratios[1] + ratios[2]) * 0.5;
 
+    if (extendedMask === 3 && curled === 2) return { pose: 'two_fingers', curlRatio };
+    if (extendedMask === 1 && curled === 3) return { pose: 'point', curlRatio };
     if (curled >= 3) return { pose: 'fist', curlRatio };
     if (extended >= 3) return { pose: 'palm', curlRatio };
     // Fallback for straight-on foreshortened fists: tips tucked close to palm center
@@ -408,21 +451,26 @@ export class GestureEngine {
   }
 
   private processLandmarks(result: ReturnType<HandLandmarker['detectForVideo']>, now: number): void {
-    const hands = result.landmarks ?? [];
-    const handedness = result.handedness ?? [];
+
+    const hands = (result.landmarks ?? []).map((lm, i) => ({
+      lm, classification: result.handedness?.[i]?.[0],
+    })).filter(({ lm, classification }) =>
+      classification?.score >= 0.55 && /^(left|right)$/i.test(classification.categoryName) &&
+      lm.length === 21 && lm.every(pt => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z)));
 
     // MediaPipe assumes mirrored selfie input; convert labels to anatomy here.
     // Detection uses the raw camera frame, while only the visible preview mirrors.
-    const previewXs = hands.map((landmarks) => 1 - landmarks[9].x);
+    const previewXs = hands.map(({ lm }) => 1 - lm[9].x);
     const resolvedSides = assignAnatomicalHandSides(
-      hands.map((_, index) => handedness[index]?.[0]?.categoryName ?? 'Right'),
+      hands.map(({ classification }) => classification.categoryName),
       previewXs,
       {
         left: this.prevHands.get('Left')?.rawX,
         right: this.prevHands.get('Right')?.rawX,
       },
     );
-    const assigned = hands.map((lm, index) => ({
+    const assigned = hands.map(({ lm, classification }, index) => ({
+      classification,
       side: resolvedSides[index] === 'left' ? 'Left' as const : 'Right' as const,
       lm,
     }));
@@ -466,8 +514,7 @@ export class GestureEngine {
     let handScaleSum = 0;
     let handScaleCount = 0;
 
-    for (const entry of assigned) {
-      const { side, lm } = entry;
+    for (const { side, lm, classification } of assigned) {
       seenSides.add(side);
       const cx = 1 - lm[9].x;
       const cy = lm[9].y;
@@ -519,7 +566,7 @@ export class GestureEngine {
         leftVelocity = { x: vx, y: vy, z: zVel };
         leftPose = pose;
         leftCurlRatio = curlRatio;
-        leftConfidence = handedness[assigned.indexOf(entry)]?.[0]?.score ?? 0.8;
+        leftConfidence = classification.score;
       } else {
         rightLm = lm;
         rightSpeed = spd;
@@ -528,7 +575,7 @@ export class GestureEngine {
         rightVelocity = { x: vx, y: vy, z: zVel };
         rightPose = pose;
         rightCurlRatio = curlRatio;
-        rightConfidence = handedness[assigned.indexOf(entry)]?.[0]?.score ?? 0.8;
+        rightConfidence = classification.score;
       }
     }
     this.previousDetectionMs = now;
@@ -556,7 +603,7 @@ export class GestureEngine {
     const relThrustThreshold = this.calibration.depthThrustThreshold / this.sensitivity;
     const zThrustThreshold =
       (0.16 * (this.calibration.depthThrustThreshold / 0.42)) / this.sensitivity;
-    const leftPower = leftLm
+    let leftPower = leftLm
       ? Math.max(
           0,
           leftSpeed / punchThreshold,
@@ -564,7 +611,7 @@ export class GestureEngine {
           leftZVel / zThrustThreshold,
         )
       : 0;
-    const rightPower = rightLm
+    let rightPower = rightLm
       ? Math.max(
           0,
           rightSpeed / punchThreshold,
@@ -573,6 +620,24 @@ export class GestureEngine {
         )
       : 0;
 
+    const tag = this.useMarker && (leftLm || rightLm) ? this.readMarker() : null;
+    const marker = this.tracker.update(tag,
+      leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence },
+      rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence }, now);
+    if (tag) this.lastMarkerTime = now;
+    const markerMode = now - this.lastMarkerTime < 220;
+    if (marker?.side === 'left') leftPower = marker.speed / 0.84;
+    if (marker?.side === 'right') rightPower = marker.speed / 0.84;
+    let leftIntent = readHandIntent('left', this.style, leftPose, leftConfidence, leftPower,
+      leftVelocity.x, leftVelocity.y, Math.max(leftRelScaleVel / relThrustThreshold, leftZVel / zThrustThreshold));
+    let rightIntent = readHandIntent('right', this.style, rightPose, rightConfidence, rightPower,
+      rightVelocity.x, rightVelocity.y, Math.max(rightRelScaleVel / relThrustThreshold, rightZVel / zThrustThreshold));
+    if (marker) {
+      const intent = { action: marker.swing ? (marker.side === 'left' ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH) : MoveType.NONE,
+        technique: (marker.side === 'left' ? 'Left' : 'Right') + (marker.swing ? ' slash' : ' blade'), strike: marker.swing };
+      if (marker.side === 'left') leftIntent = intent;
+      else rightIntent = intent;
+    }
     const cooldownOk = now - this.lastPunchTime > 250;
 
     let move = MoveType.NONE;
@@ -615,69 +680,64 @@ export class GestureEngine {
         ? 0
         : Math.sign(offset) * Math.min(1, (magnitude - deadzone) / 0.28);
     };
-    // Use tracked hand positions for movement even when pose classification is
-    // uncertain. This prevents small lighting/angle differences from disabling
-    // movement while the player is holding both hands in view.
-    const moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
-    const moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
+    // Keep footwork independent of raised fists, strikes and prop motion.
+    const moveX = bothPalms && !handsClose && !markerMode ? toMovementAxis(palmCenterX - 0.5) : 0;
+    const moveZ = bothPalms && !handsClose && !markerMode ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     // A single sweep can outlast the cooldown. Require a quieter sample
     // before that same hand can start another strike.
-    if (leftPower < 0.55 || leftOpen) this.leftArmed = true;
-    if (rightPower < 0.55 || rightOpen) this.rightArmed = true;
-    const leftCanPunch = this.leftArmed && leftConfidence >= 0.35 &&
-      ((leftFist && leftPower >= 1) || (leftPose === 'neutral' && leftPower >= 1.45));
-    const rightCanPunch = this.rightArmed && rightConfidence >= 0.35 &&
-      ((rightFist && rightPower >= 1) || (rightPose === 'neutral' && rightPower >= 1.45));
+    if (leftPower < 0.55) this.leftArmed = true;
+    if (rightPower < 0.55) this.rightArmed = true;
+    const leftCanPunch = this.leftArmed && leftIntent.strike;
+    const rightCanPunch = this.rightArmed && rightIntent.strike;
     if (leftCanPunch) this.leftArmed = false;
     if (rightCanPunch) this.rightArmed = false;
-
-    const specialPose = bothHigh && (leftFist || rightFist) &&
-      leftPose !== 'palm' && rightPose !== 'palm' && handDist < 0.42;
+    const specialPose = bothHigh && leftFist && rightFist && handDist < 0.42;
     const newSpecial = specialPose && !this.specialHeld;
     if (bothHandsTracked) this.specialHeld = specialPose;
     else if (!this.prevHands.size) this.specialHeld = false;
 
-    if (cooldownOk && newSpecial) {
+    if (markerMode) {
+      if (marker) {
+        const intent = marker.side === 'left' ? leftIntent : rightIntent;
+        label = intent.technique;
+        if (marker.swing && cooldownOk) {
+          move = intent.action;
+          isEdge = true;
+        } else if (marker.side === 'left' ? rightOpen : leftOpen) {
+          move = MoveType.BLOCK;
+          label = marker.side === 'left' ? 'Right guard' : 'Left guard';
+        }
+      } else label = 'Find marker';
+    } else if (cooldownOk && newSpecial) {
       move = MoveType.SPECIAL;
-      label = 'SPECIAL!';
+      label = 'SPECIAL';
       isEdge = true;
-      this.lastPunchTime = now;
-      this.holdLabel = 'SPECIAL!';
-      this.holdLabelUntil = now + 520;
-    } else if (handsClose) {
+    } else if (handsClose && !specialPose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';
     } else if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {
       move = MoveType.HEAVY_STRIKE;
-      label = 'HEAVY!';
+      label = 'Heavy strike';
       isEdge = true;
-      this.lastPunchTime = now;
-      this.holdLabel = 'HEAVY STRIKE!';
-      this.holdLabelUntil = now + 480;
-    } else if (cooldownOk && leftCanPunch && (!rightCanPunch || leftPower >= rightPower)) {
-      move = MoveType.LEFT_PUNCH;
-      label = 'Left Punch';
+    } else if (cooldownOk && (leftCanPunch || rightCanPunch) && !bothPalms && !specialPose) {
+      const intent = leftCanPunch && (!rightCanPunch || leftPower >= rightPower) ? leftIntent : rightIntent;
+      move = intent.action;
+      label = intent.technique;
       isEdge = true;
-      this.lastPunchTime = now;
-      this.holdLabel = 'Left Punch!';
-      this.holdLabelUntil = now + 420;
-    } else if (cooldownOk && rightCanPunch) {
-      move = MoveType.RIGHT_PUNCH;
-      label = 'Right Punch';
-      isEdge = true;
-      this.lastPunchTime = now;
-      this.holdLabel = 'Right Punch!';
-      this.holdLabelUntil = now + 420;
     } else if (bothPalms) {
-      // Two separated open palms are reserved for movement, not blocking.
       label = Math.hypot(moveX, moveZ) > 0.12 ? 'Move' : 'Open Palms';
-    } else if (
-      (leftOpen && !!leftLm && leftLm[9].y < 0.86) ||
-      (rightOpen && !!rightLm && rightLm[9].y < 0.86)
-    ) {
-      move = MoveType.BLOCK;
-      label = 'Block';
+    } else if ((leftOpen && leftLm && leftLm[9].y < 0.86) || (rightOpen && rightLm && rightLm[9].y < 0.86)) {
+      const intent = leftOpen ? leftIntent : rightIntent;
+      if (!intent.strike) {
+        move = intent.action;
+        label = intent.technique;
+      }
+    }
+    if (isEdge) {
+      this.lastPunchTime = now;
+      this.holdLabel = label + '!';
+      this.holdLabelUntil = now + 420;
     }
 
     const displayLabel =
@@ -701,8 +761,8 @@ export class GestureEngine {
       avgHandScale,
       frameLuma: this.frameLuma,
       peakThrustVel,
-      handsDetected: hands.length,
-      confidence: hands.length > 0 ? 1 : 0,
+      handsDetected: seenSides.size,
+      confidence: (leftConfidence + rightConfidence) / Math.max(1, seenSides.size),
       trackedHands: {
         left: leftLm
           ? {
@@ -713,6 +773,8 @@ export class GestureEngine {
               },
               velocity: leftVelocity,
               pose: leftPose,
+              intent: leftIntent,
+              marker: marker?.side === 'left' ? marker : undefined,
               power: leftPower,
               confidence: leftConfidence,
               valid: leftConfidence >= 0.35,
@@ -727,6 +789,8 @@ export class GestureEngine {
               },
               velocity: rightVelocity,
               pose: rightPose,
+              intent: rightIntent,
+              marker: marker?.side === 'right' ? marker : undefined,
               power: rightPower,
               confidence: rightConfidence,
               valid: rightConfidence >= 0.35,
@@ -842,19 +906,31 @@ export class GestureEngine {
       }
     }
 
-    // Compact live pose badges at top corners
-    ctx.font = 'bold 9px monospace';
-    if (leftPose !== 'none') {
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(4, 4, 58, 14);
-      ctx.fillStyle = leftPose === 'fist' ? '#5fb8ff' : leftPose === 'palm' ? '#38c29a' : '#d4c39c';
-      ctx.fillText(`L:${leftPose.toUpperCase()}`, 8, 14);
+    const grips = this.lastSnapshot.trackedHands;
+    const marker = grips.left?.marker ?? grips.right?.marker;
+    if (marker) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(marker.x * w, marker.y * h, marker.radius * w + 3, 0, 2 * Math.PI);
+      ctx.stroke();
     }
-    if (rightPose !== 'none') {
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(w - 62, 4, 58, 14);
-      ctx.fillStyle = rightPose === 'fist' ? '#ff7744' : rightPose === 'palm' ? '#38c29a' : '#d4c39c';
-      ctx.fillText(`R:${rightPose.toUpperCase()}`, w - 58, 14);
+
+    ctx.font = 'bold 10px monospace';
+    const badgeWidth = w / 2 - 6;
+    for (const side of ['left', 'right'] as const) {
+      const hand = grips[side];
+      if (!hand) continue;
+      const left = side === 'left';
+      const x = left ? 4 : w / 2 + 2;
+      const technique = hand.intent?.technique;
+      const caption = technique && technique !== 'Ready'
+        ? technique.replace(/^(Left|Right) /, '')
+        : (left ? leftPose : rightPose).replace('_', ' ');
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(x, 4, badgeWidth, 15);
+      ctx.fillStyle = hand.marker ? '#ffd166' : left ? '#5fb8ff' : '#ff9977';
+      ctx.fillText((left ? 'L ' : 'R ') + caption.toUpperCase(), x + 4, 15, badgeWidth - 8);
     }
 
     // Dual punch-power bars along bottom edge with trigger threshold notch at 66%

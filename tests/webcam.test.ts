@@ -55,3 +55,81 @@ test('holding a special pose through a dropped frame emits a single special', ()
   }
   assert.deepEqual(edges, [MoveType.SPECIAL]);
 });
+
+import { FighterStyleId } from '../src/types.ts';
+import { STYLE_MOTIONS } from '../src/input/handIntent.ts';
+
+function gestures(style: FighterStyleId, sword = false) {
+  const edges: MoveType[] = [];
+  const engine = new GestureEngine((move, edge) => { if (edge) edges.push(move); }, () => {});
+  engine.setCombatProfile(style, sword);
+  function frame(now: number, ...hands: [string, number, number, number, number?, number?][]) {
+    engine['processLandmarks']({
+      landmarks: hands.map(([, x, y, fingers, , z = 0]) => Array.from({ length: 21 }, (_, i) => ({
+        x: 1 - x, y: y + (i === 0 ? 0.1 : i % 4 === 0 ? (i >= 8 && i <= 4 + fingers * 4 ? -0.13 : 0.06) : 0),
+        z, visibility: 1,
+      }))),
+      handedness: hands.map(([categoryName, , , , score]) => [{ categoryName, score: score ?? 0.97 }]),
+    } as any, now);
+    return engine.getSnapshot();
+  }
+  return { frame, edges, engine };
+}
+
+test('pointing, weak or missing handedness cannot become accidental fists', () => {
+  for (const [label, score, fingers] of [['Right', 1, 1], ['Left', 0.2, 0], ['', 1, 0]] as const) {
+    const { frame, edges } = gestures(FighterStyleId.BOXING);
+    frame(0, [label, 0.1, 0.5, fingers, score]);
+    const snap = frame(50, [label, 0.35, 0.5, fingers, score]);
+    assert.equal(snap.leftPose, fingers === 1 ? 'point' : 'none');
+    assert.deepEqual(edges, []);
+  }
+});
+
+test('different styles read direction, hand shape and anatomical side from raw landmarks', () => {
+  for (const [style, fingers, dx, dy, z, expected, technique] of [
+    [FighterStyleId.BOXING, 0, 0.09, 0, 0, MoveType.LEFT_PUNCH, 'Left hook'],
+    [FighterStyleId.BOXING, 0, 0, -0.09, 0, MoveType.LEFT_PUNCH, 'Left uppercut'],
+    [FighterStyleId.KARATE, 4, 0, 0.09, 0, MoveType.LEFT_PUNCH, 'Left chop'],
+    [FighterStyleId.IRON_MANTIS, 2, 0, 0, -0.04, MoveType.LEFT_PUNCH, 'Left fang'],
+    [FighterStyleId.AEGIS_GUARD, 4, 0, -0.09, 0, MoveType.STRONG_GUARD, 'Left shield'],
+    [FighterStyleId.TEMPEST_CRANE, 4, -0.09, 0, 0, MoveType.DODGE_LEFT, 'Left slip'],
+    [FighterStyleId.CRIMSON_DRAGON, 0, 0, 0.09, 0, MoveType.LEFT_PUNCH, 'Left hammer'],
+  ] as const) {
+    const { frame } = gestures(style);
+    frame(0, ['Right', 0.35, 0.6, fingers]);
+    const snap = frame(50, ['Right', 0.35 + dx, 0.6 + dy, fingers, 1, z]);
+    assert.equal(snap.move, expected, style);
+    assert.equal(snap.trackedHands.left?.intent?.technique, technique);
+    assert.equal(snap.trackedHands.right, null);
+  }
+  assert.equal(new Set(Object.values(STYLE_MOTIONS).map(m => m[1])).size, 6);
+});
+
+test('one hand guards while the other strikes even if detector order changes', () => {
+  const { frame } = gestures(FighterStyleId.BOXING);
+  const left: [string, number, number, number] = ['Right', 0.24, 0.55, 4];
+  frame(0, left, ['Left', 0.76, 0.56, 0]);
+  const snap = frame(60, ['Left', 0.65, 0.56, 0], left);
+  assert.equal(snap.move, MoveType.RIGHT_PUNCH);
+  assert.equal(snap.trackedHands.left?.intent?.action, MoveType.BLOCK);
+  assert.equal(snap.trackedHands.right?.intent?.action, MoveType.RIGHT_PUNCH);
+  assert.equal(snap.moveZ, 0);
+});
+
+test('a marker slash uses the registered hand and cannot double-fire as a punch', () => {
+  for (const side of ['left', 'right'] as const) {
+    const { frame, edges, engine } = gestures(FighterStyleId.BOXING, true);
+    let point: {x: number; y: number; radius: number} | null = { x: 0.45, y: 0.45, radius: 0.05 };
+    engine['readMarker'] = () => point;
+    const label = side === 'left' ? 'Right' : 'Left';
+    frame(0, [label, 0.44, 0.6, 0]);
+    frame(110, [label, 0.44, 0.6, 0]);
+    point.x = 0.52;
+    const slash = frame(160, [label, 0.53, 0.6, 0]);
+    assert.equal(slash.trackedHands[side]?.marker?.swing, true);
+    point = null;
+    frame(200, [label, 0.43, 0.6, 0]);
+    assert.deepEqual(edges, [side === 'left' ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH]);
+  }
+});

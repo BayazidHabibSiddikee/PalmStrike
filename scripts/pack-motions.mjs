@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 
 const sets = {
   'capoeira-pack': ['ginga_forward', 'ginga_backward', 'ginga_sideways_1', 'ginga_sideways_2',
-    'esquiva_1', 'martelo_2', 'meia_lua_de_compasso'],
+    'esquiva_1', 'martelo_2', 'meia_lua_de_compasso', 'bencao', 'rasteira_1', 'chapa_2',
+    'pontera', 'chapa_giratoria', 'armada', 'martelo_3'],
   'combat-extras': ['dying', 'taunt', 'fist_fight_a'],
   'melee-axe-pack': ['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward',
     'unarmed_run_back', 'standing_taunt_chest_thump', 'standing_taunt_battlecry', 'standing_react_large_gut',

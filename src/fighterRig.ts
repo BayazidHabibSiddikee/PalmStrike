@@ -1,8 +1,9 @@
+import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { GamePackId } from './platform/gamePack.ts';
-import { ArenaId, FighterPalette, MoveType } from './types.ts';
+import { ArenaId, FighterPalette, FighterStyleId, MoveType } from './types.ts';
 import type { TrackedHands } from './types.ts';
 import { chooseStageWeapon, WEAPONS, WeaponId, type WeaponDefinition } from './platform/weaponRegistry.ts';
 import { ProceduralTextureSet } from './textures.ts';
@@ -94,7 +95,14 @@ export class FighterRig {
   private moveSpeed = 0;
   private moveX = 0;
   private moveZ = 0;
+  private strikePath?: StrikePath;
   private isBoss = false;
+  private style = FighterStyleId.BOXING;
+
+  public setFightingStyle(style: FighterStyleId): void {
+    this.style = style;
+    if (this.vrmAvatar) this.vrmAvatar.style = style;
+  }
   private vrmAvatar: VrmAvatarController | null = null;
   private packId: GamePackId = 'hand_combat';
   private weaponId: WeaponId = 'chevalier_sword';
@@ -824,7 +832,9 @@ export class FighterRig {
     moveSpeed = 0,
     moveX = 0,
     moveZ = 0,
+    path?: StrikePath,
   ): void {
+    this.strikePath = path;
     this.animState = anim;
     this.animProgress = Math.max(0, Math.min(1, progress));
     this.moveSpeed = moveSpeed;
@@ -851,6 +861,7 @@ export class FighterRig {
     // An arena transfer explicitly detaches the pinned avatar before switching.
     this.detachVrm(true);
     this.vrmAvatar = avatar;
+    avatar.style = this.style;
     this.body.visible = false;
     this.root.add(avatar.group);
     // Keep shield & telegraph halo visible around custom VRM characters
@@ -1304,7 +1315,7 @@ export class FighterRig {
     }
 
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId, this.moveX, this.moveZ, this.isBoss);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId, this.moveX, this.moveZ, this.isBoss, this.strikePath);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;
@@ -1328,6 +1339,19 @@ export class FighterRig {
       this.vrmAvatar.setHitFlash(this.hitFlash);
       this.updateContacts();
       return;
+    }
+
+    if (this.strikePath && (this.animState === 'left_punch' || this.animState === 'right_punch')) {
+      const left = this.animState === 'left_punch';
+      const arc = Math.sin(p * Math.PI);
+      const pitch = this.strikePath === 'uppercut' ? (0.5 - p) * 2.2
+        : this.strikePath === 'chop' || this.strikePath === 'hammer' ? (p - 0.5) * 2.2 : 0;
+      if (left) lShX += pitch * arc;
+      else rShX += pitch * arc;
+      if (this.strikePath === 'hook') {
+        if (left) { lShY += (0.5 - p) * arc * 2; lElX -= 0.72 * arc; }
+        else { rShY -= (0.5 - p) * arc * 2; rElX -= 0.72 * arc; }
+      }
     }
 
     // Apply landmarks only to free arms. The normal pose damper also handles loss.

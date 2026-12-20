@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="110mm" height="135mm" viewBox="0 0 110 135">
+  <rect width="110" height="135" fill="white"/>
+  <g transform="translate(55 55)">
+    <circle r="44"/><circle r="33" fill="white"/><circle r="22"/><circle r="11" fill="white"/>
+  </g>
+  <g font-family="sans-serif" text-anchor="middle" font-size="3.7">
+    <text x="55" y="111" font-weight="bold">PALMSTRIKE · SWORD DUEL</text>
+    <text x="55" y="118">Print at actual size. Keep the white margin.</text>
+    <text x="55" y="124">Hold near one hand, facing the camera.</text>
+    <text x="55" y="130">Use paper or soft foam only.</text>
+  </g>
+</svg>

@@ -7,7 +7,7 @@ This catalog records what the project includes and the release constraints found
 | `public/animations/mixamo-humanoid.glb` | VRM retarget source for idle, walk, run, punch, slash and die | Exported from the user's `last_bell` project. Its README marks that project private/personal-use. The origin of these exact files needs confirmation before a public release. |
 | `public/animations/melee-kick.fbx` | Wrestling heavy strike and finisher. Mixamo rig, 57 leg samples, peak forward extension at 38%. | Pro Melee Axe Pack, standing melee attack kick ver. 1.fbx. No license bundled. |
 | `assets/reference/kick.fbx` | Original Last Bell kick retained for reference. FBXLoader reads one key per leg. Excluded from deployment. | Same Last Bell restriction as above. |
-| `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (7 of 39 source clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
+| `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (14 of 39 source clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (19 of 49 source clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/melee-axe-pack.glb` | Pro Wrestling unarmed idle, forward/backward walk and run, plus victory taunt; 11 of 47 clips, including reactions and recovery | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
 | `assets/motions/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
@@ -36,7 +36,7 @@ The melee ZIP contains a single set1_outline FBX and separate texture maps. Its 
 
 ## Runtime motion export
 
-Full Blender exports live under `assets/motions`. Run `node scripts/pack-motions.mjs` after changing the selection. The build serves 40 actions across four compact GLBs, plus the base library and melee kick. Each selected action preserves the 20 core rotation channels and original rest transforms. The CI check regenerates the deployed files in memory. Rifle and longbow motions stay outside the build.
+Full Blender exports live under `assets/motions`. Run `node scripts/pack-motions.mjs` after changing the selection. The build serves 47 actions across four compact GLBs, plus the base library and melee kick. Each selected action preserves the 20 core rotation channels and original rest transforms. The CI check regenerates the deployed files in memory. Rifle and longbow motions stay outside the build.
 
 ## Broader source search
 

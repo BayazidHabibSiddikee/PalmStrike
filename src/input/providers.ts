@@ -63,7 +63,9 @@ export class WebcamHandProvider implements InputProvider {
       return;
     }
     if (isEdge && move !== MoveType.NONE) {
+      this.guardHeld = this.strongGuardHeld = false;
       const snap = this.gesture.getSnapshot();
+      const hand = move === MoveType.LEFT_PUNCH ? 'left' : move === MoveType.RIGHT_PUNCH ? 'right' : undefined;
       const intensity =
         move === MoveType.LEFT_PUNCH
           ? snap.leftPower
@@ -73,6 +75,8 @@ export class WebcamHandProvider implements InputProvider {
       this.queuedActions.push({
         action: move,
         pressed: true,
+        hand,
+        strikePath: hand ? snap.trackedHands[hand]?.intent?.path : undefined,
         intensity: Math.max(0.5, intensity),
         sourceId: this.id,
         sourceKind: this.kind,
