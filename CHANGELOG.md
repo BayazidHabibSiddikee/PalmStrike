@@ -19,6 +19,7 @@
 - Added anatomical-side hysteresis while marker-to-hand distance is ambiguous, allowing a clear marker transfer only after the opposite grip is measurably closer.
 - Changed local authoritative room-code generation to Node's cryptographic random integer API, matching the Cloudflare Worker.
 - Replaced fixed marker identity confidence with a ring/code contrast heuristic and smoothed marker angle along the shortest circular path.
+- Expanded the CPU marker benchmark to report one-coded-marker and dual-coded-marker scan latency.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
 - Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.
 - Added a local contract test for Cloudflare Worker health and voice configuration fields.

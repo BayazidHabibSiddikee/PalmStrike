@@ -120,6 +120,18 @@ test('detection thresholds and bounded results are configurable and expose scan 
   const disabled = new MarkerDetector(320,240,{ maxResults: 0 });
   assert.deepEqual(disabled.detectAll(frame), []);
   assert.equal(disabled.metrics.pixelsScanned, 0);
+  const damagedCode = codedImage('chevalier_sword');
+  for (let y = 98; y <= 102; y++) for (let x = 178; x <= 182; x++) {
+    if ((x - 180) ** 2 + (y - 100) ** 2 > 4) continue;
+    const i = (y * 320 + x) * 4;
+    damagedCode[i] = damagedCode[i + 1] = damagedCode[i + 2] = 230;
+  }
+  const uncertain = new MarkerDetector().detect(damagedCode);
+  assert.ok(uncertain);
+  assert.equal(uncertain.weaponId, undefined);
+  assert.equal(uncertain.confidence, 0.35);
+  const permissive = new MarkerDetector(320,240,{ minCodeConfidence: 0.6 }).detect(damagedCode);
+  assert.equal(permissive?.weaponId, 'chevalier_sword');
 });
 
 test('camera pixels detect printed rings across scales and mirror only the preview position', () => {
@@ -157,6 +169,7 @@ test('marker angle filtering takes the short path across the zero-radian wrap', 
   tracker.update({ x: 0.49, y: 0.5, radius: 0.04, rotation: 6.2 }, grip, null, 0);
   const smoothed = tracker.update({ x: 0.49, y: 0.5, radius: 0.04, rotation: 0.05 }, grip, null, 100);
   assert.ok(smoothed?.rotation !== undefined);
+  assert.ok(smoothed.rotation >= 0 && smoothed.rotation < Math.PI * 2);
   assert.ok(Math.abs(Math.atan2(Math.sin(smoothed.rotation - 0.05),
     Math.cos(smoothed.rotation - 0.05))) < 0.1);
 });

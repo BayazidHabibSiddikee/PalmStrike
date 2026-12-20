@@ -8,7 +8,7 @@ Install locked dependencies with `bun install --frozen-lockfile`.
 - `bun run check:bundle` enforces entry and engine bundle budgets.
 - `node --check cloudflare/worker.js` checks Worker syntax.
 - `node scripts/pack-motions.mjs --check` verifies generated animation packs.
-- `bun run benchmark:marker` measures 50 warmed single-marker scans at 320×240 and reports median and p95. It is a local CPU microbenchmark, not an end-to-end camera benchmark.
+- `bun run benchmark:marker` measures 50 warmed coded-marker scans at 320×240 for both one marker and two markers. It reports median and p95 and remains a local CPU microbenchmark, not an end-to-end camera benchmark.
 - CI runs a Chromium Sword Duel startup and marker artwork smoke test.
 
 Marker unit fixtures are in `tests/marker.test.ts`. They cover two code identities, four planar angles, synthetic ellipse foreshortening, scale variation, moderate luminance gradients, small ring occlusion, mild blur, unmarked-ring rejection, confidence thresholds, circular angle smoothing, swing rearming, ambiguous hands and brief loss. Confidence is heuristic and these synthetic fixtures do not establish camera accuracy under real perspective, motion blur, hand occlusion or varied lighting. Use physical-camera recordings and report measured latency before making those claims.

@@ -30,3 +30,4 @@
 - Added marker-side hysteresis for near-equal hand distances and passed a regression that keeps the established side through wrist crossing, then transfers after clear separation. GestureEngine now supplies both anatomical grips to both marker trackers for ambiguity decisions.
 - Replaced `Math.random()` room-code selection in the Node server with `node:crypto.randomInt` and added a room-code format assertion to the eight-client WebSocket integration test.
 - Marker identity now reports a configurable-threshold ring/code contrast confidence heuristic, and angle smoothing handles the 0/2π wrap. Unmarked rings remain non-weapon detections; focused marker tests pass 12/12.
+- Expanded `bun run benchmark:marker` to one and two coded markers. On this host, 50 warmed 320×240 scans measured 1.708 ms median/2.495 ms p95 for one, and 2.010 ms median/4.535 ms p95 for two. These CPU microbenchmarks exclude camera capture, browser scheduling and rendering.

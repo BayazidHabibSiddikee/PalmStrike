@@ -19,6 +19,10 @@ export interface MarkerDetectorOptions {
 export interface MarkerDetectorMetrics { durationMs: number; pixelsScanned: number; detections: number }
 export interface MarkerTrackerOptions { lossGraceMs?: number }
 
+function normalizeAngle(angle: number): number {
+  return ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+}
+
 // Match concentric bands in both axes. Pixels stay in raw camera coordinates
 // until the result is projected into the same preview space as tracked hands.
 export class MarkerDetector {
@@ -237,10 +241,10 @@ export class MarkerTracker {
           radius: this.filtered.radius + (detectedPoint.radius - this.filtered.radius) * 0.35,
           rotation: this.filtered.rotation === undefined || detectedPoint.rotation === undefined
             ? detectedPoint.rotation
-            : this.filtered.rotation + Math.atan2(
+            : normalizeAngle(this.filtered.rotation + Math.atan2(
                 Math.sin(detectedPoint.rotation - this.filtered.rotation),
                 Math.cos(detectedPoint.rotation - this.filtered.rotation),
-              ) * 0.42 }
+              ) * 0.42) }
       : { ...detectedPoint };
     point = this.filtered;
     const last = this.last;
