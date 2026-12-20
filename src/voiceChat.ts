@@ -53,7 +53,8 @@ export class RoomVoiceChat {
   private subscriberSessionId = '';
   private pollTimer: number | null = null;
   private syncInFlight = false;
-  private closed = false;
+  private closed = true;
+  private generation = 0;
   private subscribedPublishers = new Set<string>();
   private remoteAudio = new Map<string, HTMLAudioElement>();
   private trackOwnersByMid = new Map<string, { publisherSessionId: string; playerId: string; name: string }>();
@@ -87,6 +88,8 @@ export class RoomVoiceChat {
       throw new Error('This browser does not provide microphone access.');
     }
 
+    const generation = ++this.generation;
+    this.closed = false;
     // Request microphone permission immediately during the user's click.
     const capture = navigator.mediaDevices.getUserMedia({
       audio: {
@@ -107,20 +110,27 @@ export class RoomVoiceChat {
 
     try {
       const stream = await capture;
+      // Browser permission prompts outlive the room that requested them.
+      if (generation !== this.generation) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       this.localStream = stream;
       this.localTrack = stream.getAudioTracks()[0] ?? null;
       if (!this.localTrack) throw new Error('No microphone audio track was found.');
       this.identity = { ...identity };
       this.localTrack.addEventListener('ended', () => {
-        if (this.state.joined && !this.closed) {
+        if (generation === this.generation && !this.closed) {
           void this.fail('Microphone disconnected. Rejoin voice when it is available.');
         }
       }, { once: true });
 
       const sessions = await this.request('join');
+      if (generation !== this.generation) return;
       this.publisherSessionId = this.requiredString(sessions.publisherSessionId, 'publisher session');
       this.subscriberSessionId = this.requiredString(sessions.subscriberSessionId, 'subscriber session');
       const iceConfig = await this.request('ice-servers');
+      if (generation !== this.generation) return;
       const iceServers = Array.isArray(iceConfig.iceServers)
         ? (iceConfig.iceServers as RTCIceServer[])
         : ICE_SERVERS;
@@ -133,15 +143,17 @@ export class RoomVoiceChat {
         bundlePolicy: 'max-bundle',
         iceServers,
       });
-      this.subscriber.addEventListener('track', (event) => this.handleRemoteTrack(event));
+      this.subscriber.addEventListener('track', (event) => {
+        if (generation === this.generation) this.handleRemoteTrack(event);
+      });
       this.publisher.addEventListener('connectionstatechange', () => {
-        if (this.closed) return;
+        if (generation !== this.generation) return;
         if (this.publisher?.connectionState === 'failed') {
           void this.fail('Voice connection failed. Rejoin voice.');
         }
       });
       this.subscriber.addEventListener('connectionstatechange', () => {
-        if (this.closed) return;
+        if (generation !== this.generation) return;
         if (this.subscriber?.connectionState === 'failed') {
           void this.fail('Voice receive connection failed. Rejoin voice.');
         }
@@ -151,8 +163,11 @@ export class RoomVoiceChat {
         direction: 'sendonly',
       });
       const offer = await this.publisher.createOffer();
+      if (generation !== this.generation) return;
       await this.publisher.setLocalDescription(offer);
+      if (generation !== this.generation) return;
       await this.waitForIceGathering(this.publisher);
+      if (generation !== this.generation) return;
       if (!this.publisher.localDescription?.sdp || transceiver.mid === null) {
         throw new Error('The browser could not prepare microphone audio.');
       }
@@ -164,12 +179,15 @@ export class RoomVoiceChat {
           sdp: this.publisher.localDescription.sdp,
         },
       });
+      if (generation !== this.generation) return;
       const answer = published.sessionDescription as RTCSessionDescriptionInit | undefined;
       if (!answer?.sdp || answer.type !== 'answer') {
         throw new Error('The voice server returned an invalid microphone answer.');
       }
       await this.publisher.setRemoteDescription(answer);
+      if (generation !== this.generation) return;
       await this.waitForConnection(this.publisher);
+      if (generation !== this.generation) return;
 
       this.setState({
         status: 'live',
@@ -181,7 +199,8 @@ export class RoomVoiceChat {
       void this.syncParticipants();
       this.schedulePoll();
     } catch (error) {
-      await this.cleanup(true);
+      if (generation !== this.generation) return;
+      void this.cleanup();
       const message = error instanceof Error ? error.message : 'Could not join voice chat.';
       this.setState({
         status: 'error',
@@ -211,17 +230,7 @@ export class RoomVoiceChat {
   }
 
   public async leave(): Promise<void> {
-    if (!this.identity && !this.localStream && !this.publisher && !this.subscriber) {
-      this.setState({
-        status: 'off',
-        joined: false,
-        muted: false,
-        participants: 0,
-        message: 'Voice off',
-      });
-      return;
-    }
-    await this.cleanup(true);
+    const closing = this.cleanup();
     this.setState({
       status: 'off',
       joined: false,
@@ -229,13 +238,16 @@ export class RoomVoiceChat {
       participants: 0,
       message: 'Voice off',
     });
+    await closing;
   }
 
   private async syncParticipants(): Promise<void> {
     if (this.closed || !this.state.joined || this.syncInFlight || !this.identity || !this.subscriber) return;
+    const generation = this.generation;
     this.syncInFlight = true;
     try {
       const data = await this.request('participants');
+      if (generation !== this.generation) return;
       const members = Array.isArray(data.participants)
         ? (data.participants as VoiceParticipant[])
         : [];
@@ -257,6 +269,7 @@ export class RoomVoiceChat {
         ));
         if (publisherIds.length > 0) {
           await this.request('unsubscribe', { publisherIds });
+          if (generation !== this.generation) return;
         }
         for (const sessionId of departed) {
           const audio = this.remoteAudio.get(sessionId);
@@ -282,22 +295,24 @@ export class RoomVoiceChat {
       });
       if (fresh.length > 0) await this.subscribe(fresh);
     } catch (error) {
-      if (!this.closed) {
+      if (generation === this.generation) {
         const message = error instanceof Error ? error.message : 'Voice room sync failed.';
         this.setState({ message });
       }
     } finally {
-      this.syncInFlight = false;
+      if (generation === this.generation) this.syncInFlight = false;
     }
   }
 
   private async subscribe(members: VoiceParticipant[]): Promise<void> {
+    const generation = this.generation;
     const response = await this.request('subscribe', {
       publishers: members.map((member) => ({
         playerId: member.playerId,
         publisherSessionId: member.publisherSessionId,
       })),
     });
+    if (generation !== this.generation) return;
     const tracks = Array.isArray(response.tracks)
       ? (response.tracks as VoiceTrackResult[])
       : [];
@@ -316,9 +331,13 @@ export class RoomVoiceChat {
     const description = response.sessionDescription as RTCSessionDescriptionInit | undefined;
     if (response.requiresImmediateRenegotiation === true && description?.type === 'offer' && description.sdp) {
       await this.subscriber!.setRemoteDescription(description);
+      if (generation !== this.generation) return;
       const answer = await this.subscriber!.createAnswer();
+      if (generation !== this.generation) return;
       await this.subscriber!.setLocalDescription(answer);
+      if (generation !== this.generation) return;
       await this.waitForIceGathering(this.subscriber!);
+      if (generation !== this.generation) return;
       if (!this.subscriber!.localDescription?.sdp) {
         throw new Error('The browser could not answer the voice subscription.');
       }
@@ -328,7 +347,9 @@ export class RoomVoiceChat {
           sdp: this.subscriber!.localDescription.sdp,
         },
       });
+      if (generation !== this.generation) return;
       await this.waitForConnection(this.subscriber!);
+      if (generation !== this.generation) return;
     }
 
     for (const member of members) this.subscribedPublishers.add(member.publisherSessionId);
@@ -366,9 +387,10 @@ export class RoomVoiceChat {
 
   private schedulePoll(): void {
     if (this.closed || !this.state.joined) return;
+    const generation = this.generation;
     this.pollTimer = window.setTimeout(async () => {
       await this.syncParticipants();
-      this.schedulePoll();
+      if (generation === this.generation) this.schedulePoll();
     }, PARTICIPANT_POLL_MS);
   }
 
@@ -425,7 +447,8 @@ export class RoomVoiceChat {
     return value;
   }
 
-  private async cleanup(notifyServer: boolean): Promise<void> {
+  private async cleanup(): Promise<void> {
+    this.generation++;
     this.closed = true;
     if (this.pollTimer !== null) {
       window.clearTimeout(this.pollTimer);
@@ -447,23 +470,22 @@ export class RoomVoiceChat {
     for (const track of this.localStream?.getTracks() ?? []) track.stop();
     this.localStream = null;
     this.localTrack = null;
-    if (notifyServer && identity) {
-      try {
-        await this.request('leave');
-      } catch {
-        // Closing the peer connections still stops local media if cleanup is offline.
-      }
-    }
     this.identity = null;
     this.publisherSessionId = '';
     this.subscriberSessionId = '';
-    this.closed = false;
     this.syncInFlight = false;
+    if (identity) {
+      try {
+        await this.request('leave');
+      } catch {
+        // Local media is already stopped even if the server is offline.
+      }
+    }
   }
 
   private async fail(message: string): Promise<void> {
     if (this.closed) return;
-    await this.cleanup(true);
+    void this.cleanup();
     this.setState({
       status: 'error',
       joined: false,

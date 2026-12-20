@@ -2096,7 +2096,8 @@ export class GameHUD {
           ? voice.status === 'error' ? `Retry room voice: ${voice.message}` : 'Join room voice and enable microphone'
           : voice.muted ? 'Unmute microphone' : 'Mute microphone',
     );
-    this.voiceLeaveBtn.hidden = !voice.joined;
+    this.voiceLeaveBtn.hidden = !voice.joined && voice.status !== 'connecting';
+    this.voiceLeaveBtn.textContent = voice.status === 'connecting' ? 'Cancel' : 'Leave';
     this.voiceStatusEl.textContent = voice.joined
       ? 'VOICE LIVE · ' + voice.participants
       : voice.status === 'connecting'

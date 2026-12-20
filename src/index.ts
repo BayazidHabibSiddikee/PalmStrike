@@ -2985,7 +2985,8 @@ class PalmStrikeScript extends xb.Script {
       if (this.phase === GamePhase.PLAYING) this.sound.playGong(true);
       this.triggerCallout(this.phase === GamePhase.PLAYING ? 'REMATCH · ROUND 1!' : 'ENABLE CAMERA TO FIGHT');
     }
-    if ((!srv.connected || srv.phase === 'ended') && this.voiceChat?.isJoined) {
+    if ((!srv.connected || srv.phase === 'ended' || srv.selfTeam === 'spectator') &&
+        (this.voiceChat?.isJoined || this.voiceChat?.getState().status === 'connecting')) {
       void this.voiceChat.leave();
     }
     this.gamePack = srv.gamePack;
