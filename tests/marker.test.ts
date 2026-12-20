@@ -91,6 +91,19 @@ test('camera pixels detect printed rings across scales and mirror only the previ
   assert.equal(detector.detect(new Uint8ClampedArray(320 * 240 * 4)), null);
 });
 
+test('marker tracking preserves hand and weapon identity through brief occlusion, then expires it', () => {
+  const tracker = new MarkerTracker({ lossGraceMs: 220 });
+  const grip = { x: 0.48, y: 0.5, confidence: 0.95 };
+  const initial = tracker.update({ x: 0.46, y: 0.5, radius: 0.04,
+    weaponId: 'soulsucker_sword', confidence: 0.9 }, grip, null, 100);
+  assert.equal(initial?.side, 'left');
+  const held = tracker.update(null, null, null, 280);
+  assert.equal(held?.side, 'left');
+  assert.equal(held?.weaponId, 'soulsucker_sword');
+  assert.equal(held?.swing, false);
+  assert.equal(tracker.update(null, null, null, 501), null);
+});
+
 for (const side of ['left', 'right'] as const) {
   test(side + ' weapon requires stable registration, releases after loss and rejects ambiguous grips', () => {
     const tracker = new MarkerTracker();
@@ -103,8 +116,8 @@ for (const side of ['left', 'right'] as const) {
     assert.equal(sample(195, 0.55)?.swing, false);
     assert.equal(sample(240, 0.6)?.swing, false);
     assert.equal(tracker.update(null, null, null, 300)?.swing, false);
-    assert.equal(tracker.update(null, null, null, 500), null);
-    assert.equal(sample(355, 0.45)?.swing, false);
-    assert.equal(tracker.update({ x: 0.5, y: 0.5, radius: 0.05 }, hand, hand, 410), null);
+    assert.equal(tracker.update(null, null, null, 521), null);
+    assert.equal(sample(576, 0.45)?.swing, false);
+    assert.equal(tracker.update({ x: 0.5, y: 0.5, radius: 0.05 }, hand, hand, 631), null);
   });
 }

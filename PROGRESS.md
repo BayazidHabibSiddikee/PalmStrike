@@ -20,3 +20,4 @@
 - Added a local deployed-Worker health contract test; `node --import tsx --test tests/worker-room.test.ts` passes 5/5. This validates source, not the stale live deployment.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.
 - Corrected multi-marker frame metrics so they include every candidate pass and the final empty pass. The focused marker suite passes 6/6; the full suite passes 79/79, lint, production build, bundle budget, Worker syntax, motion-library validation and Trivy vulnerability scan all pass.
+- Extended marker tracking loss grace from 120 ms to a configurable 220 ms default. Added a regression test confirming anatomical side and weapon identity survive brief occlusion, then expire without a stale attachment. Physical camera validation remains open.

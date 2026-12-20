@@ -16,6 +16,7 @@ export interface MarkerDetectorOptions {
   maxResults?: number;
 }
 export interface MarkerDetectorMetrics { durationMs: number; pixelsScanned: number; detections: number }
+export interface MarkerTrackerOptions { lossGraceMs?: number }
 
 // Match concentric bands in both axes. Pixels stay in raw camera coordinates
 // until the result is projected into the same preview space as tracked hands.
@@ -183,6 +184,7 @@ export class MarkerTracker {
   private missingSince = -1;
   private armed = false;
   private stillSince = -1;
+  constructor(private readonly options: MarkerTrackerOptions = {}) {}
   reset(): void {
     this.last = null;
     this.filtered = null;
@@ -194,7 +196,7 @@ export class MarkerTracker {
   update(point: MarkerPoint | null, left: MarkerGrip | null, right: MarkerGrip | null, now: number): WeaponMarker | null {
     if (!point) {
       if (this.missingSince < 0) this.missingSince = now;
-      if (this.last && now - this.missingSince <= 120) {
+      if (this.last && now - this.missingSince <= (this.options.lossGraceMs ?? 220)) {
         return { ...this.filtered!, side: this.last.side, speed: 0, swing: false };
       }
       this.reset();
