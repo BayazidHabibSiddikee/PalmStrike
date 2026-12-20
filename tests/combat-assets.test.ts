@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
-import { swordAttackMotionForState } from '../src/vrmAvatar.ts';
+import { swordAttackMotionForState, wrestlingMotionForState } from '../src/vrmAvatar.ts';
 import { AIState, MoveType } from '../src/types.ts';
 import { GAME_PACKS } from '../src/platform/gamePack.ts';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
@@ -158,6 +158,21 @@ test('sword duel strikes select the supplied sword animation clips', () => {
   assert.equal(swordAttackMotionForState('finisher'), 'sword:sword_and_shield_attack_variant_3');
   assert.equal(swordAttackMotionForState('special'), 'sword:sword_and_shield_attack_variant_3');
   assert.equal(swordAttackMotionForState('block'), null);
+});
+
+test('wrestling brawl uses the supplied unarmed melee locomotion clips', () => {
+  assert.equal(wrestlingMotionForState('idle', 0, 0), 'brawl:unarmed_idle');
+  assert.equal(wrestlingMotionForState('walk', 0.4, 0), 'brawl:unarmed_walk_forward');
+  assert.equal(wrestlingMotionForState('walk', 0.4, -0.5), 'brawl:unarmed_walk_back');
+  assert.equal(wrestlingMotionForState('walk', 1.1, 0), 'brawl:unarmed_run_forward');
+  assert.equal(wrestlingMotionForState('victory', 0, 0), 'brawl:standing_taunt_chest_thump');
+  assert.equal(wrestlingMotionForState('left_punch', 0, 0), null);
+  const bytes = readFileSync(new URL('../public/animations/melee-axe-pack.glb', import.meta.url));
+  const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as { animations: Array<{ name: string }> };
+  const names = new Set(json.animations.map((clip) => clip.name));
+  for (const clip of ['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward', 'standing_taunt_chest_thump']) {
+    assert.ok(names.has(clip), `missing brawl clip ${clip}`);
+  }
 });
 
 test('high difficulty AI enters its second boss phase below half health', () => {

@@ -28,6 +28,18 @@ export function swordAttackMotionForState(state: VrmAnimState): string | null {
   return null;
 }
 
+/** Unarmed Mixamo footwork from the supplied melee pack fits the gauntlet brawler. */
+export function wrestlingMotionForState(state: VrmAnimState, speed: number, moveZ: number): string | null {
+  if (state === 'ko') return 'die';
+  if (state === 'victory') return 'brawl:standing_taunt_chest_thump';
+  if (state === 'walk') {
+    if (moveZ < -0.16) return speed > 0.76 ? 'brawl:unarmed_run_back' : 'brawl:unarmed_walk_back';
+    return speed > 0.76 ? 'brawl:unarmed_run_forward' : 'brawl:unarmed_walk_forward';
+  }
+  if (state === 'idle') return 'brawl:unarmed_idle';
+  return null;
+}
+
 export interface VrmAvatarInfo {
   name: string;
   sourceLabel: string;
@@ -404,7 +416,7 @@ export class VrmAvatarController {
     moveZ: number,
   ): void {
     if (this.disposed || !this.motionMixer) return;
-    if ((packId === 'hand_combat' || packId === 'sword_duel') && !this.loadedPackMotions.has(packId)) {
+    if ((packId === 'hand_combat' || packId === 'sword_duel' || packId === 'wrestling_brawl') && !this.loadedPackMotions.has(packId)) {
       if (!this.pendingPackMotions.has(packId)) {
         this.pendingPackMotions.set(packId, this.loadPackMotions(packId)
           .catch(() => { this.loadedPackMotions.add(packId); })
@@ -416,6 +428,7 @@ export class VrmAvatarController {
     const loopedMotion = !!motion && (
       motion === 'idle' || motion === 'walk' || motion === 'run' ||
       motion.startsWith('capoeira:ginga_') ||
+      motion.startsWith('brawl:unarmed_') && /_(idle|walk_forward|walk_back|run_forward|run_back)$/.test(motion) ||
       motion.startsWith('sword:') && /_(idle|walk|run|strafe)$/.test(motion)
     );
     const actionRestarted = !!action && animState === this.activeMotionState && progress + 0.05 < this.lastMotionProgress && !loopedMotion;
@@ -437,7 +450,7 @@ export class VrmAvatarController {
       active.fadeOut(0.12);
       this.activeMotion = '';
     }
-    const activeLooped = this.activeMotion === 'idle' || this.activeMotion === 'walk' || this.activeMotion === 'run' || this.activeMotion.startsWith('sword:') && /_(idle|walk|run|strafe)$/.test(this.activeMotion) || this.activeMotion.startsWith('capoeira:ginga_');
+    const activeLooped = this.activeMotion === 'idle' || this.activeMotion === 'walk' || this.activeMotion === 'run' || this.activeMotion.startsWith('sword:') && /_(idle|walk|run|strafe)$/.test(this.activeMotion) || this.activeMotion.startsWith('capoeira:ginga_') || this.activeMotion.startsWith('brawl:unarmed_') && /_(idle|walk_forward|walk_back|run_forward|run_back)$/.test(this.activeMotion);
     if (active && !activeLooped && action === active) {
       active.time = Math.min(active.getClip().duration, Math.max(0, progress) * active.getClip().duration);
     } else if (active && activeLooped && action === active && moveSpeed > 0.05) {
@@ -456,7 +469,9 @@ export class VrmAvatarController {
       ? ['capoeira', 'extras']
       : packId === 'sword_duel'
         ? ['sword', 'axe']
-        : [];
+        : packId === 'wrestling_brawl'
+          ? ['axe']
+          : [];
     if (libraryKeys.length === 0) return;
     const loader = new GLTFLoader();
     const promises = libraryKeys.map((key) => {
@@ -482,7 +497,9 @@ export class VrmAvatarController {
     if (this.disposed || !this.motionMixer) return;
     const allowed = packId === 'hand_combat'
       ? new Set(['ginga_forward', 'ginga_backward', 'ginga_sideways_1', 'ginga_sideways_2', 'armada', 'armada_to_esquiva', 'bencao', 'esquiva_1', 'meia_lua_de_compasso', 'martelo_2', 'rasteira_1', 'capoeira_standalone', 'dying', 'taunt', 'fist_fight_a'])
-      : new Set(['sword_and_shield_idle', 'sword_and_shield_walk', 'sword_and_shield_walk_variant_2', 'sword_and_shield_run', 'sword_and_shield_run_variant_2', 'sword_and_shield_strafe', 'sword_and_shield_strafe_variant_2', 'sword_and_shield_slash', 'sword_and_shield_slash_variant_2', 'sword_and_shield_slash_variant_3', 'sword_and_shield_attack', 'sword_and_shield_block', 'sword_and_shield_block_idle', 'sword_and_shield_impact', 'sword_and_shield_kick', 'sword_and_shield_death', 'sword_and_shield_turn', 'standing_melee_attack_backhand', 'standing_melee_attack_downward', 'standing_melee_attack_horizontal', 'standing_melee_attack_360_high', 'standing_melee_attack_360_low', 'standing_melee_combo_attack_ver_1', 'standing_melee_combo_attack_ver_2', 'standing_melee_combo_attack_ver_3', 'standing_block_idle', 'standing_block_react_large', 'standing_react_large_from_left', 'standing_react_large_from_right', 'standing_react_large_gut', 'standing_idle', 'standing_walk_forward', 'standing_walk_back', 'standing_walk_left', 'standing_walk_right', 'standing_run_forward', 'standing_run_back']);
+      : packId === 'wrestling_brawl'
+        ? new Set(['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward', 'unarmed_run_back', 'standing_taunt_chest_thump'])
+        : new Set(['sword_and_shield_idle', 'sword_and_shield_walk', 'sword_and_shield_walk_variant_2', 'sword_and_shield_run', 'sword_and_shield_run_variant_2', 'sword_and_shield_strafe', 'sword_and_shield_strafe_variant_2', 'sword_and_shield_slash', 'sword_and_shield_slash_variant_2', 'sword_and_shield_slash_variant_3', 'sword_and_shield_attack', 'sword_and_shield_block', 'sword_and_shield_block_idle', 'sword_and_shield_impact', 'sword_and_shield_kick', 'sword_and_shield_death', 'sword_and_shield_turn', 'standing_melee_attack_backhand', 'standing_melee_attack_downward', 'standing_melee_attack_horizontal', 'standing_melee_attack_360_high', 'standing_melee_attack_360_low', 'standing_melee_combo_attack_ver_1', 'standing_melee_combo_attack_ver_2', 'standing_melee_combo_attack_ver_3', 'standing_block_idle', 'standing_block_react_large', 'standing_react_large_from_left', 'standing_react_large_from_right', 'standing_react_large_gut', 'standing_idle', 'standing_walk_forward', 'standing_walk_back', 'standing_walk_left', 'standing_walk_right', 'standing_run_forward', 'standing_run_back']);
     for (let index = 0; index < libraries.length; index++) {
       const library = libraries[index];
       for (const source of library.animations) {
@@ -490,7 +507,7 @@ export class VrmAvatarController {
         if (!allowed.has(sourceKey)) continue;
         const prefix = packId === 'hand_combat'
           ? (index === 0 ? 'capoeira' : 'extra')
-          : index === 0 ? 'sword' : 'axe';
+          : packId === 'wrestling_brawl' ? 'brawl' : index === 0 ? 'sword' : 'axe';
         const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
         if (clip.tracks.length === 0) continue;
         const action = this.motionMixer.clipAction(clip);
@@ -525,6 +542,9 @@ export class VrmAvatarController {
       if (swordAttack) return swordAttack;
       if (state === 'victory') return 'sword:sword_and_shield_turn';
       return 'sword:sword_and_shield_idle';
+    }
+    if (packId === 'wrestling_brawl') {
+      return wrestlingMotionForState(state, speed, moveZ) ?? (state === 'left_punch' || state === 'right_punch' ? 'punch' : state === 'heavy_strike' || state.startsWith('finisher') || state === 'special' ? 'kick' : '');
     }
     if (packId !== 'hand_combat') {
       if (state === 'ko') return 'die';
