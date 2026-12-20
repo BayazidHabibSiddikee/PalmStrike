@@ -224,6 +224,33 @@ test('seeded AI decisions are replayable for the same observed player pattern', 
   }
 });
 
+test('high-stage AI uses deterministic combos capped at three readable strikes', () => {
+  const longestCombo = (training: boolean) => {
+    const ai = new CombatAI();
+    ai.reset(3, false, 'pressure');
+    ai.setSeed(1);
+    let currentCombo = 0;
+    let maximumCombo = 0;
+    let previousAttack = MoveType.NONE;
+    for (let frame = 0; frame < 2400; frame++) {
+      const decision = ai.update(1 / 60, 2, 0.8, false, training);
+      if (decision.executeAttack === MoveType.LEFT_PUNCH || decision.executeAttack === MoveType.RIGHT_PUNCH) {
+        currentCombo++;
+        maximumCombo = Math.max(maximumCombo, currentCombo);
+        if (currentCombo > 1) assert.notEqual(decision.executeAttack, previousAttack, 'AI combos should alternate hands');
+        previousAttack = decision.executeAttack;
+      } else if (decision.state === AIState.RECOVER || decision.executeAttack) {
+        currentCombo = 0;
+        previousAttack = MoveType.NONE;
+      }
+    }
+    return maximumCombo;
+  };
+
+  assert.equal(longestCombo(false), 3);
+  assert.equal(longestCombo(true), 1, 'training AI should keep its gentle single-strike cadence');
+});
+
 test('arena personalities create distinct but deterministic combat choices', () => {
   const defendFrames = (personality: 'measured' | 'counter' | 'pressure' | 'adaptive') => {
     const ai = new CombatAI();

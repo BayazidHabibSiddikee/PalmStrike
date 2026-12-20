@@ -35,6 +35,7 @@ export class CombatAI {
   private difficulty = 1;
   private personality: CombatPersonality = 'measured';
   private attackExecuted = false;
+  private comboAttacksRemaining = 0;
 
   // Player pattern memory (sliding stats)
   private leftBias = 0;
@@ -76,6 +77,7 @@ export class CombatAI {
     this.stateDuration = 0.65;
     this.currentMove = MoveType.NONE;
     this.attackExecuted = false;
+    this.comboAttacksRemaining = 0;
     if (!preservePlayerRead) {
       this.leftBias = 0;
       this.rightBias = 0;
@@ -140,6 +142,7 @@ export class CombatAI {
     this.stateDuration = duration;
     this.currentMove = MoveType.NONE;
     this.attackExecuted = false;
+    this.comboAttacksRemaining = 0;
   }
 
   public update(
@@ -234,17 +237,31 @@ export class CombatAI {
         // still has a normal telegraph and can be interrupted by a hit.
         this.state = AIState.TELEGRAPH;
         this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+        this.comboAttacksRemaining = !isTrainingMode && this.difficulty >= 2 &&
+          this.random() < Math.min(0.55, 0.12 + this.difficulty * 0.12) * personality.attack
+          ? 1
+          : 0;
         this.stateDuration = Math.max(0.24, (0.38 - this.difficulty * 0.035) / speedMult);
         triggerTelegraphAudio = true;
       } else if (this.state === AIState.TELEGRAPH) {
         this.state = AIState.ATTACK;
         this.stateDuration = (this.currentMove === MoveType.HEAVY_STRIKE ? 0.46 : 0.34) / (0.85 + speedFactor * 0.15);
       } else if (this.state === AIState.ATTACK || this.state === AIState.SPECIAL) {
-        this.state = AIState.RECOVER;
-        this.stateDuration = isTrainingMode
-          ? 1.15
-          : Math.max(0.26, (0.7 - this.difficulty * 0.12) / (this.phase === 2 ? 1.2 : 1.0));
-        this.currentMove = MoveType.NONE;
+        if (this.state === AIState.ATTACK && this.comboAttacksRemaining > 0 && !isTrainingMode) {
+          const previousMove = this.currentMove;
+          this.state = AIState.TELEGRAPH;
+          this.currentMove = previousMove === MoveType.LEFT_PUNCH ? MoveType.RIGHT_PUNCH : MoveType.LEFT_PUNCH;
+          this.comboAttacksRemaining--;
+          this.stateDuration = Math.max(0.28, (0.42 - this.difficulty * 0.03) / speedMult);
+          triggerTelegraphAudio = true;
+        } else {
+          this.state = AIState.RECOVER;
+          this.stateDuration = isTrainingMode
+            ? 1.15
+            : Math.max(0.26, (0.7 - this.difficulty * 0.12) / (this.phase === 2 ? 1.2 : 1.0));
+          this.currentMove = MoveType.NONE;
+          this.comboAttacksRemaining = 0;
+        }
       } else {
         // Decision tree based on range & observed player habits
         if (distance > 2.65) {
@@ -268,6 +285,7 @@ export class CombatAI {
         ) {
           // Adapt: defend against rapid combo spam!
           this.state = AIState.DEFEND;
+          this.comboAttacksRemaining = 0;
           const strongBias = this.sameSidePressure >= 1.35 || Math.abs(this.leftBias - this.rightBias) > 1.8;
           this.currentMove =
             strongBias && this.difficulty >= 2 && this.random() < personality.strongGuard
@@ -284,10 +302,15 @@ export class CombatAI {
               (this.difficulty >= 1 && this.random() < (0.1 + this.difficulty * 0.035) * personality.heavy));
           if (guardBreak) {
             this.currentMove = MoveType.HEAVY_STRIKE;
+            this.comboAttacksRemaining = 0;
             this.stateDuration = Math.max(0.46, 0.64 / speedMult);
           } else {
             this.currentMove =
               this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+            const comboChance = Math.min(0.62, 0.12 + this.difficulty * 0.12) * personality.attack;
+            this.comboAttacksRemaining = !isTrainingMode && this.difficulty >= 2 && this.random() < comboChance
+              ? this.difficulty >= 2.5 && this.random() < 0.38 ? 2 : 1
+              : 0;
             this.stateDuration = isTrainingMode
               ? 0.78
               : Math.max(0.34, (0.54 - this.difficulty * 0.065) / speedMult);
@@ -296,6 +319,7 @@ export class CombatAI {
         } else {
           this.state = AIState.OBSERVE;
           this.currentMove = MoveType.NONE;
+          this.comboAttacksRemaining = 0;
           this.stateDuration = isTrainingMode ? 0.85 : Math.max(0.24, (0.62 - this.difficulty * 0.1) * personality.observe / speedMult);
         }
       }
