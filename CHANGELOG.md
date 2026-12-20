@@ -11,6 +11,7 @@
 - Added an opt-in local marker scan microbenchmark.
 - Corrected multi-marker detector metrics to report cumulative pixel scans, elapsed time and result count for the complete frame pass.
 - Added configurable marker-loss grace with a 220 ms default and regression coverage for retained weapon identity and stale-state expiry.
+- Evaluated browser markerless detection options. Recorded why generic COCO models cannot identify swords and the dataset, licensing and device validation required before custom model integration.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
 - Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.
 - Added a local contract test for Cloudflare Worker health and voice configuration fields.

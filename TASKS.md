@@ -16,7 +16,8 @@
 - [ ] Validate multi-marker identity continuity through hand crossings and real-camera occlusions. A configurable 220 ms marker-loss grace now preserves the last hand and weapon briefly, then expires stale attachment state.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
-- [ ] Evaluate candidate markerless model options against licences, size, browser delegates, device latency and held-out weapon images before integration.
+- [x] Evaluate current markerless model options against licences, size, browser support, class labels and published latency. No generic model can recognize swords; do not integrate without a rights-cleared dataset and target-device measurements. See `docs/MARKERLESS_MODEL_EVALUATION.md`.
+- [ ] Collect and label a rights-cleared sword dataset, train a browser-compatible custom detector and validate it on held-out webcam recordings before integration.
 - [ ] Audit platform support, security, privacy, deployment and remaining product requirements.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
 - [x] Add a local Worker health-route contract test for voice configuration fields.

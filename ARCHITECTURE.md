@@ -14,4 +14,6 @@ The bundled `hand_landmarker.task` is the MediaPipe Hand Landmarker asset (Apach
 
 The browser can run an object detector only after choosing a model and a compatible runtime/delegate, supplying class labels and obtaining representative labelled training and validation images. There is no repository evidence to select or validate a markerless sword model today. Keep markerless detection as a research task until model size, licences, browser GPU/CPU latency, camera diversity and held-out accuracy are measured. Do not infer an object detector from hand landmarks.
 
+The model options review is recorded in `docs/MARKERLESS_MODEL_EVALUATION.md`. The existing MediaPipe Web runtime is a plausible host for a custom EfficientDet-Lite0 model, but the generic COCO model has no sword class. The review therefore recommends against shipping it as a weapon recognizer. Dataset creation, custom model training, licence review and device measurements remain required.
+
 The current camera transform mirrors preview coordinates and reports 2D image pose. Full world alignment needs calibrated intrinsics and a defined physical marker plane and dimensions. Until that is added, `tiltRadians` is only an ellipse foreshortening estimate and cannot provide metric depth or full 3D orientation.
