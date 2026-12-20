@@ -379,8 +379,8 @@ export class VrmSkeletalRetargeter {
       chestRot: [0.06, 0.08, 0],
       headRot: [-0.08, 0.1, 0],
       // Orthodox boxing guard: lead left hand higher & forward, rear right guarding chin
-      leftTarget: [0.16, 0.44 + breath * 0.02, 0.44],
-      rightTarget: [-0.17, 0.42 - breath * 0.02, 0.34],
+      leftTarget: [0.14, 0.51 + breath * 0.02, 0.34],
+      rightTarget: [-0.15, 0.49 - breath * 0.02, 0.25],
       leftPole: [0.46, -0.45, 0.18],
       rightPole: [-0.46, -0.48, 0.12],
       leftWristRoll: 0.15,
@@ -869,6 +869,13 @@ export class VrmSkeletalRetargeter {
     left: new THREE.Vector3(0.16, 0.44, 0.44),
     right: new THREE.Vector3(-0.17, 0.42, 0.34),
   };
+  /** Keep a boxing guard over the relaxed base clip without suppressing its footwork. */
+  public applyIdleGuard(weight: number): void {
+    if (weight <= 0) return;
+    this.solveArmIK('left', this._filteredLeftTarget, [0.28, -0.6, 0.08], 0.15, weight);
+    this.solveArmIK('right', this._filteredRightTarget, [-0.28, -0.6, 0.08], -0.15, weight);
+  }
+
   private readonly cameraWeights = { left: 0, right: 0 };
 
   public applyTrackedHands(

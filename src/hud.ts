@@ -2279,7 +2279,7 @@ export class GameHUD {
           ? (snap.vrmP2Name || snap.onlinePeerName || 'FRIEND').toUpperCase()
           : snap.mode === 'versus'
             ? (snap.vrmP2Name || 'PLAYER 2').toUpperCase()
-            : `${(snap.vrmP2Name || arenaCfg.opponentName).toUpperCase()}${snap.isBoss && snap.enemyPhase === 2 ? ' · RAGE' : ''}`;
+            : `${arenaCfg.opponentName.toUpperCase()}${snap.isBoss && snap.enemyPhase === 2 ? ' · RAGE' : ''}`;
     }
     this.eHpNumEl.textContent = String(Math.ceil(snap.enemyHp));
     this.eHpFillEl.style.width = `${ePct}%`;

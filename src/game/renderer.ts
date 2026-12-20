@@ -20,7 +20,7 @@ export function configureOptimizedRenderer(
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
 
   renderer.shadowMap.enabled = options.enableShadows ?? true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.info.autoReset = true;
 
   // WebGL context loss recovery handlers & pipeline stabilization
@@ -57,9 +57,10 @@ export function configureOptimizedShadowLight(
   light.shadow.camera.far = 35;
   light.shadow.bias = -0.0005;
   light.shadow.normalBias = 0.02;
-  const d = 10;
+  const d = 7;
   light.shadow.camera.left = -d;
   light.shadow.camera.right = d;
   light.shadow.camera.top = d;
   light.shadow.camera.bottom = -d;
+  light.shadow.camera.updateProjectionMatrix();
 }

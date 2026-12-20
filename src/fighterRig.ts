@@ -544,7 +544,7 @@ export class FighterRig {
     });
     const edgeGlowMat = new THREE.MeshBasicMaterial({ color: 0x80d8ff });
     const wrapEnergyMat = new THREE.MeshStandardMaterial({
-      color: 0xf7dc9b,
+      color: 0xb07838,
       roughness: 0.3,
       metalness: 0.45,
       emissive: 0x8c5a18,
@@ -581,8 +581,8 @@ export class FighterRig {
     // 1. Hand Combat: Glowing Chi hand-wrap rings on both fists
     for (const elbow of [this.leftElbow, this.rightElbow]) {
       const g = new THREE.Group();
-      addPart(g, new THREE.TorusGeometry(0.105, 0.016, 6, 16), wrapEnergyMat, [0, -0.31, 0.05], [Math.PI / 2, 0, 0], false);
-      addPart(g, new THREE.TorusGeometry(0.118, 0.014, 6, 16), wrapEnergyMat, [0, -0.38, 0.07], [Math.PI / 2, 0, 0], false);
+      addPart(g, new THREE.TorusGeometry(0.069, 0.008, 6, 16), wrapEnergyMat, [0, -0.31, 0.05], [Math.PI / 2, 0, 0], false);
+      addPart(g, new THREE.TorusGeometry(0.074, 0.007, 6, 16), wrapEnergyMat, [0, -0.38, 0.07], [Math.PI / 2, 0, 0], false);
       elbow.add(g);
       this.packPropGroups.hand_combat.push(g);
     }

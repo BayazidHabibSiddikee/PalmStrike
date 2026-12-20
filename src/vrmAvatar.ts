@@ -365,6 +365,8 @@ export class VrmAvatarController {
     if (this.disposed) return;
     this.retargeter.update(dt, animState, progress, moveSpeed);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ);
+    const idle = this.motionActions.get('idle');
+    if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());
     this.retargeter.applyTrackedHands(dt, animState, progress, moveSpeed, trackedHands);
     // Transfer the final normalized pose to the skin and advance springs once.
     this.vrm.update(dt);

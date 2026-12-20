@@ -726,7 +726,7 @@ canvas {
 .ps-training-card {
   position: absolute;
   right: 20px;
-  top: 104px;
+  top: 128px;
   width: 230px;
   padding: 10px 12px;
   background: var(--ps-panel);

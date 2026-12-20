@@ -30,6 +30,7 @@ import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
+import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
 import {
   applyUnlocks,
@@ -355,6 +356,7 @@ class PalmStrikeScript extends xb.Script {
       const roomEnv = new RoomEnvironment();
       this.envRT = pmrem.fromScene(roomEnv, 0.04);
       xb.scene.environment = this.envRT.texture;
+      xb.scene.environmentIntensity = 0.32;
       roomEnv.dispose();
       pmrem.dispose();
 
@@ -368,7 +370,7 @@ class PalmStrikeScript extends xb.Script {
 
     this.keyLight = new THREE.DirectionalLight(0xffdfab, 2.6);
     this.keyLight.position.set(7, 13, 8);
-    configureOptimizedShadowLight(this.keyLight, 1024);
+    configureOptimizedShadowLight(this.keyLight, navigator.hardwareConcurrency <= 4 ? 512 : 1024);
     this.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(0xaad0ff, 0.85);
@@ -3273,6 +3275,9 @@ class PalmStrikeScript extends xb.Script {
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
     this.arena?.update(this.simTime, dt);
+    if (this.arena) for (const portal of this.arena.portals) {
+      if (portal.ringMesh.parent) portal.ringMesh.parent.visible = this.phase === GamePhase.EXPLORE;
+    }
 
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {
@@ -4230,7 +4235,9 @@ class PalmStrikeScript extends xb.Script {
 
   private updateCamera(dt: number): void {
     const cam = xb.core.camera;
-    const damp = 1 - Math.exp(-5.5 * dt);
+    const damp = 1 - Math.exp(-6.5 * dt);
+    let duelView = false;
+    const aspect = cam instanceof THREE.PerspectiveCamera ? cam.aspect : 1.6;
 
     if (this.phase === GamePhase.REPLAY) {
       const midX = (this.playerPos.x + this.enemyPos.x) * 0.5;
@@ -4322,17 +4329,18 @@ class PalmStrikeScript extends xb.Script {
         cx /= count;
         cz /= count;
       }
-      const wideSpan = Math.max(3.6, count > 2 ? 6.2 : 3.8);
-      this._camTarget.set(cx + 3.8, 3.35 + (count > 2 ? 0.8 : 0), cz + wideSpan * 1.05);
-      this._camLook.set(cx, 1.15, cz);
+      if (srv.mode === '1v1' && srv.fighters.length === 2) {
+        const first = srv.fighters[1].id === srv.selfId ? 1 : 0;
+        frameDuel(this._camTarget, this._camLook, srv.fighters[first], srv.fighters[1 - first], aspect);
+        duelView = true;
+      } else {
+        const wideSpan = count > 2 ? 6.2 : 3.8;
+        this._camTarget.set(cx + 3.8, 3.35 + (count > 2 ? 0.8 : 0), cz + wideSpan * 1.05);
+        this._camLook.set(cx, 1.15, cz);
+      }
     } else {
-      // Dynamic side-three-quarter fighting camera. Bring the pair close enough
-      // that hand and weapon silhouettes stay readable on laptop-sized viewports.
-      const midX = (this.playerPos.x + this.enemyPos.x) * 0.5;
-      const midZ = (this.playerPos.z + this.enemyPos.z) * 0.5;
-      const span = Math.max(2.2, this.playerPos.distanceTo(this.enemyPos));
-      this._camTarget.set(midX + 2.65 + span * 0.26, 2.0, midZ + 2.05 + span * 0.3);
-      this._camLook.set(midX, 1.18, midZ);
+      frameDuel(this._camTarget, this._camLook, this.playerPos, this.enemyPos, aspect);
+      duelView = true;
     }
 
     cam.position.lerp(this._camTarget, damp);
@@ -4342,7 +4350,7 @@ class PalmStrikeScript extends xb.Script {
       this.camZoomBoost = Math.max(0, this.camZoomBoost - dt * 14);
     }
     if (cam instanceof THREE.PerspectiveCamera) {
-      const targetFov = this.baseCamFov - this.camZoomBoost;
+      const targetFov = duelView ? FIGHT_FOV - Math.min(3, this.camZoomBoost * 0.45) : this.baseCamFov - this.camZoomBoost;
       if (Math.abs(cam.fov - targetFov) > 0.08) {
         cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-10 * dt));
         cam.updateProjectionMatrix();
@@ -4564,6 +4572,9 @@ class PalmStrikeScript extends xb.Script {
 document.addEventListener('DOMContentLoaded', () => {
   const options = new xb.Options();
   options.enableVR();
+  options.simulator.instructions.enabled = false;
+  options.simulator.instructions.overlayEnabled = false;
+  options.simulator.simulatorSettingsPanel.enabled = false;
   xb.add(new PalmStrikeScript());
   xb.init(options).catch((err) => {
     console.error('PalmStrike initialization error:', err);

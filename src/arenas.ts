@@ -325,38 +325,68 @@ export function buildArenaEnvironment(
     dummyPost.add(trunk, arm1, arm2);
     group.add(dummyPost);
 
-    // Instanced pine grove surrounding the village clearing
-    const pineCount = 46;
+    // Two continuous ridgelines conceal the edge of the clearing. The
+    // periodic height function closes the seam at the back of each ridge.
+    for (let layer = 0; layer < 2; layer++) {
+      const ridge = trackGeo(new THREE.CylinderGeometry(30 + layer * 13, 19 + layer * 12, 1, 144, 4, true));
+      const positions = ridge.getAttribute('position');
+      for (let i = 0; i < positions.count; i++) {
+        const angle = Math.atan2(positions.getZ(i), positions.getX(i)) + layer * 1.3;
+        const t = positions.getY(i) + 0.5;
+        const height = 6 + layer * 6 + Math.sin(angle * 5) * 2.2 +
+          Math.cos(angle * 11) * 1.3 + Math.sin(angle * 23) * 0.72 + Math.cos(angle * 41) * 0.36;
+        positions.setY(i, t * height - 0.6);
+      }
+      ridge.computeVertexNormals();
+      group.add(new THREE.Mesh(ridge, trackMat(new THREE.MeshStandardMaterial({
+        color: layer ? 0x566880 : 0x2d4943, side: THREE.BackSide, flatShading: true, roughness: 1,
+      }))));
+    }
+
+    // Layered evergreen silhouettes share two draws across the whole grove.
+    const pineCount = 128;
     const trunkMesh = new THREE.InstancedMesh(
-      trackGeo(new THREE.CylinderGeometry(0.18, 0.28, 2.2, 7)),
-      woodMat,
-      pineCount,
+      trackGeo(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 7)), woodMat, pineCount,
     );
-    const foliageMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }),
-    );
-    const crownMesh = new THREE.InstancedMesh(
-      trackGeo(new THREE.ConeGeometry(1.45, 3.6, 8)),
-      foliageMat,
-      pineCount,
-    );
+    const foliageMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }));
+    const crown = trackGeo(new THREE.ConeGeometry(1.32, 2.65, 17, 3, true));
+    const tips = crown.getAttribute('position');
+    for (let i = 0; i < tips.count; i++) {
+      const a = Math.atan2(tips.getX(i), tips.getZ(i));
+      const width = 0.94 + Math.sin(7 * a) * 0.18 + Math.sin(4 * a) * 0.1;
+      tips.setXYZ(i, tips.getX(i) * width, tips.getY(i) + Math.sin(a * 6) * 0.14, tips.getZ(i) * width);
+    }
+    crown.computeVertexNormals();
+    foliageMat.side = THREE.DoubleSide;
+    const crownMesh = new THREE.InstancedMesh(crown, foliageMat, pineCount * 3);
+    let seed = 4186;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const leaf = new THREE.Color();
     for (let i = 0; i < pineCount; i++) {
-      const a = (i / pineCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
-      const dist = 12.5 + Math.random() * 19;
-      const s = 0.82 + Math.random() * 0.48;
-      dummy.position.set(Math.cos(a) * dist, 1.1 * s, Math.sin(a) * dist);
-      dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-      dummy.scale.set(s, s, s);
+      const a = (i / pineCount) * Math.PI * 2 + (random() - 0.5) * 0.12;
+      const dist = 11 + random() * 12;
+      const size = 0.52 + random() * 0.8;
+      const x = Math.cos(a) * dist;
+      const z = Math.sin(a) * dist;
+      dummy.position.set(x, 1.1 * size - 0.1, z);
+      dummy.rotation.set(0, random() * Math.PI * 2, 0);
+      dummy.scale.setScalar(size);
       dummy.updateMatrix();
       trunkMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.y = 3.4 * s;
-      dummy.updateMatrix();
-      crownMesh.setMatrixAt(i, dummy.matrix);
-      crownMesh.setColorAt(
-        i,
-        new THREE.Color().setHSL(0.28 + Math.random() * 0.05, 0.42, 0.28 + Math.random() * 0.1),
-      );
+      const hue = 0.35 + random() * 0.09;
+      const lightness = 0.045 + random() * 0.055;
+      for (let tier = 0; tier < 3; tier++) {
+        const width = size * (1 - tier * 0.19);
+        dummy.scale.set(width, size * (1 - tier * 0.1), width);
+        dummy.position.y = (2.15 + tier * 0.88) * size;
+        dummy.rotation.y += 0.5;
+        dummy.updateMatrix();
+        crownMesh.setMatrixAt(i * 3 + tier, dummy.matrix);
+        crownMesh.setColorAt(i * 3 + tier, leaf.setHSL(hue, 0.43, lightness + tier * 0.017));
+      }
     }
     trunkMesh.computeBoundingSphere();
     crownMesh.computeBoundingSphere();
@@ -651,7 +681,11 @@ export function buildArenaEnvironment(
     ambientDrifter,
     update,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
+      group.traverse(node => {
+        if (node instanceof THREE.InstancedMesh) node.dispose();
+      });
       for (const asset of importedAssets) disposeImportedAsset(asset);
       importedAssets.length = 0;
       for (const g of geometries) g.dispose();
@@ -672,5 +706,12 @@ function disposeImportedAsset(root: THREE.Object3D): void {
     }
   });
   for (const geometry of geometries) geometry.dispose();
-  for (const material of materials) material.dispose();
+  const textures = new Set<THREE.Texture>();
+  for (const material of materials) {
+    for (const value of Object.values(material)) {
+      if (value instanceof THREE.Texture) textures.add(value);
+    }
+    material.dispose();
+  }
+  for (const texture of textures) texture.dispose();
 }
