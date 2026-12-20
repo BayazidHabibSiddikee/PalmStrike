@@ -88,6 +88,7 @@ export interface HudCallbacks {
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
+  onServerSetReady: (ready: boolean) => void;
   onServerStartMatch: () => void;
   onServerLeaveRoom: () => void;
   onServerListRooms: () => Promise<AuthRoomSummary[]>;
@@ -1021,6 +1022,7 @@ export class GameHUD {
       onServerCreateRoom: (mode, gamePack) => this.callbacks.onServerCreateRoom(mode, gamePack),
       onServerJoinRoom: (roomCode, spectate) => this.callbacks.onServerJoinRoom(roomCode, spectate),
       onServerSwitchTeam: (team) => this.callbacks.onServerSwitchTeam(team),
+      onServerSetReady: ready => this.callbacks.onServerSetReady(ready),
       onServerStartMatch: () => this.callbacks.onServerStartMatch(),
       onServerLeaveRoom: () => this.callbacks.onServerLeaveRoom(),
       onServerListRooms: () => this.callbacks.onServerListRooms(),
@@ -2065,6 +2067,7 @@ export class GameHUD {
     const canUseVoice =
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
+      !!snap.serverRoom.voiceToken &&
       snap.serverRoom.phase === 'fighting' &&
       snap.serverRoom.selfTeam !== 'spectator' &&
       !isReplay;
@@ -2688,7 +2691,10 @@ export class GameHUD {
       const rematchLabel = srv.rematchVoted
         ? `Rematch requested · ${srv.rematchVotes}/${srv.rematchRequired}`
         : `Request rematch · ${srv.rematchVotes}/${srv.rematchRequired}`;
-      addBtn(rematchLabel, true, () => this.callbacks.onRematch(), srv.rematchVoted);
+      if (srv.selfTeam !== 'spectator') {
+        addBtn(srv.rematchRequired < 2 ? 'Waiting for another fighter' : rematchLabel,
+          true, () => this.callbacks.onRematch(), srv.rematchVoted || srv.rematchRequired < 2);
+      }
       addBtn('Room Lobby', srv.selfId !== srv.hostId, () => {
         this.onlineModal.show();
         this.onlineModal.render(snap);

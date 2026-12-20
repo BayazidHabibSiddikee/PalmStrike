@@ -23,6 +23,7 @@ export interface OnlineRoomCallbacks {
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
+  onServerSetReady: (ready: boolean) => void;
   onServerStartMatch: () => void;
   onServerLeaveRoom: () => void;
   onServerListRooms: () => Promise<AuthRoomSummary[]>;
@@ -341,8 +342,9 @@ export class OnlineRoomModal {
       this.callbacks.onServerSwitchTeam('blue');
     });
     this.srvStartBtn.addEventListener('click', () => {
-      this.close();
-      this.callbacks.onServerStartMatch();
+      const ready = this.srvStartBtn.dataset.ready;
+      if (ready !== undefined) this.callbacks.onServerSetReady(ready !== 'true');
+      else this.callbacks.onServerStartMatch();
     });
     this.srvLeaveBtn.addEventListener('click', () => {
       this.callbacks.onServerLeaveRoom();
@@ -604,28 +606,32 @@ export class OnlineRoomModal {
           srv.mode !== '4v4' || srv.selfTeam === 'spectator' || srv.phase !== 'lobby',
         );
         const canHostStart = srv.selfId === srv.hostId && srv.phase === 'lobby';
-        const waitingForFighter = srv.fighters.length < 2;
-        this.srvStartBtn.classList.toggle('hidden', !canHostStart);
-        this.srvStartBtn.disabled = waitingForFighter;
-        this.srvStartBtn.textContent = waitingForFighter
-          ? 'Waiting for another fighter'
-          : srv.mode === '4v4'
-            ? 'Start 4v4 Match'
-            : 'Start Match';
+        const self = srv.fighters.find(f => f.id === srv.selfId);
+        const canReady = !canHostStart && srv.phase === 'lobby' && self?.ready !== undefined;
+        const waiting = srv.fighters.filter(f => f.id !== srv.hostId && f.ready === false).length;
+        this.srvStartBtn.classList.toggle('hidden', !canHostStart && !canReady);
+        this.srvStartBtn.disabled = canHostStart && (srv.fighters.length < 2 || waiting > 0);
+        if (canReady) this.srvStartBtn.dataset.ready = String(self?.ready);
+        else delete this.srvStartBtn.dataset.ready;
+        this.srvStartBtn.textContent = canReady ? (self?.ready ? 'Cancel Ready' : 'Ready Up')
+          : srv.fighters.length < 2 ? 'Waiting for another fighter'
+          : waiting ? `Waiting for ${waiting} to ready up`
+          : srv.mode === '4v4' ? 'Start 4v4 Match' : 'Start Match';
         this.srvRosterListEl.innerHTML = '';
         for (const f of srv.fighters) {
           const row = document.createElement('div');
           row.className = `ps-net-roster-row ${f.team === 'red' ? 'challenger' : ''}`;
           row.innerHTML = `
             <div class="ps-net-roster-main">
-              <span class="ps-net-roster-name">${f.name}${f.id === srv.selfId ? ' (You)' : ''}</span>
+              <span class="ps-net-roster-name"></span>
               <span class="ps-vrm-meta">${STYLES[f.styleId]?.name || 'Boxing'} &middot; ${f.kills} KO / ${f.deaths} D</span>
             </div>
             <div class="ps-net-roster-right">
               <span class="ps-net-role-tag ${f.team === 'red' ? 'challenger' : 'champion'}">${f.team.toUpperCase()}</span>
-              <span class="ps-vrm-meta">${f.id === srv.hostId ? 'HOST' : 'FIGHTER'}</span>
+              <span class="ps-vrm-meta">${f.id === srv.hostId ? 'HOST' : f.ready === undefined ? 'FIGHTER' : f.ready ? 'READY' : 'WAITING'}</span>
             </div>
           `;
+          row.querySelector('.ps-net-roster-name')!.textContent = f.name + (f.id === srv.selfId ? ' (You)' : '');
           this.srvRosterListEl.appendChild(row);
         }
       }

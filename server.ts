@@ -41,6 +41,7 @@ interface ServerFighter {
   name: string;
   styleId: string;
   weaponId: WeaponId;
+  ready: boolean;
   team: TeamSide;
   x: number;
   z: number;
@@ -246,6 +247,7 @@ function broadcastRoom(room: ArenaRoom): void {
       name: f.name,
       styleId: f.styleId,
       weaponId: f.weaponId,
+      ready: f.ready,
       team: f.team,
       x: Number(f.x.toFixed(3)),
       z: Number(f.z.toFixed(3)),
@@ -621,6 +623,10 @@ function resolveAuthoritativeHit(
 }
 
 function startRoomMatch(room: ArenaRoom): void {
+  if (room.mode === '4v4') {
+    const red = [...room.fighters.values()].filter(f => f.team === 'red').length;
+    if (Math.abs(2 * red - room.fighters.size) > 1) rebalanceTeams(room);
+  }
   room.phase = 'fighting';
   room.redScore = 0;
   room.blueScore = 0;
@@ -688,8 +694,25 @@ async function main(): Promise<void> {
     }
 
     if (room.hostId === conn.id) {
-      const next = room.clients.keys().next().value as string | undefined;
+      const next = room.fighters.keys().next().value ?? room.clients.keys().next().value;
       if (next) room.hostId = next;
+    }
+    if (room.phase === 'fighting') {
+      const remaining = [...room.fighters.values()];
+      if (room.mode === 'royale') {
+        const alive = remaining.filter(f => !f.ko);
+        if (alive.length <= 1) {
+          room.phase = 'ended';
+          room.winnerText = alive[0] ? alive[0].name.toUpperCase() + ' WINS ROYALE!' : 'DRAW MATCH!';
+        }
+      } else if (!remaining.some(f => f.team === 'red') || !remaining.some(f => f.team === 'blue')) {
+        room.phase = 'ended';
+        room.roundTransitionTimer = 0;
+        const winner = remaining[0]?.team;
+        if (winner === 'red') room.redScore = room.mode === '1v1' ? 2 : 8;
+        if (winner === 'blue') room.blueScore = room.mode === '1v1' ? 2 : 8;
+        room.winnerText = winner ? 'TEAM ' + winner.toUpperCase() + ' WINS BY FORFEIT' : 'DRAW MATCH!';
+      }
     }
     if (room.phase === 'ended' && room.fighters.size >= 2 && room.rematchVotes.size >= room.fighters.size) {
       startRoomMatch(room);
@@ -697,7 +720,7 @@ async function main(): Promise<void> {
     broadcastRoom(room);
   };
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, request) => {
     const conn: ClientConn = {
       id: `p_${clientSeq++}_${Math.random().toString(36).slice(2, 6)}`,
       ws,
@@ -709,7 +732,7 @@ async function main(): Promise<void> {
       messageCount: 0,
     };
 
-    ws.on('message', (raw) => {
+    const handleMessage = (raw: unknown) => {
       const now = Date.now();
       if (now - conn.messageWindowStartedAt >= 1000) {
         conn.messageWindowStartedAt = now;
@@ -729,6 +752,7 @@ async function main(): Promise<void> {
         return;
       }
 
+      if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', ts: msg.ts }));
         return;
@@ -799,12 +823,14 @@ async function main(): Promise<void> {
 
         let team: TeamSide = 'spectator';
         if (!asSpectator) {
+          if (!room.fighters.has(room.hostId)) room.hostId = conn.id;
           team = pickTeam(room);
           const fighter: ServerFighter = {
             id: conn.id,
             name: conn.name,
             styleId: conn.styleId,
             weaponId: 'chevalier_sword',
+            ready: false,
             team,
             x: 0,
             z: 0,
@@ -852,6 +878,7 @@ async function main(): Promise<void> {
       if (!room) return;
 
       if (msg.type === 'room_config' && conn.id === room.hostId && room.phase === 'lobby') {
+        for (const fighter of room.fighters.values()) fighter.ready = false;
         if (msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale') {
           if (msg.mode === room.mode || room.fighters.size <= maxFightersForMode(msg.mode)) {
             room.mode = msg.mode;
@@ -897,12 +924,23 @@ async function main(): Promise<void> {
         return;
       }
 
+      if (msg.type === 'ready' && room.phase === 'lobby' && !conn.spectator) {
+        const fighter = room.fighters.get(conn.id);
+        if (fighter) fighter.ready = msg.ready === true;
+        broadcastRoom(room);
+        return;
+      }
+
       if (msg.type === 'start_match' && conn.id === room.hostId && room.phase === 'lobby') {
         if (room.fighters.size < 2) {
           ws.send(JSON.stringify({
             type: 'error',
             message: 'At least two fighters must join before the match can start.',
           }));
+          return;
+        }
+        if ([...room.fighters.values()].some(f => f.id !== room.hostId && !f.ready)) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Waiting for fighters to ready up.' }));
           return;
         }
         startRoomMatch(room);
@@ -961,8 +999,20 @@ async function main(): Promise<void> {
           }
         }
       }
-    });
+    };
 
+    ws.on('message', handleMessage);
+    // Browser clients send their initial room request in the upgrade URL.
+    // Keep the message-based handshake for existing native clients.
+    const params = new URL(request.url ?? '/', 'http://localhost').searchParams;
+    const action = params.get('action');
+    if (action === 'create' || action === 'join') {
+      handleMessage(JSON.stringify({
+        type: action + '_room', roomCode: params.get('room'), mode: params.get('mode'),
+        gamePack: params.get('gamePack'), name: params.get('name'),
+        styleId: params.get('styleId'), spectate: params.get('spectate') === '1',
+      }));
+    }
     ws.on('close', () => detachClient(conn));
     ws.on('error', () => detachClient(conn));
   });

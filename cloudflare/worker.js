@@ -166,6 +166,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     redScore: 0,
     blueScore: 0,
     winnerText: "",
+    rematchVotes: new Set(),
     nextEventId: 1,
     matchId: "",
     matchStartedAt: 0,
@@ -184,6 +185,12 @@ function pickTeam(room) {
     else if (fighter.team === "blue") blue++;
   }
   return red <= blue ? "red" : "blue";
+}
+function rebalanceTeams(room) {
+  let index = 0;
+  for (const fighter of room.fighters.values()) {
+    fighter.team = room.mode === "royale" ? "ffa" : index++ % 2 === 0 ? "red" : "blue";
+  }
 }
 function assignSpawns(room) {
   const reds = [];
@@ -217,6 +224,8 @@ function makeFighter(conn, team) {
     playerId: conn.playerId,
     name: conn.name,
     styleId: conn.styleId,
+    weaponId: "chevalier_sword",
+    ready: false,
     team,
     x: 0,
     z: 0,
@@ -297,6 +306,7 @@ function serializeRoom(room) {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    rematchVotes: [...room.rematchVotes],
     nextEventId: room.nextEventId,
     matchId: room.matchId || "",
     matchStartedAt: room.matchStartedAt || 0,
@@ -308,6 +318,7 @@ function serializeRoom(room) {
 function restoreRoom(data) {
   return {
     ...data,
+    rematchVotes: new Set(data.rematchVotes || []),
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
     matchId: data.matchId || "",
@@ -339,12 +350,17 @@ function broadcastRoom(room) {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    rematchVotes: room.rematchVotes.size,
+    rematchRequired: room.fighters.size,
+    rematchVoterIds: [...room.rematchVotes],
     maxPlayers: maxFighters(room.mode),
     spectatorCount: spectators,
     fighters: Array.from(room.fighters.values()).map((fighter) => ({
       id: fighter.id,
       name: fighter.name,
       styleId: fighter.styleId,
+      weaponId: fighter.weaponId || "chevalier_sword",
+      ready: fighter.ready === true,
       team: fighter.team,
       x: Number(fighter.x.toFixed(3)),
       z: Number(fighter.z.toFixed(3)),
@@ -371,10 +387,16 @@ function broadcastRoom(room) {
     }
   }
 }
+// Relative to the Chevalier baseline in src/platform/weaponRegistry.ts.
+function usesSoulsucker(room, fighter) {
+  return room.gamePack === "sword_duel" && fighter.weaponId === "soulsucker_sword";
+}
 function resolveHit(room, attacker, pack) {
   const spec = MOVE_SPECS[attacker.move];
   if (!spec || spec.dmg <= 0) return;
-  const maxRange = spec.range * pack.range + 0.35;
+  const upgraded = usesSoulsucker(room, attacker);
+  const damageScale = upgraded ? 1.2 / 1.12 : 1;
+  const maxRange = spec.range * pack.range * (upgraded ? 1.35 / 1.28 : 1) + 0.35;
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;
     if (room.mode !== "royale" && target.team === attacker.team) continue;
@@ -402,7 +424,7 @@ function resolveHit(room, attacker, pack) {
     }
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
-      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
+      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * damageScale * (target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (attacker.move === "heavy_strike" ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
@@ -417,7 +439,7 @@ function resolveHit(room, attacker, pack) {
       }
       continue;
     }
-    const damage = Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1));
+    const damage = Math.round(spec.dmg * pack.dmg * damageScale * (guardBroken ? 1.18 : 1));
     target.hp = Math.max(0, target.hp - damage);
     target.hitstunTimer = guardBroken ? 0.52 : 0.24;
     target.move = "none";
@@ -665,11 +687,14 @@ export class RoomHub extends DurableObject {
       live.set(preserved.id, { ...preserved });
     }
 
-    const previous = this.room.clients || new Map();
-    for (const id of previous.keys()) {
-      if (!live.has(id)) this.room.fighters.delete(id);
+    for (const id of this.room.fighters.keys()) {
+      if (!live.has(id)) {
+        this.room.fighters.delete(id);
+        this.room.rematchVotes.delete(id);
+      }
     }
     this.room.clients = live;
+    if (live.size) this.resolveDepartures(this.room);
 
     if (live.size === 0) {
       const code = this.room.code;
@@ -751,7 +776,7 @@ export class RoomHub extends DurableObject {
 
     let team = "spectator";
     if (!conn.spectator) {
-      if (!room.hostId) room.hostId = conn.id;
+      if (!room.fighters.has(room.hostId)) room.hostId = conn.id;
       team = pickTeam(room);
       room.fighters.set(conn.id, makeFighter(conn, team));
       if (room.phase !== "fighting") assignSpawns(room);
@@ -1144,8 +1169,9 @@ export class RoomHub extends DurableObject {
   async detachClient(conn) {
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
-    await this.discardVoiceSessions(conn);
+    this.ctx.waitUntil(this.discardVoiceSessions(conn));
     room.clients.delete(conn.id);
+    room.rematchVotes.delete(conn.id);
     room.fighters.delete(conn.id);
     if (room.clients.size === 0) {
       const code = room.code;
@@ -1157,16 +1183,57 @@ export class RoomHub extends DurableObject {
       return;
     }
     if (room.hostId === conn.id) {
-      const next = room.clients.values().next().value;
-      room.hostId = next ? next.id : "";
-      if (!room.hostId) {
-        const fighter = room.fighters.values().next().value;
-        room.hostId = fighter ? fighter.id : "";
-      }
+      room.hostId = room.fighters.keys().next().value || room.clients.keys().next().value || "";
     }
+    this.resolveDepartures(room);
     await this.persistRoom();
     await this.updateDirectory();
     broadcastRoom(room);
+  }
+
+  resolveDepartures(room) {
+    if (room.phase === "fighting") {
+      const remaining = [...room.fighters.values()];
+      if (room.mode === "royale") {
+        const alive = remaining.filter(f => !f.ko);
+        if (alive.length <= 1) {
+          room.phase = "ended";
+          room.winnerText = alive[0] ? alive[0].name.toUpperCase() + " WINS ROYALE!" : "DRAW MATCH!";
+        }
+      } else if (!remaining.some(f => f.team === "red") || !remaining.some(f => f.team === "blue")) {
+        room.phase = "ended";
+        room.roundTransitionTimer = 0;
+        const winner = remaining[0]?.team;
+        if (winner === "red") room.redScore = room.mode === "1v1" ? 2 : 8;
+        if (winner === "blue") room.blueScore = room.mode === "1v1" ? 2 : 8;
+        room.winnerText = winner ? "TEAM " + winner.toUpperCase() + " WINS BY FORFEIT" : "DRAW MATCH!";
+      }
+    }
+    if (room.phase === "ended" && room.fighters.size >= 2 && room.rematchVotes.size === room.fighters.size) {
+      this.startRoomMatch(room);
+    }
+  }
+
+  startRoomMatch(room) {
+    if (room.mode === "4v4") {
+      const red = [...room.fighters.values()].filter(f => f.team === "red").length;
+      if (Math.abs(2 * red - room.fighters.size) > 1) rebalanceTeams(room);
+    }
+    room.rematchVotes.clear();
+    room.phase = "fighting";
+    room.redScore = 0;
+    room.blueScore = 0;
+    room.roundNumber = 1;
+    room.roundTransitionTimer = 0;
+    room.winnerText = "";
+    room.roundTimer = room.mode === "1v1" ? 99 : 120;
+    room.events = [];
+    room.matchId = crypto.randomUUID();
+    room.matchStartedAt = Date.now();
+    room.matchRecorded = false;
+    for (const fighter of room.fighters.values()) resetFighter(fighter);
+    assignSpawns(room);
+    this.startSimulation();
   }
 
   async handleMessage(conn, raw) {
@@ -1188,6 +1255,7 @@ export class RoomHub extends DurableObject {
     }
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== "object") return;
     if (msg.type === "ping") {
       conn.ws.send(JSON.stringify({ type: "pong", ts: msg.ts }));
       return;
@@ -1196,9 +1264,10 @@ export class RoomHub extends DurableObject {
     if (!room || !room.clients.has(conn.id)) return;
 
     if (msg.type === "room_config" && conn.id === room.hostId && room.phase === "lobby") {
-      if (validMode(msg.mode)) {
+      for (const fighter of room.fighters.values()) fighter.ready = false;
+      if (validMode(msg.mode) && room.fighters.size <= maxFighters(msg.mode)) {
         room.mode = msg.mode;
-        for (const fighter of room.fighters.values()) fighter.team = pickTeam(room);
+        rebalanceTeams(room);
         assignSpawns(room);
       }
       if (validPack(msg.gamePack)) room.gamePack = msg.gamePack;
@@ -1207,9 +1276,11 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "switch_team" && !conn.spectator && room.phase === "lobby") {
+    if (msg.type === "switch_team" && room.mode === "4v4" && !conn.spectator && room.phase === "lobby") {
       const fighter = room.fighters.get(conn.id);
       if (fighter && (msg.team === "red" || msg.team === "blue")) {
+        const red = [...room.fighters.values()].filter(f => f !== fighter && f.team === "red").length + Number(msg.team === "red");
+        if (Math.abs(2 * red - room.fighters.size) > 1) return;
         fighter.team = msg.team;
         assignSpawns(room);
         broadcastRoom(room);
@@ -1217,25 +1288,38 @@ export class RoomHub extends DurableObject {
       }
       return;
     }
+    if (msg.type === "select_weapon" && room.phase === "lobby" && room.gamePack === "sword_duel" &&
+        !conn.spectator && room.fighters.has(conn.id) &&
+        (msg.weaponId === "chevalier_sword" || msg.weaponId === "soulsucker_sword")) {
+      room.fighters.get(conn.id).weaponId = msg.weaponId;
+      broadcastRoom(room);
+      await this.persistRoom();
+      return;
+    }
+    if (msg.type === "rematch" && room.phase === "ended" && !conn.spectator && room.fighters.has(conn.id)) {
+      room.rematchVotes.add(conn.id);
+      if (room.fighters.size >= 2 && room.rematchVotes.size === room.fighters.size) this.startRoomMatch(room);
+      broadcastRoom(room);
+      await this.persistRoom();
+      await this.updateDirectory();
+      return;
+    }
+    if (msg.type === "ready" && room.phase === "lobby" && !conn.spectator && room.fighters.has(conn.id)) {
+      room.fighters.get(conn.id).ready = msg.ready === true;
+      broadcastRoom(room);
+      await this.persistRoom();
+      return;
+    }
     if (msg.type === "start_match" && conn.id === room.hostId && room.phase === "lobby") {
       if (room.fighters.size < 2) {
         conn.ws.send(JSON.stringify({ type: "error", message: "At least two fighters must join before the match can start." }));
         return;
       }
-      room.phase = "fighting";
-      room.redScore = 0;
-      room.blueScore = 0;
-      room.roundNumber = 1;
-      room.roundTransitionTimer = 0;
-      room.winnerText = "";
-      room.roundTimer = room.mode === "1v1" ? 99 : 120;
-      room.events = [];
-      room.matchId = crypto.randomUUID();
-      room.matchStartedAt = Date.now();
-      room.matchRecorded = false;
-      for (const fighter of room.fighters.values()) resetFighter(fighter);
-      assignSpawns(room);
-      this.startSimulation();
+      if ([...room.fighters.values()].some(f => f.id !== room.hostId && !f.ready)) {
+        conn.ws.send(JSON.stringify({ type: "error", message: "Waiting for fighters to ready up." }));
+        return;
+      }
+      this.startRoomMatch(room);
       broadcastRoom(room);
       await this.persistRoom();
       await this.updateDirectory();
@@ -1263,7 +1347,7 @@ export class RoomHub extends DurableObject {
         const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
         fighter.move = action;
         fighter.moveTimer = 0;
-        fighter.moveDur = spec.dur / pack.speed;
+        fighter.moveDur = spec.dur / (pack.speed * (usesSoulsucker(room, fighter) ? 0.9 / 0.96 : 1));
         fighter.hitDone = false;
         if (action === "dodge_left" || action === "dodge_right") fighter.dodgeTimer = 0.34;
       }

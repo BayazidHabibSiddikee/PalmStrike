@@ -95,6 +95,13 @@ function waitForRoomStateLong(socket: WebSocket, predicate: (state: Record<strin
   });
 }
 
+async function readyGuests(host: WebSocket, guests: WebSocket[]) {
+  const ready = waitForRoomState(host, state => (state.fighters as { ready: boolean }[])
+    .filter(fighter => fighter.ready).length === guests.length);
+  for (const guest of guests) guest.send(JSON.stringify({ type: 'ready', ready: true }));
+  await ready;
+}
+
 after(() => {
   for (const socket of sockets) socket.terminate();
   if (serverProcess && serverProcess.exitCode === null) serverProcess.kill('SIGTERM');
@@ -132,6 +139,7 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   // The first guest starts on blue; one manual switch must not create a 5v3 match.
   players[1]!.send(JSON.stringify({ type: 'switch_team', team: 'red' }));
   const started = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  await readyGuests(players[0]!, players.slice(1));
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   const live = await started;
   assert.equal(live.roundNumber, 1);
@@ -172,6 +180,7 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   host.send(JSON.stringify({ type: 'switch_team', team: 'blue' }));
 
   const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await live;
   const fighters = started.fighters as Array<{ id: string; hp: number }>;
@@ -226,6 +235,7 @@ test('server validates sword selection and applies weapon stats to online combat
   assert.equal((selectedState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id !== selectedState.hostId)?.weaponId, 'chevalier_sword');
 
   const startedWait = waitForRoomState(host, (state) => state.phase === 'fighting');
+  await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await startedWait;
   host.send(JSON.stringify({ type: 'select_weapon', weaponId: 'chevalier_sword' }));
@@ -257,6 +267,7 @@ test('team battle damage ignores teammates and still hits an opposing fighter', 
     await Promise.all([joined, peerState]);
   }
   const startedWait = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  await readyGuests(players[0]!, players.slice(1));
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   const started = await startedWait;
   const startFighters = started.fighters as Array<{ id: string; team: string; hp: number }>;
@@ -294,6 +305,7 @@ test('4v4 awards team points for a knockout and respawns the defeated fighter', 
   }
 
   const startedWait = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  await readyGuests(players[0]!, players.slice(1));
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   let current = await startedWait;
   const hostId = String(current.hostId);
@@ -357,6 +369,7 @@ test('1v1 duel completes best-of-three rounds and ends after two round wins', as
   await Promise.all([joined, guestJoined]);
 
   const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await live;
   const hostId = started.hostId;
@@ -409,4 +422,52 @@ test('1v1 duel completes best-of-three rounds and ends after two round wins', as
   const rematch = await restarted;
   assert.equal(rematch.rematchVotes, 0);
   assert.equal((rematch.fighters as Array<{ hp: number }>).every((fighter) => fighter.hp === 100), true);
+});
+
+async function browserJoin(query: string) {
+  const socket = new WebSocket('ws://127.0.0.1:' + serverPort + '/ws/arena?' + query);
+  sockets.push(socket);
+  const state = await waitForRoomState(socket, () => true);
+  return { socket, state };
+}
+
+test('browser URL handshake transfers duel hosting to a fighter and resolves a forfeit', async () => {
+  await startServer();
+  const host = await browserJoin('action=create&mode=1v1&name=First');
+  const join = 'action=join&room=' + host.state.roomCode;
+  const viewer = await browserJoin(join + '&spectate=1');
+  const guest = await browserJoin(join + '&name=Rival');
+  const live = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  await readyGuests(host.socket, [guest.socket]);
+  host.socket.send(JSON.stringify({ type: 'start_match' }));
+  await live;
+  const result = waitForRoomState(guest.socket, state => state.phase === 'ended');
+  host.socket.close();
+  const end = await result;
+  assert.equal(end.blueScore, 2);
+  assert.match(String(end.winnerText), /BLUE WINS BY FORFEIT/);
+  assert.equal(end.hostId, (end.fighters as { id: string }[])[0].id);
+  assert.equal(end.spectatorCount, 1);
+  viewer.socket.close();
+  guest.socket.close();
+});
+
+test('Royale preserves free-for-all teams and ends when one fighter remains', async () => {
+  await startServer();
+  const host = await browserJoin('action=create&mode=royale&name=Survivor');
+  const join = 'action=join&room=' + host.state.roomCode;
+  const a = await browserJoin(join + '&name=Alpha');
+  const b = await browserJoin(join + '&name=Bravo');
+  const live = waitForRoomState(host.socket, state => state.phase === 'fighting');
+  await readyGuests(host.socket, [a.socket, b.socket]);
+  host.socket.send(JSON.stringify({ type: 'start_match' }));
+  const match = await live;
+  assert.ok((match.fighters as { team: string }[]).every(f => f.team === 'ffa'));
+  const twoLeft = waitForRoomState(host.socket, state => (state.fighters as unknown[]).length === 2);
+  a.socket.close();
+  assert.equal((await twoLeft).phase, 'fighting');
+  const result = waitForRoomState(host.socket, state => state.phase === 'ended');
+  b.socket.close();
+  assert.equal((await result).winnerText, 'SURVIVOR WINS ROYALE!');
+  host.socket.close();
 });

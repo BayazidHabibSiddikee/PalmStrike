@@ -841,6 +841,7 @@ class PalmStrikeScript extends xb.Script {
       onServerSwitchTeam: (team) => {
         this.authClient.switchTeam(team);
       },
+      onServerSetReady: ready => this.authClient.setReady(ready),
       onServerStartMatch: () => {
         this.sound.unlock();
         this.authClient.startRoomMatch();
@@ -2934,10 +2935,19 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    if (this.mode === 'server_arena' && !srv.connected &&
+        (srv.status === 'disconnected' || srv.status === 'error')) {
+      this.leaveServerRoom();
+      this.phase = GamePhase.TITLE;
+      this.sound.setAmbianceIntensity('calm');
+      this.triggerCallout('ROOM CONNECTION LOST');
+      this.pushHud();
+      return;
+    }
     const isServerRematch = this.mode === 'server_arena' && this.lastServerRoomPhase === 'ended' && srv.phase === 'fighting';
     this.lastServerRoomPhase = srv.phase;
     if (isServerRematch) {
-      this.phase = this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
+      this.phase = srv.selfTeam === 'spectator' || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
       this.roundNumber = 1;
       this.playerRounds = 0;
       this.enemyRounds = 0;

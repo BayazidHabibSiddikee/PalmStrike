@@ -10,6 +10,7 @@ export interface AuthFighterState {
   name: string;
   styleId: FighterStyleId;
   weaponId: WeaponId;
+  ready?: boolean;
   team: TeamSide;
   x: number;
   z: number;
@@ -116,7 +117,8 @@ const PLAYER_ID = getStablePlayerId();
 const ARENA_BASE_URL = (() => {
   const configured =
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
-      ?.VITE_ARENA_URL ?? 'https://palmstrike-arena.palmstrike-bhs04.workers.dev';
+      ?.VITE_ARENA_URL ?? (typeof location !== 'undefined' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+        ? location.origin : 'https://palmstrike-arena.palmstrike-bhs04.workers.dev');
   let normalized = configured;
   while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
   return normalized;
@@ -281,10 +283,12 @@ export class AuthoritativeRoomClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         this.startPing();
       };
 
       ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
         if (typeof ev.data !== 'string') return;
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
@@ -376,6 +380,7 @@ export class AuthoritativeRoomClient {
       };
 
       ws.onerror = () => {
+        if (this.ws !== ws) return;
         this.state = {
           ...this.state,
           connected: false,
@@ -386,12 +391,14 @@ export class AuthoritativeRoomClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.stopPing();
-        if (this.state.status !== 'idle' && this.state.status !== 'error') {
+        if (this.state.status !== 'idle') {
           this.state = {
             ...this.state,
             connected: false,
-            status: 'disconnected',
+            voiceToken: '',
+            status: this.state.status === 'error' ? 'error' : 'disconnected',
           };
           this.onSnapshot(this.state);
         }
@@ -405,6 +412,11 @@ export class AuthoritativeRoomClient {
       };
       this.onSnapshot(this.state);
     }
+  }
+
+  public setReady(ready: boolean): void {
+    if (!this.isConnected || this.state.phase !== 'lobby' || this.state.selfTeam === 'spectator') return;
+    this.ws!.send(JSON.stringify({ type: 'ready', ready }));
   }
 
   public startRoomMatch(): void {
@@ -479,6 +491,12 @@ export class AuthoritativeRoomClient {
       ...this.state,
       connected: false,
       status: 'idle',
+      phase: 'lobby',
+      selfId: '',
+      hostId: '',
+      rematchVotes: 0,
+      rematchVoted: false,
+      rematchRequired: 0,
       roomCode: '',
       voiceToken: '',
       fighters: [],
