@@ -145,6 +145,13 @@ function pickTeam(room: ArenaRoom): TeamSide {
   return red <= blue ? 'red' : 'blue';
 }
 
+function rebalanceTeams(room: ArenaRoom): void {
+  let index = 0;
+  for (const fighter of room.fighters.values()) {
+    fighter.team = room.mode === 'royale' ? 'ffa' : index++ % 2 === 0 ? 'red' : 'blue';
+  }
+}
+
 function assignSpawns(room: ArenaRoom): void {
   const reds: ServerFighter[] = [];
   const blues: ServerFighter[] = [];
@@ -846,11 +853,11 @@ async function main(): Promise<void> {
 
       if (msg.type === 'room_config' && conn.id === room.hostId && room.phase === 'lobby') {
         if (msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale') {
-          room.mode = msg.mode;
-          for (const f of room.fighters.values()) {
-            f.team = pickTeam(room);
+          if (msg.mode === room.mode || room.fighters.size <= maxFightersForMode(msg.mode)) {
+            room.mode = msg.mode;
+            rebalanceTeams(room);
+            assignSpawns(room);
           }
-          assignSpawns(room);
         }
         if (
           msg.gamePack === 'hand_combat' ||

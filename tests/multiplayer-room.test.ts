@@ -121,6 +121,14 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   assert.equal(fighters.filter((fighter) => fighter.team === 'red').length, 4);
   assert.equal(fighters.filter((fighter) => fighter.team === 'blue').length, 4);
 
+  const preservedCapacity = waitForRoomState(players[0]!, (state) => state.mode === '4v4' && Array.isArray(state.fighters) && state.fighters.length === 8);
+  players[0]!.send(JSON.stringify({ type: 'room_config', mode: '1v1' }));
+  const capacityState = await preservedCapacity;
+  assert.equal(capacityState.mode, '4v4', 'a room with eight fighters cannot be changed to a two-player mode');
+  const balancedAfterConfig = capacityState.fighters as Array<{ team: string }>;
+  assert.equal(balancedAfterConfig.filter((fighter) => fighter.team === 'red').length, 4);
+  assert.equal(balancedAfterConfig.filter((fighter) => fighter.team === 'blue').length, 4);
+
   // The first guest starts on blue; one manual switch must not create a 5v3 match.
   players[1]!.send(JSON.stringify({ type: 'switch_team', team: 'red' }));
   const started = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
@@ -209,9 +217,12 @@ test('server validates sword selection and applies weapon stats to online combat
     return fighters.find((fighter) => fighter.id === state.hostId)?.weaponId === 'soulsucker_sword';
   });
   host.send(JSON.stringify({ type: 'select_weapon', weaponId: 'not_a_weapon' }));
-  host.send(JSON.stringify({ type: 'room_config', gamePack: 'sword_duel' }));
+  host.send(JSON.stringify({ type: 'room_config', mode: '1v1', gamePack: 'sword_duel' }));
   const invalidSelectionState = await invalidSelectionCheck;
   assert.equal((invalidSelectionState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id === invalidSelectionState.hostId)?.weaponId, 'soulsucker_sword');
+  const rebalanced = invalidSelectionState.fighters as Array<{ team: string }>;
+  assert.equal(rebalanced.filter((fighter) => fighter.team === 'red').length, 1);
+  assert.equal(rebalanced.filter((fighter) => fighter.team === 'blue').length, 1);
   assert.equal((selectedState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id !== selectedState.hostId)?.weaponId, 'chevalier_sword');
 
   const startedWait = waitForRoomState(host, (state) => state.phase === 'fighting');
