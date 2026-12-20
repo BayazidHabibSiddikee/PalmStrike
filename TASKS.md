@@ -11,6 +11,7 @@
 - [x] Show decoded marker identity, confidence and angle in the webcam debug preview.
 - [x] Add a repeatable CPU microbenchmark for the single-marker scan.
 - [x] Stop polling and surface recovery status when an active camera video track ends.
+- [x] Centralize camera permission, missing-device and constraint error mapping and test browser names.
 - [ ] Track multiple marker identities independently through occlusion and expose configurable thresholds.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.

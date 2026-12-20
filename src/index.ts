@@ -26,6 +26,7 @@ import {
 } from './constants.ts';
 import { FighterAnimState, FighterRig } from './fighterRig.ts';
 import type { GestureEngine } from './gestureEngine.ts';
+import { cameraFailureLabel, cameraFailureStatus } from './input/cameraErrors.ts';
 import { RoomVoiceChat } from './voiceChat.ts';
 import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
@@ -1208,18 +1209,8 @@ class PalmStrikeScript extends xb.Script {
       if (requestGeneration !== this.cameraRequestGeneration) return;
       this.pendingCameraAction = null;
       const name = error instanceof DOMException ? error.name : '';
-      this.cameraStatus =
-        name === 'NotAllowedError' || name === 'PermissionDeniedError'
-          ? 'denied'
-          : name === 'NotFoundError' || name === 'DevicesNotFoundError'
-            ? 'unavailable'
-            : 'error';
-      this.gestureLabel =
-        this.cameraStatus === 'denied'
-          ? 'Camera permission denied'
-          : this.cameraStatus === 'unavailable'
-            ? 'No camera found'
-            : 'Hand tracking failed';
+      this.cameraStatus = cameraFailureStatus(name);
+      this.gestureLabel = cameraFailureLabel(this.cameraStatus);
       this.triggerCallout(
         this.cameraStatus === 'denied'
           ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'

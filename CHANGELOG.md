@@ -10,3 +10,4 @@
 - Added live marker identity, confidence and angle visualization in the webcam preview.
 - Added an opt-in local marker scan microbenchmark.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
+- Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.

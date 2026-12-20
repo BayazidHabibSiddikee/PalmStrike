@@ -15,6 +15,7 @@ import {
 import { MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
+import { cameraFailureStatus } from './input/cameraErrors.ts';
 
 interface HandHistory {
   rawX: number;
@@ -252,7 +253,7 @@ export class GestureEngine {
         } catch {
           this.landmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
-            modelAssetPath: MODEL_URL,
+              modelAssetPath: MODEL_URL,
               delegate: 'CPU',
             },
             runningMode: 'VIDEO',
@@ -276,13 +277,8 @@ export class GestureEngine {
         return;
       }
       const name = err instanceof DOMException ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        this.setStatus('denied', 'Camera Denied');
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        this.setStatus('unavailable', 'No Camera Found');
-      } else {
-        this.setStatus('error', 'Tracking Offline');
-      }
+      const status = cameraFailureStatus(name);
+      this.setStatus(status, status === 'denied' ? 'Camera Denied' : status === 'unavailable' ? 'No Camera Found' : 'Tracking Offline');
       this.stopStreamOnly();
     }
   }
