@@ -13,6 +13,7 @@ export interface MarkerDetectorOptions {
   minRadiusPx?: number;
   maxRadiusPx?: number;
   minRingMatches?: number;
+  minCodeConfidence?: number;
   maxResults?: number;
 }
 export interface MarkerDetectorMetrics { durationMs: number; pixelsScanned: number; detections: number }
@@ -88,7 +89,7 @@ export class MarkerDetector {
       return null;
     }
     const threshold = (high + low) / 2;
-    let best = 0, bestY = 0, bx = 0, by = 0;
+    let best = 0, bestY = 0, bestMatches = 0, bx = 0, by = 0;
     for (let y = 1; y < height - 1; y++) {
       const row = y * width;
       let count = 0;
@@ -138,7 +139,13 @@ export class MarkerDetector {
             if ((luminance[py * width + px] < threshold) === (band % 2 === 1)) matches++;
           }
         }
-        if (matches >= (this.options.minRingMatches ?? 29)) { best = r; bestY = vertical; bx = cx; by = cy; }
+        if (matches >= (this.options.minRingMatches ?? 29)) {
+          best = r;
+          bestY = vertical;
+          bestMatches = matches;
+          bx = cx;
+          by = cy;
+        }
       }
     }
     if (!best) {
@@ -149,8 +156,9 @@ export class MarkerDetector {
     // Decode four asymmetric marks printed at known radial coordinates.
     // Search rotation and a small perspective-tolerant scale range.
     let rotation = 0;
-    let score = 0;
+    let codeConfidence = 0;
     let weaponId: MarkerWeaponId | undefined;
+    const contrastRange = Math.max(1, (high - low) * 0.5);
     for (let step = 0; step < 24; step++) {
       const angle = step * Math.PI / 12;
       for (const scale of [0.92, 1, 1.08]) {
@@ -158,23 +166,34 @@ export class MarkerDetector {
           Math.round(bx + scale * (x * Math.cos(angle) - y * Math.sin(angle)) * best / 44),
           Math.round(by + scale * (x * Math.sin(angle) + y * Math.cos(angle)) * bestY / 44),
         ]);
-        const values = coords.map(([x, y]) => luminance[y! * width + x!] < threshold ? 1 : 0);
-        const chevalier = values[0] === 1 && values[1] === 1 && values[2] === 1;
-        const soulsucker = values[0] === 1 && values[1] === 0 && values[2] === 1;
-        const candidate = chevalier || soulsucker ? 0.8 : 0;
-        if (candidate > score) {
-          score = candidate;
-          rotation = angle;
-          weaponId = soulsucker ? 'soulsucker_sword' : 'chevalier_sword';
+        const samples = coords.map(([x, y]) => luminance[y! * width + x!]);
+        for (const [candidateId, expected] of [
+          ['chevalier_sword', [1, 1, 1]],
+          ['soulsucker_sword', [1, 0, 1]],
+        ] as const) {
+          const candidate = samples.reduce((sum, value, index) => {
+            const dark = expected[index] === 1;
+            const separation = dark ? threshold - value : value - threshold;
+            return sum + Math.max(0, Math.min(1, separation / contrastRange));
+          }, 0) / samples.length;
+          if (candidate > codeConfidence) {
+            codeConfidence = candidate;
+            rotation = angle;
+            weaponId = candidateId;
+          }
         }
       }
     }
+    if (codeConfidence < (this.options.minCodeConfidence ?? 0.68)) weaponId = undefined;
     this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
       pixelsScanned: width * height, detections: 1 };
     const aspectRatio = Math.min(1, bestY / best);
+    const confidence = weaponId
+      ? Math.min(0.98, 0.35 + 0.25 * (bestMatches / 32) + 0.4 * codeConfidence)
+      : 0.35;
     return { x: 1 - bx / width, y: by / height, radius: best / width,
       radiusY: bestY / height, aspectRatio, tiltRadians: Math.acos(aspectRatio),
-      rotation, confidence: score || 0.35, weaponId };
+      rotation, confidence, weaponId };
   }
 }
 
@@ -215,7 +234,13 @@ export class MarkerTracker {
     this.filtered = this.filtered
       ? { ...detectedPoint, x: this.filtered.x + (detectedPoint.x - this.filtered.x) * 0.42,
           y: this.filtered.y + (detectedPoint.y - this.filtered.y) * 0.42,
-          radius: this.filtered.radius + (detectedPoint.radius - this.filtered.radius) * 0.35 }
+          radius: this.filtered.radius + (detectedPoint.radius - this.filtered.radius) * 0.35,
+          rotation: this.filtered.rotation === undefined || detectedPoint.rotation === undefined
+            ? detectedPoint.rotation
+            : this.filtered.rotation + Math.atan2(
+                Math.sin(detectedPoint.rotation - this.filtered.rotation),
+                Math.cos(detectedPoint.rotation - this.filtered.rotation),
+              ) * 0.42 }
       : { ...detectedPoint };
     point = this.filtered;
     const last = this.last;

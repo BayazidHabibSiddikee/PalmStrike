@@ -131,6 +131,10 @@ test('camera pixels detect printed rings across scales and mirror only the previ
     assert.ok((point.aspectRatio ?? 0) > 0.65 && (point.aspectRatio ?? 1) <= 1);
   }
   assert.equal(detector.detect(image(95, 35, 30, 30, true)), null);
+  const unmarkedRing = detector.detect(image(160, 120, 44, 44));
+  assert.ok(unmarkedRing);
+  assert.equal(unmarkedRing.weaponId, undefined);
+  assert.equal(unmarkedRing.confidence, 0.35);
   assert.equal(detector.detect(new Uint8ClampedArray(320 * 240 * 4)), null);
 });
 
@@ -145,6 +149,16 @@ test('marker tracking preserves hand and weapon identity through brief occlusion
   assert.equal(held?.weaponId, 'soulsucker_sword');
   assert.equal(held?.swing, false);
   assert.equal(tracker.update(null, null, null, 501), null);
+});
+
+test('marker angle filtering takes the short path across the zero-radian wrap', () => {
+  const tracker = new MarkerTracker();
+  const grip = { x: 0.5, y: 0.5, confidence: 0.95 };
+  tracker.update({ x: 0.49, y: 0.5, radius: 0.04, rotation: 6.2 }, grip, null, 0);
+  const smoothed = tracker.update({ x: 0.49, y: 0.5, radius: 0.04, rotation: 0.05 }, grip, null, 100);
+  assert.ok(smoothed?.rotation !== undefined);
+  assert.ok(Math.abs(Math.atan2(Math.sin(smoothed.rotation - 0.05),
+    Math.cos(smoothed.rotation - 0.05))) < 0.1);
 });
 
 test('marker association keeps anatomical hand identity through a wrist crossing and switches after clear separation', () => {

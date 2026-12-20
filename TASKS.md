@@ -7,7 +7,7 @@
 - [x] Feed stable high-confidence marker identity into local sword selection with a stability window.
 - [ ] Add calibrated camera intrinsics and full 6DoF marker pose; current ellipse-axis code projection is tested synthetically only.
 - [x] Add a multi-marker detection API while preserving the legacy single-marker method.
-- [x] Expose configurable contrast, size, ring-match and result-count thresholds plus scan timing metrics.
+- [x] Expose configurable contrast, size, ring-match, code-confidence and result-count thresholds plus scan timing metrics.
 - [x] Show decoded marker identity, confidence and angle in the webcam debug preview.
 - [x] Add a repeatable CPU microbenchmark for the single-marker scan.
 - [x] Stop polling and surface recovery status when an active camera video track ends.
