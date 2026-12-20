@@ -6,13 +6,21 @@ This catalog records what the project includes and the release constraints found
 | --- | --- | --- |
 | `public/animations/mixamo-humanoid.glb` | VRM retarget source for idle, walk, run, punch, slash and die | Exported from the user's `last_bell` project. Its README marks that project private/personal-use. The origin of these exact files needs confirmation before a public release. |
 | `public/animations/kick.fbx` | Retargeted kick action | User-supplied FBX from the same `last_bell` project; same personal-use note applies. |
+| `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (39 clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
+| `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (49 clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
+| `public/animations/melee-axe-pack.glb` | Melee idle, movement, guard, reactions and attack variants (47 clips) | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
+| `public/animations/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
+| `public/animations/longbow-pack.glb` | Bow-style locomotion and turns (12 clips) | Converted from Longbow Locomotion Pack; same 65-bone Mixamo rig. The archive contains no bow model or license/readme. |
+| `public/animations/combat-extras.glb` | Standalone Capoeira, Dying, Taunt and Fist Fight A clips | Converted from the supplied standalone FBXs; same 65-bone rig. Their source pages were not included. |
+| `public/weapons/chevalier-sword.glb` | Stage-selected sword prop | `rubenve`, CC BY 4.0; source and license are embedded in the GLB metadata. |
+| `public/weapons/soulsucker-sword.glb` | Stage-selected sword prop | `tuomaspaul`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/vrm/*.vrm` | Four selectable VRM fighters | Each contains VRoid Hub permission metadata allowing redistribution, modification, commercial use and violent expression. |
 | `public/models/village-dojo.glb` | Training Village dojo | Original project-authored Blender model; editable source is `assets/blender/village_dojo.blend`. |
 | `src/arenas.ts` | Procedural arenas, foliage, lighting and props | PalmStrike source. |
 
 ## Supplied `Game_assets` folder
 
-The scan found loose FBX props and vehicles, weapon/environment ZIPs, animated GLBs, images, SVG UI art and audio. No loose FBX held a humanoid combat rig. Weapon ZIPs had no clear redistribution terms, so those files are not pulled into the public build. Kenney packs in the folder include CC0 materials; any new use should retain their included attribution/asset metadata where supplied. Imported assets should be listed here with source, license and intended use before shipping.
+The inspected animation packs contain 163 usable ZIP clips: Capoeira (39), Sword and Shield (49), Pro Melee Axe (47), Basic Shooter (16), and Longbow Locomotion (12). The four standalone FBXs add Capoeira, Dying, Taunt and Fist Fight A. Every successfully imported clip uses the same 65-bone Mixamo naming convention. Each ZIP also has an `X Bot.fbx` character that Blender 5.3 cannot import (FBX version 6100). The Sword and Shield, Axe, Shooter and Longbow ZIPs contain animations but no matching weapon meshes, and none includes a license/readme. Their rig and file structure appear to be Mixamo exports; Adobe's [Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html) allows its animations in games, and [Adobe General Terms §3.6](https://www.adobe.com/legal/terms.html) allows Content Files embedded in an end product while forbidding stand-alone distribution. Keep the game files as runtime content and retain this attribution/source note. Kenney packs in the folder include CC0 materials; any new use should retain their included attribution/asset metadata where supplied.
 
 ## Animation license review
 

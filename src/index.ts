@@ -79,6 +79,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { stableRunSeed, WEAPONS } from './platform/weaponRegistry.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
@@ -251,6 +252,8 @@ class PalmStrikeScript extends xb.Script {
   private p2AnimState: FighterAnimState = 'idle';
   private p2AnimP = 0;
   private p2MoveSpd = 0;
+  private p2MoveX = 0;
+  private p2MoveZ = 0;
   private p1HitFlashed = false;
   private p2HitFlashed = false;
 
@@ -462,6 +465,12 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         this.setGamePack(pack);
         this.triggerCallout(`${GAME_PACKS[pack].name.toUpperCase()} PACK`);
+        this.pushHud();
+      },
+      onSelectWeapon: (weaponId) => {
+        if (this.gamePack !== 'sword_duel' || !this.playerRig) return;
+        this.playerRig.setWeapon(weaponId);
+        this.triggerCallout(`${WEAPONS[weaponId].displayName.toUpperCase()} EQUIPPED`);
         this.pushHud();
       },
       onUpdateCustomAbilities: (abilities) => {
@@ -928,6 +937,9 @@ class PalmStrikeScript extends xb.Script {
       name: `Opponent_${cfg.opponentName}`,
     });
     this.enemyRig.setGamePack(this.gamePack);
+    const stageEquipmentSeed = stableRunSeed(this.save.fighterProfile.name || 'PalmStrike');
+    this.enemyRig.setWeaponForStage(id, stageEquipmentSeed, 1);
+    if (this.playerRig) this.playerRig.setWeaponForStage(id, stageEquipmentSeed, 0);
     if (this.p2CustomVrm && this.p2PinnedCustomVrm) {
       this.enemyRig.attachVrm(this.p2CustomVrm);
     } else if (this.autoAiVrm) {
@@ -948,6 +960,7 @@ class PalmStrikeScript extends xb.Script {
         ? PLAYER_MAX_HP
         : Math.round(baseHp * DIFFICULTIES[this.difficulty].enemyHpMult);
     this.enemyHp = this.enemyMaxHp;
+    this.ai.setSeed(stableRunSeed(`${this.save.fighterProfile.name || 'PalmStrike'}:${id}:${this.arcadeStage}`));
     this.ai.reset(cfg.difficulty);
     this.resetPositions();
   }
@@ -3145,7 +3158,7 @@ class PalmStrikeScript extends xb.Script {
                 : Math.hypot(input.moveX, input.moveZ) > 0.1
                   ? 'walk'
                   : 'idle';
-      this.playerRig.setMoveState(selfAnim, selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ));
+      this.playerRig.setMoveState(selfAnim, selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ), input.moveX, input.moveZ);
       this.playerRig.setChiAura(selfFighter.chi / MAX_CHI);
       this.playerRig.update(dt);
     } else {
@@ -3553,10 +3566,12 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimP = 0;
       this.p1MoveSpd = mag;
     }
-    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd);
+    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward);
 
     // Update Opponent (Local 2P Keyboard Versus, Online P2P, OR Adaptive Combat AI)
     this.p2MoveSpd = 0;
+    this.p2MoveX = 0;
+    this.p2MoveZ = 0;
     if (this.mode === 'versus' || this.mode === 'online') {
       this.enemyTelegraphKind = 'none';
 
@@ -3598,7 +3613,7 @@ class PalmStrikeScript extends xb.Script {
         this.p2AnimP = 0;
         this.p2MoveSpd = 0;
       }
-      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd);
+      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
       this.enemyRig.setChiAura(this.enemyChi / MAX_CHI);
     } else {
       const diffCfg = DIFFICULTIES[this.difficulty];
@@ -3677,8 +3692,9 @@ class PalmStrikeScript extends xb.Script {
         this.p2AnimState = anim;
         this.p2AnimP = p;
         this.p2MoveSpd = decision.state === AIState.APPROACH ? 1 : 0;
+        this.p2MoveZ = decision.desiredAdvance;
       }
-      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd);
+      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
 
       this.lastEnemyAiState = decision.state;
       this.enemyRig.setChiAura(this.ai.getPhase() === 2 ? 1.0 : 0.0);
@@ -4219,11 +4235,12 @@ class PalmStrikeScript extends xb.Script {
       this._camTarget.set(cx + 3.8, 3.35 + (count > 2 ? 0.8 : 0), cz + wideSpan * 1.05);
       this._camLook.set(cx, 1.15, cz);
     } else {
-      // Dynamic side-three-quarter fighting camera keeping both fighters cleanly framed
+      // Dynamic side-three-quarter fighting camera. Bring the pair close enough
+      // that hand and weapon silhouettes stay readable on laptop-sized viewports.
       const midX = (this.playerPos.x + this.enemyPos.x) * 0.5;
       const midZ = (this.playerPos.z + this.enemyPos.z) * 0.5;
       const span = Math.max(2.2, this.playerPos.distanceTo(this.enemyPos));
-      this._camTarget.set(midX + 3.25 + span * 0.35, 2.18, midZ + 2.65 + span * 0.42);
+      this._camTarget.set(midX + 2.65 + span * 0.26, 2.0, midZ + 2.05 + span * 0.3);
       this._camLook.set(midX, 1.18, midZ);
     }
 
@@ -4372,6 +4389,7 @@ class PalmStrikeScript extends xb.Script {
       onlineMaxPlayers: MAX_ROOM_PLAYERS,
       onlineMyGroupRole: this.net?.myGroupRole ?? 'none',
       gamePack: isRep && this.activeReplay ? this.activeReplay.gamePack : this.gamePack,
+      playerWeaponId: this.playerRig?.getWeaponId() ?? 'chevalier_sword',
       inputProviders: this.inputHub?.getProviderInfos() ?? [],
       serverRoom: this.authClient?.getSnapshot() ?? null,
       replays: this.replayStore.getSummaries(),

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { GamePackId } from './platform/gamePack.ts';
-import { FighterPalette, MoveType } from './types.ts';
+import { ArenaId, FighterPalette, MoveType } from './types.ts';
 import type { TrackedHands } from './types.ts';
+import { chooseStageWeapon, WEAPONS, WeaponId } from './platform/weaponRegistry.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { VrmAvatarController, VrmAvatarInfo } from './vrmAvatar.ts';
 
@@ -35,6 +38,7 @@ export type FighterAnimState =
   | 'victory';
 
 export class FighterRig {
+  private static readonly weaponModelPromises = new Map<WeaponId, Promise<GLTF>>();
   public readonly root = new THREE.Group();
   private readonly body = new THREE.Group();
   private readonly torso = new THREE.Group();
@@ -65,9 +69,15 @@ export class FighterRig {
   private animState: FighterAnimState = 'idle';
   private animProgress = 0;
   private moveSpeed = 0;
+  private moveX = 0;
+  private moveZ = 0;
   private isBoss = false;
   private vrmAvatar: VrmAvatarController | null = null;
   private packId: GamePackId = 'hand_combat';
+  private weaponId: WeaponId = 'chevalier_sword';
+  private externalWeaponId: WeaponId | null = null;
+  private weaponRequestGeneration = 0;
+  private disposed = false;
   private readonly packPropGroups: Record<GamePackId, THREE.Group[]> = {
     hand_combat: [],
     sword_duel: [],
@@ -658,10 +668,96 @@ export class FighterRig {
     (Object.keys(this.packPropGroups) as GamePackId[]).forEach((id) => {
       const visible = id === pack;
       for (const grp of this.packPropGroups[id]) {
-        grp.visible = visible;
+        grp.visible = visible && !(id === 'sword_duel' && this.externalWeaponGroups.length > 0 && !grp.userData.externalWeapon);
       }
     });
+    if (pack === 'sword_duel') void this.ensureExternalSword();
   }
+
+  public setWeaponForStage(stage: ArenaId, runSeed: number, fighterSlot: number): WeaponId {
+    this.setWeapon(chooseStageWeapon(stage, runSeed, fighterSlot));
+    return this.weaponId;
+  }
+
+  public setWeapon(weaponId: WeaponId): void {
+    this.weaponId = weaponId;
+    if (this.packId === 'sword_duel') void this.ensureExternalSword();
+  }
+
+  public getWeaponId(): WeaponId {
+    return this.weaponId;
+  }
+
+  private async ensureExternalSword(): Promise<void> {
+    if (this.disposed || this.externalWeaponId === this.weaponId) return;
+    const requestedWeapon = this.weaponId;
+    const generation = ++this.weaponRequestGeneration;
+    if (this.externalWeaponGroups.length > 0) {
+      for (const group of this.externalWeaponGroups) group.removeFromParent();
+      const stale = new Set(this.externalWeaponGroups);
+      this.propDefaultParents.splice(0, this.propDefaultParents.length, ...this.propDefaultParents.filter((item) => !stale.has(item.group)));
+      this.packPropGroups.sword_duel.splice(0, this.packPropGroups.sword_duel.length, ...this.packPropGroups.sword_duel.filter((group) => !stale.has(group)));
+      this.externalWeaponGroups.length = 0;
+      this.externalWeaponId = null;
+    }
+    let request = FighterRig.weaponModelPromises.get(requestedWeapon);
+    if (!request) {
+      const definition = WEAPONS[requestedWeapon];
+      request = new GLTFLoader().loadAsync(new URL(definition.modelPath, window.location.href).toString());
+      FighterRig.weaponModelPromises.set(requestedWeapon, request);
+    }
+    try {
+      const gltf = await request;
+      if (this.disposed || generation !== this.weaponRequestGeneration || this.weaponId !== requestedWeapon) return;
+      const definition = WEAPONS[requestedWeapon];
+      for (const side of ['right', 'left'] as const) {
+        const group = new THREE.Group();
+        group.name = `${definition.id}_${side}`;
+        group.userData.externalWeapon = true;
+        group.position.set(...definition.gripPosition);
+        group.rotation.set(...definition.gripRotation);
+        const model = gltf.scene.clone(true);
+        model.scale.setScalar(definition.modelScale * (side === 'left' ? 0.82 : 1));
+        model.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.frustumCulled = false;
+          }
+        });
+        group.add(model);
+        const defaultParent = side === 'right' ? this.rightElbow : this.leftElbow;
+        defaultParent.add(group);
+        const prop = { group, parent: defaultParent, side } as const;
+        this.propDefaultParents.push(prop);
+        this.packPropGroups.sword_duel.push(group);
+        this.externalWeaponGroups.push(group);
+        if (this.vrmAvatar) this.mountPropToVrm(prop);
+        group.visible = this.packId === 'sword_duel';
+      }
+      this.externalWeaponId = requestedWeapon;
+      // The source sword replaces the two procedural blade stand-ins.
+      for (const prop of this.propDefaultParents) {
+        if (prop.group.userData.externalWeapon) continue;
+        if (prop.group.parent && this.packPropGroups.sword_duel.includes(prop.group)) prop.group.visible = false;
+      }
+    } catch {
+      // Keep the original procedural dual blades if the imported mesh fails.
+    }
+  }
+
+  private mountPropToVrm(prop: { group: THREE.Group; side: 'left' | 'right' | 'torso' }): void {
+    if (prop.side === 'torso') {
+      this.vrmHipsAnchor?.add(prop.group);
+      return;
+    }
+    const anchor = prop.side === 'left' ? this.vrmLeftAnchor : this.vrmRightAnchor;
+    const offset = anchor?.children[0];
+    if (offset) offset.add(prop.group);
+  }
+
+  private readonly externalWeaponGroups: THREE.Group[] = [];
 
   public setStyleColors(gloveColor: number, trimColor: number, auraColor: number): void {
     this.gloveMat.color.setHex(gloveColor);
@@ -697,10 +793,14 @@ export class FighterRig {
     anim: FighterAnimState,
     progress: number,
     moveSpeed = 0,
+    moveX = 0,
+    moveZ = 0,
   ): void {
     this.animState = anim;
     this.animProgress = Math.max(0, Math.min(1, progress));
     this.moveSpeed = moveSpeed;
+    this.moveX = moveX;
+    this.moveZ = moveZ;
   }
 
   public setChiAura(ratio: number): void {
@@ -1141,7 +1241,7 @@ export class FighterRig {
     }
 
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.trackedHands, this.packId, this.moveX, this.moveZ);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;
@@ -1250,6 +1350,9 @@ export class FighterRig {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.weaponRequestGeneration++;
+    this.externalWeaponGroups.length = 0;
     this.detachVrm(true);
     for (const g of this.ownedGeometries) g.dispose();
     for (const m of this.ownedMaterials) m.dispose();

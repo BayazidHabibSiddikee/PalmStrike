@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
+import { MoveType } from '../src/types.ts';
 import { anatomicalSideFromMediaPipe, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
+import { chooseStageWeapon, nextWeaponId, stableRunSeed, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
 test('unmirrored webcam labels map to stable anatomical sides', () => {
   assert.equal(anatomicalSideFromMediaPipe('Left'), 'right');
@@ -37,6 +39,67 @@ test('bundled humanoid library contains all runtime motion clips with bone track
   assert.ok(readFileSync(new URL('../public/animations/kick.fbx', import.meta.url)).byteLength > 1_000_000);
 });
 
+test('supplied Capoeira and Sword/Shield packs keep their compatible full-body clips', () => {
+  const readGlbJson = (path: string) => {
+    const bytes = readFileSync(new URL(path, import.meta.url));
+    assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
+    return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as {
+      nodes: Array<{ name?: string }>;
+      animations: Array<{ name: string; channels: Array<{ target: { node: number; path: string } }> }>;
+    };
+  };
+  const capoeira = readGlbJson('../public/animations/capoeira-pack.glb');
+  const sword = readGlbJson('../public/animations/sword-shield-pack.glb');
+  const axe = readGlbJson('../public/animations/melee-axe-pack.glb');
+  const shooter = readGlbJson('../public/animations/shooter-pack.glb');
+  const longbow = readGlbJson('../public/animations/longbow-pack.glb');
+  const extras = readGlbJson('../public/animations/combat-extras.glb');
+  const capoeiraNames = new Set(capoeira.animations.map((clip) => clip.name));
+  const swordNames = new Set(sword.animations.map((clip) => clip.name));
+  const axeNames = new Set(axe.animations.map((clip) => clip.name));
+  const shooterNames = new Set(shooter.animations.map((clip) => clip.name));
+  const longbowNames = new Set(longbow.animations.map((clip) => clip.name));
+  const extraNames = new Set(extras.animations.map((clip) => clip.name));
+  assert.ok(capoeiraNames.has('ginga_forward'));
+  assert.ok(capoeiraNames.has('ginga_backward'));
+  assert.ok(capoeiraNames.has('ginga_sideways_1'));
+  assert.ok(capoeiraNames.has('martelo_2'));
+  assert.ok(swordNames.has('sword_and_shield_slash'));
+  assert.ok(swordNames.has('sword_and_shield_block_idle'));
+  assert.ok(swordNames.has('sword_and_shield_impact'));
+  assert.ok(swordNames.has('sword_and_shield_death'));
+  assert.equal(axe.animations.length, 47);
+  assert.ok(axeNames.has('standing_melee_attack_downward') && axeNames.has('standing_melee_combo_attack_ver_1'));
+  assert.equal(shooter.animations.length, 16);
+  assert.ok(shooterNames.has('firing_rifle') && shooterNames.has('reloading'));
+  assert.equal(longbow.animations.length, 12);
+  assert.ok(longbowNames.has('standing_walk_forward') && longbowNames.has('standing_run_back'));
+  assert.ok(extraNames.has('dying') && extraNames.has('taunt') && extraNames.has('capoeira_standalone') && extraNames.has('fist_fight_a'));
+  for (const clip of [...capoeira.animations, ...sword.animations, ...axe.animations, ...shooter.animations, ...longbow.animations, ...extras.animations]) {
+    assert.ok(clip.channels.length >= 180, `${clip.name} should cover a full humanoid rig`);
+  }
+  const names = new Set(capoeira.animations[0]!.channels
+    .filter((channel) => channel.target.path === 'rotation')
+    .map((channel) => capoeira.nodes[channel.target.node]?.name?.replace(/^mixamorig:/i, '').toLowerCase()));
+  for (const required of ['hips', 'spine', 'spine1', 'spine2', 'leftshoulder', 'leftarm', 'leftforearm', 'lefthand', 'rightshoulder', 'rightarm', 'rightforearm', 'righthand', 'leftupleg', 'leftleg', 'leftfoot', 'rightupleg', 'rightleg', 'rightfoot']) {
+    assert.ok(names.has(required), `Mixamo clip is missing the mapped ${required} rotation track`);
+  }
+});
+
+test('stage weapon selection is reproducible and supplied models retain CC-BY metadata', () => {
+  const seed = stableRunSeed('PalmStrike campaign user');
+  assert.equal(chooseStageWeapon('training_village', seed, 0), chooseStageWeapon('training_village', seed, 0));
+  assert.notEqual(chooseStageWeapon('training_village', seed, 0), chooseStageWeapon('training_village', seed, 1));
+  assert.notEqual(nextWeaponId('chevalier_sword'), 'chevalier_sword');
+  assert.equal(nextWeaponId(nextWeaponId('chevalier_sword')), 'chevalier_sword');
+  assert.ok(Object.values(WEAPONS).every((weapon) => weapon.damageMultiplier === 1.12 && weapon.reachMultiplier === 1.28));
+  for (const weapon of Object.values(WEAPONS)) {
+    const glb = readFileSync(new URL(`../public${weapon.modelPath}`, import.meta.url));
+    const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { asset?: { extras?: { license?: string } } };
+    assert.match(json.asset?.extras?.license ?? '', /CC-BY-4\.0/);
+  }
+});
+
 test('high difficulty AI enters its second boss phase below half health', () => {
   const ai = new CombatAI();
   ai.reset(3);
@@ -44,4 +107,19 @@ test('high difficulty AI enters its second boss phase below half health', () => 
   assert.equal(decision.bossPhase2Triggered, true);
   assert.equal(ai.getPhase(), 2);
   assert.equal(decision.stateDuration > 0, true);
+});
+
+test('seeded AI decisions are replayable for the same observed player pattern', () => {
+  const first = new CombatAI();
+  const replay = new CombatAI();
+  for (const ai of [first, replay]) {
+    ai.reset(3);
+    ai.setSeed(0x1a2b3c4d);
+    for (let index = 0; index < 5; index++) ai.recordPlayerMove(index % 2 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH);
+  }
+  for (let frame = 0; frame < 600; frame++) {
+    const a = first.update(1 / 60, 2.1, 0.72, frame < 90, false);
+    const b = replay.update(1 / 60, 2.1, 0.72, frame < 90, false);
+    assert.deepEqual(a, b);
+  }
 });

@@ -1,6 +1,7 @@
 import type { AuthRoomSnapshot } from './authoritativeClient.ts';
 import type { InputProviderInfo } from './input/types.ts';
 import type { GamePackId } from './platform/gamePack.ts';
+import type { WeaponId } from './platform/weaponRegistry.ts';
 import type { ReplayCameraAngle, ReplaySummary } from './replay.ts';
 
 export enum ArenaId {
@@ -364,6 +365,7 @@ export interface CombatSnapshot {
   onlineMaxPlayers: number;
   onlineMyGroupRole: GroupMemberRole | 'none';
   gamePack: GamePackId;
+  playerWeaponId: WeaponId;
   inputProviders: InputProviderInfo[];
   serverRoom: AuthRoomSnapshot | null;
   replays: ReplaySummary[];

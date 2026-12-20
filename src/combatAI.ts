@@ -31,6 +31,21 @@ export class CombatAI {
   // Boss phase tracking
   private phase = 1;
   private bossSpecialCooldown = 8.0;
+  private randomState = 0x6d2b79f5;
+
+  public setSeed(seed: number): void {
+    this.randomState = seed >>> 0 || 0x6d2b79f5;
+  }
+
+  private random(): number {
+    // xorshift32 keeps AI choices reproducible for a seeded stage.
+    let value = this.randomState;
+    value ^= value << 13;
+    value ^= value >>> 17;
+    value ^= value << 5;
+    this.randomState = value >>> 0;
+    return this.randomState / 0x1_0000_0000;
+  }
 
   public reset(difficulty: number, preservePlayerRead = false): void {
     this.difficulty = difficulty;
@@ -183,7 +198,7 @@ export class CombatAI {
           !isTrainingMode &&
           this.difficulty >= 3 &&
           this.bossSpecialCooldown <= 0 &&
-          Math.random() < (this.phase === 2 ? 0.55 : 0.25)
+          this.random() < (this.phase === 2 ? 0.55 : 0.25)
         ) {
           this.state = AIState.SPECIAL;
           this.currentMove = MoveType.SPECIAL;
@@ -192,7 +207,7 @@ export class CombatAI {
           triggerTelegraphAudio = true;
         } else if (
           this.recentAttacks >= 2.2 &&
-          Math.random() < (0.22 + this.difficulty * 0.14) * aggressionMult
+          this.random() < (0.22 + this.difficulty * 0.14) * aggressionMult
         ) {
           // Adapt: defend against rapid combo spam!
           this.state = AIState.DEFEND;
@@ -201,21 +216,21 @@ export class CombatAI {
             strongBias && this.difficulty >= 2
               ? MoveType.STRONG_GUARD
               : MoveType.BLOCK;
-          this.stateDuration = 0.55 + Math.random() * 0.3;
-        } else if (Math.random() < (isTrainingMode ? 0.28 : (0.45 + this.difficulty * 0.12) * aggressionMult)) {
+          this.stateDuration = 0.55 + this.random() * 0.3;
+        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + this.difficulty * 0.12) * aggressionMult)) {
           // Telegraph an attack; use heavy guard-break if player turtles too long
           this.state = AIState.TELEGRAPH;
           const guardBreak =
             !isTrainingMode &&
             (this.playerBlockTime > 1.05 ||
-              (this.phase === 2 && Math.random() < 0.45) ||
-              (this.difficulty >= 1 && Math.random() < 0.1 + this.difficulty * 0.035));
+              (this.phase === 2 && this.random() < 0.45) ||
+              (this.difficulty >= 1 && this.random() < 0.1 + this.difficulty * 0.035));
           if (guardBreak) {
             this.currentMove = MoveType.HEAVY_STRIKE;
             this.stateDuration = Math.max(0.46, 0.64 / speedMult);
           } else {
             this.currentMove =
-              Math.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+              this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
             this.stateDuration = isTrainingMode
               ? 0.78
               : Math.max(0.34, (0.54 - this.difficulty * 0.065) / speedMult);

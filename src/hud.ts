@@ -9,6 +9,7 @@ import {
 } from './constants.ts';
 import { getLocalDateKey } from './dailyTrial.ts';
 import { GAME_PACK_ORDER, GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { WEAPONS, WEAPON_ORDER, WeaponId, nextWeaponId } from './platform/weaponRegistry.ts';
 import { DEFAULT_CALIBRATION } from './storage.ts';
 import {
   AIState,
@@ -46,6 +47,7 @@ export interface HudCallbacks {
   onStartDailyTrial: () => void;
   onSelectDifficulty: (diff: DifficultyId) => void;
   onSelectGamePack: (pack: GamePackId) => void;
+  onSelectWeapon: (weaponId: WeaponId) => void;
   onUpdateCustomAbilities: (abilities: CustomAbilityDef[]) => void;
   onSelectArena: (arenaId: ArenaId) => void;
   onSelectStyle: (styleId: FighterStyleId) => void;
@@ -326,6 +328,7 @@ export class GameHUD {
   private dockCamBtn!: HTMLButtonElement;
   private dockMuteBtn!: HTMLButtonElement;
   private dockModeBtn!: HTMLButtonElement;
+  private dockWeaponBtn!: HTMLButtonElement;
   private voiceControlEl!: HTMLDivElement;
   private voiceMicBtn!: HTMLButtonElement;
   private voiceLeaveBtn!: HTMLButtonElement;
@@ -967,6 +970,11 @@ export class GameHUD {
       this.dockStyleBtns.set(sId, b);
     }
     makeSep();
+    this.dockWeaponBtn = makeBtn('Sword: —', () => {
+      const current = this.lastSnapCache?.playerWeaponId ?? WEAPON_ORDER[0]!;
+      this.callbacks.onSelectWeapon(nextWeaponId(current));
+    });
+    this.dockWeaponBtn.hidden = true;
     this.dockModeBtn = makeBtn('Explore', () => this.callbacks.onToggleExplore());
     this.dockCamBtn = makeBtn('Cam: Off', () => this.callbacks.onToggleCamera());
     this.dockMuteBtn = makeBtn('Audio', () => this.callbacks.onToggleMute());
@@ -2509,6 +2517,11 @@ export class GameHUD {
       btn.classList.toggle('active', snap.styleId === id);
       btn.style.opacity = unlocked ? '1' : '0.4';
     }
+    this.dockWeaponBtn.hidden = snap.gamePack !== 'sword_duel' || snap.mode === 'server_arena' || snap.mode === 'online' || snap.mode === 'versus';
+    const selectedWeapon = WEAPONS[snap.playerWeaponId];
+    this.dockWeaponBtn.textContent = `Sword: ${selectedWeapon?.displayName ?? 'Choose'}`;
+    this.dockWeaponBtn.setAttribute('aria-label', `Change sword, currently ${selectedWeapon?.displayName ?? 'unknown'}`);
+    this.dockWeaponBtn.title = 'Choose the sword you carry in this stage';
 
     if (this.settingsOpen) {
       this.renderSettings();
