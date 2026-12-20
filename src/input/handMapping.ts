@@ -25,12 +25,14 @@ export function assignAnatomicalHandSides(
   if (Number.isFinite(leftX) && Number.isFinite(rightX)) {
     const directCost = Math.abs(previewXs[0]! - leftX!) + Math.abs(previewXs[1]! - rightX!);
     const swappedCost = Math.abs(previewXs[1]! - leftX!) + Math.abs(previewXs[0]! - rightX!);
+    // Both assignments are plausible when wrists overlap. Wait for a clear
+    // frame instead of choosing the first detection as the anatomical left.
+    if (Math.abs(directCost - swappedCost) < 0.08 || Math.min(directCost, swappedCost) > 0.24) return [];
     return directCost <= swappedCost ? ['left', 'right'] : ['right', 'left'];
   }
 
-  return previewXs[0]! <= previewXs[1]!
-    ? ['left', 'right']
-    : ['right', 'left'];
+  // Screen position alone cannot identify a hand, especially with crossed arms.
+  return [];
 }
 
 export interface VrmHandTarget {

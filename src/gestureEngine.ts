@@ -461,15 +461,21 @@ export class GestureEngine {
     // MediaPipe assumes mirrored selfie input; convert labels to anatomy here.
     // Detection uses the raw camera frame, while only the visible preview mirrors.
     const previewXs = hands.map(({ lm }) => 1 - lm[9].x);
+    const recentX = (side: 'Left' | 'Right') => {
+      const hand = this.prevHands.get(side);
+      return hand && hand.time === this.previousDetectionMs && now - hand.time < 180 ? hand.rawX : undefined;
+    };
     const resolvedSides = assignAnatomicalHandSides(
       hands.map(({ classification }) => classification.categoryName),
       previewXs,
       {
-        left: this.prevHands.get('Left')?.rawX,
-        right: this.prevHands.get('Right')?.rawX,
+        left: recentX('Left'),
+        right: recentX('Right'),
       },
     );
-    const assigned = hands.map(({ lm, classification }, index) => ({
+    const inferred = hands.length === 2 &&
+      hands[0].classification.categoryName.toLowerCase() === hands[1].classification.categoryName.toLowerCase();
+    const assigned = resolvedSides.length === 0 ? [] : hands.map(({ lm, classification }, index) => ({
       classification,
       side: resolvedSides[index] === 'left' ? 'Left' as const : 'Right' as const,
       lm,
@@ -514,6 +520,8 @@ export class GestureEngine {
     let handScaleSum = 0;
     let handScaleCount = 0;
 
+    let leftMeasured = false;
+    let rightMeasured = false;
     for (const { side, lm, classification } of assigned) {
       seenSides.add(side);
       const cx = 1 - lm[9].x;
@@ -532,7 +540,9 @@ export class GestureEngine {
       let smoothedScale = rawScale;
       let smoothX = cx;
       let smoothY = cy;
-      if (prev && prev.time === this.previousDetectionMs && now - prev.time < 180) {
+      if (!inferred && prev && prev.time === this.previousDetectionMs && now > prev.time && now - prev.time < 180) {
+        if (side === 'Left') leftMeasured = true;
+        else rightMeasured = true;
         const dt = Math.max(0.025, (now - prev.time) / 1000);
         const moveBlend = 1 - Math.exp(-dt * 18);
         smoothX = prev.x + (cx - prev.x) * moveBlend;
@@ -578,7 +588,8 @@ export class GestureEngine {
         rightConfidence = classification.score;
       }
     }
-    this.previousDetectionMs = now;
+    // Inferred positions can smooth the preview but cannot establish strike velocity.
+    this.previousDetectionMs = inferred ? -Infinity : now;
     const avgHandScale = handScaleCount > 0 ? handScaleSum / handScaleCount : 0;
     const peakThrustVel = Math.max(0, leftRelScaleVel, rightRelScaleVel);
 
@@ -620,7 +631,7 @@ export class GestureEngine {
         )
       : 0;
 
-    const tag = this.useMarker && (leftLm || rightLm) ? this.readMarker() : null;
+    const tag = this.useMarker && !inferred && (leftLm || rightLm) ? this.readMarker() : null;
     const marker = this.tracker.update(tag,
       leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence },
       rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence }, now);
@@ -641,7 +652,7 @@ export class GestureEngine {
     const cooldownOk = now - this.lastPunchTime > 250;
 
     let move = MoveType.NONE;
-    let label = hands.length === 0 ? 'Show Hands' : 'Stance';
+    let label = assigned.length === 0 ? 'Show Hands' : 'Stance';
     let isEdge = false;
 
     const bothHigh =
@@ -686,15 +697,15 @@ export class GestureEngine {
 
     // A single sweep can outlast the cooldown. Require a quieter sample
     // before that same hand can start another strike.
-    if (leftPower < 0.55) this.leftArmed = true;
-    if (rightPower < 0.55) this.rightArmed = true;
+    if (leftMeasured && leftPower < 0.55) this.leftArmed = true;
+    if (rightMeasured && rightPower < 0.55) this.rightArmed = true;
     const leftCanPunch = this.leftArmed && leftIntent.strike;
     const rightCanPunch = this.rightArmed && rightIntent.strike;
     if (leftCanPunch) this.leftArmed = false;
     if (rightCanPunch) this.rightArmed = false;
     const specialPose = bothHigh && leftFist && rightFist && handDist < 0.42;
-    const newSpecial = specialPose && !this.specialHeld;
-    if (bothHandsTracked) this.specialHeld = specialPose;
+    const newSpecial = !inferred && specialPose && !this.specialHeld;
+    if (bothHandsTracked && !inferred) this.specialHeld = specialPose;
     else if (!this.prevHands.size) this.specialHeld = false;
 
     if (markerMode) {

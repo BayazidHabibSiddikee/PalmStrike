@@ -133,3 +133,33 @@ test('a marker slash uses the registered hand and cannot double-fire as a punch'
     assert.deepEqual(edges, [side === 'left' ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH]);
   }
 });
+
+test('a missing frame cannot rearm a continuing punch on either side', () => {
+  for (const label of ['Left', 'Right']) {
+    const { frame, edges } = gestures(FighterStyleId.BOXING);
+    frame(0, [label, 0.15, 0.6, 0]);
+    frame(50, [label, 0.25, 0.6, 0]);
+    frame(100);
+    frame(350, [label, 0.45, 0.6, 0]);
+    frame(400, [label, 0.55, 0.6, 0]);
+    assert.equal(edges.length, 1);
+    frame(450, [label, 0.55, 0.6, 0]);
+    frame(500, [label, 0.65, 0.6, 0]);
+    assert.equal(edges.length, 2);
+  }
+});
+
+test('duplicate labels cannot invent a hand or generate a strike across crossed wrists', () => {
+  const { frame, edges } = gestures(FighterStyleId.BOXING);
+  const duplicate = (time: number, x: number, y: number) =>
+    frame(time, ['Left', x, 0.6, 0], ['Left', y, 0.6, 0]);
+  assert.equal(duplicate(0, 0.2, 0.8).handsDetected, 0);
+  frame(50, ['Left', 0.2, 0.6, 0], ['Right', 0.8, 0.6, 0]);
+  const tracked = duplicate(100, 0.72, 0.28);
+  assert.ok(tracked.trackedHands.left!.position.x > 0.65);
+  assert.equal(tracked.leftPower, 0);
+  frame(150, ['Right', 0.55, 0.6, 0], ['Left', 0.45, 0.6, 0]);
+  assert.equal(duplicate(200, 0.5, 0.5).handsDetected, 0);
+  assert.equal(duplicate(900, 0.2, 0.8).handsDetected, 0);
+  assert.deepEqual(edges, []);
+});
