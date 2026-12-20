@@ -218,6 +218,18 @@ export class GestureEngine {
         return;
       }
       this.stream = stream;
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener('ended', () => {
+          if (gen !== this.startGeneration || this.stream !== stream) return;
+          this.startGeneration++;
+          this.stopPolling();
+          this.stopStreamOnly();
+          this.prevHands.clear();
+          this.displayLandmarks.clear();
+          this.tracker.reset();
+          this.setStatus('unavailable', 'Camera Disconnected');
+        }, { once: true });
+      }
       this.video.srcObject = this.stream;
       await this.video.play();
       if (gen !== this.startGeneration) {

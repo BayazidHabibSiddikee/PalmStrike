@@ -9,3 +9,4 @@
 - Added detector configuration and scan timing/pixel metrics.
 - Added live marker identity, confidence and angle visualization in the webcam preview.
 - Added an opt-in local marker scan microbenchmark.
+- Camera track loss now stops stale hand polling and surfaces the existing recovery state.

@@ -13,4 +13,5 @@
 - Added `bun run benchmark:marker`; on this environment the 320×240 synthetic single-ring scan measured 0.608 ms median and 1.164 ms p95 over 50 warmed runs. This does not measure camera capture or multi-marker end-to-end latency.
 - A subsequent run after detector configuration changes measured 1.685 ms median and 7.670 ms p95. This latest sample supersedes the earlier figures; both are host-sensitive synthetic CPU microbenchmarks only.
 - Audited model assets and `gestureEngine.ts`: only the Apache-2.0 MediaPipe Hand Landmarker is bundled, with GPU then CPU fallback and two-hand input. No weapon detection model or labelled weapon dataset exists. Architecture and blocker docs now state that markerless detection needs an independently evaluated model and dataset.
+- Camera video-track termination now stops tracking, clears stale hand/marker state and reports `Camera Disconnected` through the existing app recovery callback. Lint and all 74 automated tests pass.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.
