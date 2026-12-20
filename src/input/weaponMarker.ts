@@ -8,13 +8,22 @@ export interface WeaponMarker extends MarkerPoint {
   speed: number;
   swing: boolean;
 }
+export interface MarkerDetectorOptions {
+  minContrast?: number;
+  minRadiusPx?: number;
+  maxRadiusPx?: number;
+  minRingMatches?: number;
+  maxResults?: number;
+}
+export interface MarkerDetectorMetrics { durationMs: number; pixelsScanned: number; detections: number }
 
 // Match concentric bands in both axes. Pixels stay in raw camera coordinates
 // until the result is projected into the same preview space as tracked hands.
 export class MarkerDetector {
   private readonly luminance: Uint8Array;
   private readonly runs = new Int32Array(8);
-  constructor(readonly width = 320, readonly height = 240) {
+  public metrics: MarkerDetectorMetrics = { durationMs: 0, pixelsScanned: 0, detections: 0 };
+  constructor(readonly width = 320, readonly height = 240, readonly options: MarkerDetectorOptions = {}) {
     this.luminance = new Uint8Array(width * height);
   }
 
@@ -23,7 +32,8 @@ export class MarkerDetector {
     if (rgba.length !== this.width * this.height * 4) return [];
     const work = new Uint8ClampedArray(rgba);
     const found: MarkerPoint[] = [];
-    for (let n = 0; n < Math.max(1, Math.min(8, maxMarkers)); n++) {
+    const limit = Math.min(this.options.maxResults ?? 4, maxMarkers);
+    for (let n = 0; n < Math.max(1, Math.min(8, limit)); n++) {
       const point = this.detect(work);
       if (!point) break;
       found.push(point);
@@ -41,6 +51,7 @@ export class MarkerDetector {
   }
 
   detect(rgba: Uint8ClampedArray): MarkerPoint | null {
+    const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const { width, height, luminance, runs } = this;
     if (rgba.length !== luminance.length * 4) return null;
     let low = 255, high = 0;
@@ -50,7 +61,8 @@ export class MarkerDetector {
       if (v > high) high = v;
       if (v < low) low = v;
     }
-    if (high - low < 75) return null;
+    const contrast = this.options.minContrast ?? 75;
+    if (high - low < contrast) return null;
     const threshold = (high + low) / 2;
     let best = 0, bx = 0, by = 0;
     for (let y = 1; y < height - 1; y++) {
@@ -64,7 +76,7 @@ export class MarkerDetector {
         if (dark || count < 8) continue;
         const start = runs[count & 7];
         const r = (x - start) / 2;
-        if (r < 9 || r > 70 || r < best) continue;
+        if (r < (this.options.minRadiusPx ?? 9) || r > (this.options.maxRadiusPx ?? 70) || r < best) continue;
         const cx = Math.floor(start + r);
         const unit = r / 4;
         let valid = true;
@@ -102,7 +114,7 @@ export class MarkerDetector {
             if ((luminance[py * width + px] < threshold) === (band % 2 === 1)) matches++;
           }
         }
-        if (matches >= 29) { best = r; bx = cx; by = cy; }
+        if (matches >= (this.options.minRingMatches ?? 29)) { best = r; bx = cx; by = cy; }
       }
     }
     if (!best) return null;
@@ -129,6 +141,8 @@ export class MarkerDetector {
         }
       }
     }
+    this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
+      pixelsScanned: width * height, detections: 1 };
     return { x: 1 - bx / width, y: by / height, radius: best / width,
       rotation, confidence: score || 0.35, weaponId };
   }

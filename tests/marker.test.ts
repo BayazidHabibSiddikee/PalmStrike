@@ -60,6 +60,16 @@ test('detectAll returns two separated coded markers in one frame', () => {
   assert.deepEqual(new Set(points.map(p=>p.weaponId)),new Set(['chevalier_sword','soulsucker_sword']));
 });
 
+test('detection thresholds and bounded results are configurable and expose scan cost', () => {
+  const frame = codedImage('chevalier_sword');
+  const strict = new MarkerDetector(320,240,{ minContrast: 250 });
+  assert.equal(strict.detect(frame),null);
+  const bounded = new MarkerDetector(320,240,{ maxResults: 1 });
+  assert.equal(bounded.detectAll(frame,4).length,1);
+  assert.ok(bounded.metrics.pixelsScanned === 320*240);
+  assert.ok(bounded.metrics.durationMs >= 0);
+});
+
 test('camera pixels detect printed rings across scales and mirror only the preview position', () => {
   const detector = new MarkerDetector();
   for (const [rx, ry] of [[12,12],[17,19],[22,18],[28,28]]) {
