@@ -818,7 +818,9 @@ export class FighterRig {
   }
 
   public attachVrm(avatar: VrmAvatarController): void {
-    this.detachVrm(false);
+    if (this.vrmAvatar === avatar) return;
+    // An arena transfer explicitly detaches the pinned avatar before switching.
+    this.detachVrm(true);
     this.vrmAvatar = avatar;
     this.body.visible = false;
     this.root.add(avatar.group);
@@ -832,12 +834,14 @@ export class FighterRig {
     const lHand = avatar.getBoneNode('leftHand') ?? avatar.getBoneNode('leftLowerArm');
     const rHand = avatar.getBoneNode('rightHand') ?? avatar.getBoneNode('rightLowerArm');
     const hips = avatar.getBoneNode('hips');
+    const legacy = avatar.info.version === 'VRM 0.x';
 
     if (lHand) {
       const anchor = new THREE.Group();
       // Align FighterRig's -Y forearm axis onto VRM normalized +X left arm axis
-      anchor.position.set(0.06, 0, 0);
+      anchor.position.set(legacy ? -0.06 : 0.06, 0, 0);
       anchor.rotation.set(0, 0, Math.PI / 2);
+      if (legacy) anchor.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI);
       const offset = new THREE.Group();
       offset.position.set(0, 0.36, -0.05);
       anchor.add(offset);
@@ -850,8 +854,9 @@ export class FighterRig {
     if (rHand) {
       const anchor = new THREE.Group();
       // Align FighterRig's -Y forearm axis onto VRM normalized -X right arm axis
-      anchor.position.set(-0.06, 0, 0);
+      anchor.position.set(legacy ? 0.06 : -0.06, 0, 0);
       anchor.rotation.set(0, 0, -Math.PI / 2);
+      if (legacy) anchor.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI);
       const offset = new THREE.Group();
       offset.position.set(0, 0.36, -0.05);
       anchor.add(offset);
@@ -863,7 +868,8 @@ export class FighterRig {
     }
     if (hips) {
       const anchor = new THREE.Group();
-      anchor.position.set(0, -0.02, -0.04);
+      anchor.position.set(0, -0.02, legacy ? 0.04 : -0.04);
+      if (legacy) anchor.rotation.y = Math.PI;
       hips.add(anchor);
       this.vrmHipsAnchor = anchor;
       for (const item of this.propDefaultParents) {

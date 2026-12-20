@@ -75,8 +75,10 @@ async function loadMotion(file: string) {
   // Omit render meshes in Node while retaining the original skeleton and animation buffers.
   const length = data.readUInt32LE(12);
   const json = JSON.parse(data.toString('utf8', 20, 20 + length));
-  for (const node of json.nodes) { delete node.mesh; delete node.skin; }
-  data.write(JSON.stringify(json).padEnd(length), 20, length);
+  if (json.meshes) {
+    for (const node of json.nodes) { delete node.mesh; delete node.skin; }
+    data.write(JSON.stringify(json).padEnd(length), 20, length);
+  }
   return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '');
 }
 
@@ -122,7 +124,7 @@ test('sword pack loads and plays its actual special attack', async () => {
   });
   const libraries = VrmAvatarController['motionLibraries'];
   libraries.set('sword', Promise.resolve(library));
-  libraries.set('axe', Promise.resolve(await loadMotion('melee-axe-pack')));
+
   try {
     await avatar.loadPackMotions('sword_duel');
     avatar.updateIncludedMotion(0.2, 'special', 0.4, 0, 'sword_duel', 0, 0);
@@ -130,5 +132,121 @@ test('sword pack loads and plays its actual special attack', async () => {
     assert.ok(bones.get('rightLowerArm')!.quaternion.angleTo(new THREE.Quaternion()) > 0.01);
   } finally {
     libraries.clear();
+  }
+});
+
+test('extras still play when a companion pack fails and disposal stops the mixer', async () => {
+  const libraries = VrmAvatarController['motionLibraries'];
+  const extras = await loadMotion('combat-extras');
+  const root = new THREE.Group();
+  const hips = new THREE.Group();
+  hips.name = 'hips';
+  root.add(hips);
+  const mixer = new THREE.AnimationMixer(root);
+  let disposals = 0;
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+    vrm: { scene: root, humanoid: { getNormalizedBoneNode: (name: string) => name === 'hips' ? hips : null } },
+    motionMixer: mixer, motionActions: new Map(), pendingPackMotions: new Map(),
+    loadedPackMotions: new Set(), activeMotion: '', group: new THREE.Group(),
+    retargeter: { dispose() { disposals++; } }, flashTargets: [],
+  });
+  libraries.set('capoeira', Promise.reject(new Error('missing optional pack')));
+  libraries.set('extras', Promise.resolve(extras));
+  try {
+    await avatar.loadPackMotions('hand_combat');
+    avatar.updateIncludedMotion(0.2, 'special', 0.5, 0, 'hand_combat', 0, 0);
+    assert.equal(avatar.activeMotion, 'extra:fist_fight_a');
+    assert.ok(mixer.stats.actions.inUse > 0);
+    avatar.dispose();
+    avatar.dispose();
+    assert.equal(disposals, 1);
+    assert.equal(mixer.stats.actions.inUse, 0);
+    assert.equal(mixer.stats.bindings.total, 0);
+    assert.equal(avatar.motionActions.size, 0);
+  } finally {
+    libraries.clear();
+  }
+});
+
+test('fighter replacement disposes the old VRM once and preserves pinned arena transfers', async () => {
+  const { FighterRig } = await import('../src/fighterRig.ts');
+  const rig = Object.assign(Object.create(FighterRig.prototype), {
+    root: new THREE.Group(), body: new THREE.Group(), head: new THREE.Group(),
+    shieldMesh: new THREE.Group(), telegraphHalo: new THREE.Group(), propDefaultParents: [],
+  });
+  const avatar = () => ({
+    group: new THREE.Group(), info: { version: "VRM 1.0" }, getBoneNode: () => null,
+    disposals: 0, dispose() { this.disposals++; },
+  });
+  const first = avatar();
+  const second = avatar();
+  rig.attachVrm(first);
+  rig.attachVrm(first);
+  assert.equal(first.disposals, 0);
+  rig.attachVrm(second);
+  assert.equal(first.disposals, 1);
+  assert.equal(first.group.parent, null);
+  assert.equal(rig.detachVrm(false), second);
+  rig.attachVrm(second);
+  assert.equal(second.disposals, 0);
+  rig.detachVrm();
+  assert.equal(second.disposals, 1);
+});
+
+import { VRMHumanoidLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
+
+test('all bundled VRM skeletons transfer punch and footwork to raw skin joints', async () => {
+  const library = await loadMotion('mixamo-humanoid');
+  for (const model of BUNDLED_VRM_MODELS) {
+    const data = readFileSync(new URL('../public' + model.url, import.meta.url));
+    const json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+    // Preserve every joint transform and parent. No GPU or image decoder needed.
+    for (const node of json.nodes) { delete node.mesh; delete node.skin; }
+    const loader = new GLTFLoader().register(parser => new VRMHumanoidLoaderPlugin(parser));
+    const gltf = await loader.parseAsync(JSON.stringify({
+      asset: json.asset, scene: json.scene, scenes: json.scenes, nodes: json.nodes,
+      extensions: json.extensions, extensionsUsed: ['VRM'],
+    }), '');
+    const humanoid = gltf.userData.vrmHumanoid;
+    const vrm = { scene: gltf.scene, humanoid, meta: { metaVersion: '0' } } as any;
+    VRMUtils.rotateVRM0(vrm);
+    const rig = new VrmSkeletalRetargeter(vrm);
+    assert.equal(rig.getStats().mappedRequired, rig.getStats().totalRequired);
+    const hand = { valid: true, confidence: 1, power: 0, pose: 'fist' as const,
+      position: { x: 0.4, y: 0.5, z: 0 }, velocity: { x: 0, y: 0, z: 0 } };
+    for (let i = 0; i < 50; i++) {
+      rig.applyTrackedHands(1 / 60, 'idle', 0, 0, { left: hand, right: hand });
+      humanoid.update();
+    }
+    const hips = humanoid.getRawBoneNode('hips').getWorldPosition(new THREE.Vector3());
+    for (const side of ['left', 'right']) {
+      const wrist = humanoid.getRawBoneNode(side + 'Hand').getWorldPosition(new THREE.Vector3()).sub(hips);
+      assert.ok(wrist.y > 0.4 && wrist.z > 0.15 && (side === 'left' ? wrist.x > 0 : wrist.x < 0),
+        model.name + ' ' + side + ' wrist ' + wrist.toArray());
+    }
+    for (const [name, mirror, joint] of [
+      ['punch', false, 'rightLowerArm'], ['punch', true, 'leftLowerArm'],
+      ['walk', false, 'leftLowerLeg'], ['walk', false, 'rightLowerLeg'],
+    ] as const) {
+      const source = library.animations.find(clip => clip.name === name)!;
+      const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: library.scene, mirror });
+      const mixer = new THREE.AnimationMixer(gltf.scene);
+      mixer.clipAction(clip).play();
+      const bone = humanoid.getRawBoneNode(joint);
+      mixer.update(0);
+      humanoid.update();
+      const start = bone.quaternion.clone();
+      let distance = 0;
+      for (let frame = 1; frame <= 20; frame++) {
+        mixer.update(clip.duration / 21);
+        humanoid.update();
+        distance = Math.max(distance, start.angleTo(bone.quaternion));
+      }
+      assert.ok(distance > 0.15, model.name + ' ' + joint + ' ' + distance);
+      mixer.stopAllAction();
+      mixer.uncacheRoot(gltf.scene);
+    }
+    rig.dispose();
   }
 });

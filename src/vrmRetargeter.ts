@@ -116,6 +116,7 @@ interface CombatPoseSpec {
  */
 export class VrmSkeletalRetargeter {
   private readonly vrm: VRM;
+  private readonly facing: 1 | -1;
   private readonly bones = new Map<VRMHumanBoneName, THREE.Object3D>();
   private readonly restHipsPos = new THREE.Vector3();
   private readonly upperArmLen = { left: 0.27, right: 0.27 };
@@ -161,6 +162,7 @@ export class VrmSkeletalRetargeter {
 
   constructor(vrm: VRM) {
     this.vrm = vrm;
+    this.facing = vrm.meta?.metaVersion === '0' ? -1 : 1;
     vrm.humanoid.autoUpdateHumanBones = true;
     vrm.humanoid.resetNormalizedPose();
     vrm.scene.updateMatrixWorld(true);
@@ -263,9 +265,9 @@ export class VrmSkeletalRetargeter {
     const hips = this.bones.get('hips');
     if (hips) {
       this._hipsPos.set(
-        this.restHipsPos.x + spec.hipsOffset[0],
+        this.restHipsPos.x + this.facing * spec.hipsOffset[0],
         this.restHipsPos.y + spec.hipsOffset[1],
-        this.restHipsPos.z + spec.hipsOffset[2],
+        this.restHipsPos.z + this.facing * spec.hipsOffset[2],
       );
       hips.position.lerp(this._hipsPos, blend);
     }
@@ -689,7 +691,7 @@ export class VrmSkeletalRetargeter {
   ): void {
     const node = this.bones.get(name);
     if (!node) return;
-    this._euler.set(rx, ry, rz, 'YXZ');
+    this._euler.set(this.facing * rx, ry, this.facing * rz, 'YXZ');
     this._qTarget.setFromEuler(this._euler);
     node.quaternion.slerp(this._qTarget, blend);
   }
@@ -722,6 +724,15 @@ export class VrmSkeletalRetargeter {
       this._vTmpA.set(0, this.hipsHeight, 0);
     }
 
+    // rotateVRM0 turns the scene root, but worldToLocal removes that turn.
+    // Solve in forward-facing coordinates for both skeleton conventions.
+    const legacy = this.facing === -1;
+    if (legacy) {
+      this._shoulderPos.x *= -1;
+      this._shoulderPos.z *= -1;
+      this._vTmpA.x *= -1;
+      this._vTmpA.z *= -1;
+    }
     this._wristTarget.set(
       this._vTmpA.x + targetFromHips.x,
       this._vTmpA.y + targetFromHips.y,
@@ -799,6 +810,10 @@ export class VrmSkeletalRetargeter {
 
     this._basisMat.makeBasis(this._axisX, this._axisY, this._axisZ);
     this._qUpperWorld.setFromRotationMatrix(this._basisMat);
+    if (legacy) {
+      this._qUpperWorld.x *= -1;
+      this._qUpperWorld.z *= -1;
+    }
 
     // Convert scene-space target orientation to local normalized upper-arm quaternion
     // parentWorld = vrm.scene.matrixWorld * parentInScene -> normalize via scene inverse
@@ -818,7 +833,7 @@ export class VrmSkeletalRetargeter {
     lower.quaternion.slerp(this._qLowerLocal, blend);
 
     if (hand) {
-      this._euler.set(wristRoll, 0, 0, 'YXZ');
+      this._euler.set(legacy ? -wristRoll : wristRoll, 0, 0, 'YXZ');
       this._qHandLocal.setFromEuler(this._euler);
       hand.quaternion.slerp(this._qHandLocal, blend);
     }
@@ -842,6 +857,8 @@ export class VrmSkeletalRetargeter {
         this._euler.set(0, 0, midZ, 'YXZ');
       }
       this._qTarget.setFromEuler(this._euler);
+      this._qTarget.x *= this.facing;
+      this._qTarget.z *= this.facing;
       node.quaternion.slerp(this._qTarget, blend);
     }
   }
@@ -965,6 +982,10 @@ export function retargetAnimationClipToVrm(
       for (let offset = 0; offset < track.values.length; offset += 4) {
         sample.fromArray(track.values, offset);
         sample.premultiply(parentRest).multiply(inverseWorldRest).normalize();
+        if (vrm.meta?.metaVersion === '0') {
+          sample.x = -sample.x;
+          sample.z = -sample.z;
+        }
         if (options.mirror) {
           sample.y = -sample.y;
           sample.z = -sample.z;

@@ -80,6 +80,7 @@ export class VrmAvatarController {
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
   private readonly pendingPackMotions = new Map<GamePackId, Promise<void>>();
+  private requestedKick = false;
   private activeMotion = '';
   private activeMotionState: VrmAnimState | '' = '';
   private lastMotionProgress = 0;
@@ -278,7 +279,8 @@ export class VrmAvatarController {
       };
 
       const controller = new VrmAvatarController(vrm, tempInfo);
-      await controller.loadIncludedMotion();
+      controller.motionMixer = new THREE.AnimationMixer(vrm.scene);
+      void controller.loadIncludedMotion();
       tempInfo.retargetStats = controller.retargeter.getStats();
       if (tempInfo.retargetStats.mappedRequired < tempInfo.retargetStats.totalRequired) {
         const missing =
@@ -368,18 +370,22 @@ export class VrmAvatarController {
     this.vrm.update(dt);
   }
 
+  private static motionLibrary(key: string, file: string) {
+    const existing = this.motionLibraries.get(key);
+    if (existing) return existing;
+    const request = new GLTFLoader().loadAsync(new URL(`/animations/${file}`, window.location.href).toString());
+    this.motionLibraries.set(key, request);
+    void request.catch(() => {
+      if (this.motionLibraries.get(key) === request) this.motionLibraries.delete(key);
+    });
+    return request;
+  }
+
   private async loadIncludedMotion(): Promise<void> {
     try {
-      if (!VrmAvatarController.motionLibraries.has('humanoid')) {
-        const loader = new GLTFLoader();
-        VrmAvatarController.motionLibraries.set(
-          'humanoid',
-          loader.loadAsync(new URL('/animations/mixamo-humanoid.glb', window.location.href).toString()),
-        );
-      }
-      const library = await VrmAvatarController.motionLibraries.get('humanoid')!;
+      const library = await VrmAvatarController.motionLibrary('humanoid', 'mixamo-humanoid.glb');
       if (this.disposed) return;
-      this.motionMixer = new THREE.AnimationMixer(this.vrm.scene);
+      if (!this.motionMixer) return;
       for (const source of library.animations) {
         const key = source.name.toLowerCase();
         if (!['idle', 'walk', 'run', 'punch', 'kick', 'slash', 'die'].includes(key)) continue;
@@ -393,13 +399,25 @@ export class VrmAvatarController {
           this.motionActions.set('left_punch', this.motionMixer.clipAction(left));
         }
       }
+    } catch {
+      // A missing base library must not prevent independent pack playback.
+    }
+  }
+
+  private async loadKick(): Promise<void> {
+    this.requestedKick = true;
+    try {
       if (!VrmAvatarController.kickMotionPromise) {
-        VrmAvatarController.kickMotionPromise = new FBXLoader().loadAsync(
+        const request = new FBXLoader().loadAsync(
           new URL('/animations/kick.fbx', window.location.href).toString(),
         );
+        VrmAvatarController.kickMotionPromise = request;
+        void request.catch(() => {
+          if (VrmAvatarController.kickMotionPromise === request) VrmAvatarController.kickMotionPromise = null;
+        });
       }
       const kickFbx = await VrmAvatarController.kickMotionPromise;
-      if (this.disposed) return;
+      if (this.disposed || !this.motionMixer) return;
       const kickSource = kickFbx.animations[0];
       if (kickSource) {
         const kickClip = retargetAnimationClipToVrm(kickSource, this.vrm, { sourceRig: kickFbx });
@@ -426,6 +444,9 @@ export class VrmAvatarController {
           .catch(() => { this.loadedPackMotions.add(packId); })
           .finally(() => this.pendingPackMotions.delete(packId)));
       }
+    }
+    if (!this.requestedKick && (packId === 'wrestling_brawl' || packId === 'sorcery_clash')) {
+      void this.loadKick();
     }
     const motion = this.motionForState(animState, moveSpeed, packId, moveX, moveZ);
     const action = motion ? this.motionActions.get(motion) : undefined;
@@ -473,54 +494,39 @@ export class VrmAvatarController {
     const libraryKeys = packId === 'hand_combat'
       ? ['capoeira', 'extras']
       : packId === 'sword_duel'
-        ? ['sword', 'axe']
+        ? ['sword']
         : packId === 'wrestling_brawl'
           ? ['axe', 'extras']
           : [];
     if (libraryKeys.length === 0) return;
-    const loader = new GLTFLoader();
-    const promises = libraryKeys.map((key) => {
-      let promise = VrmAvatarController.motionLibraries.get(key);
-      if (!promise) {
-        const file = key === 'capoeira'
-          ? 'capoeira-pack.glb'
-          : key === 'sword'
-            ? 'sword-shield-pack.glb'
-            : key === 'axe'
-              ? 'melee-axe-pack.glb'
-              : key === 'shooter'
-                ? 'shooter-pack.glb'
-                : key === 'longbow'
-                  ? 'longbow-pack.glb'
-                  : 'combat-extras.glb';
-        promise = loader.loadAsync(new URL(`/animations/${file}`, window.location.href).toString());
-        VrmAvatarController.motionLibraries.set(key, promise);
-      }
-      return promise;
-    });
-    const libraries = await Promise.all(promises);
-    if (this.disposed || !this.motionMixer) return;
+    const promises = libraryKeys.map(key => VrmAvatarController.motionLibrary(key,
+      key === 'capoeira' ? 'capoeira-pack.glb' :
+      key === 'sword' ? 'sword-shield-pack.glb' :
+      key === 'axe' ? 'melee-axe-pack.glb' : 'combat-extras.glb'));
     const allowed = packId === 'hand_combat'
       ? new Set(['ginga_forward', 'ginga_backward', 'ginga_sideways_1', 'ginga_sideways_2', 'armada', 'armada_to_esquiva', 'bencao', 'esquiva_1', 'meia_lua_de_compasso', 'martelo_2', 'rasteira_1', 'capoeira_standalone', 'dying', 'taunt', 'fist_fight_a'])
       : packId === 'wrestling_brawl'
         ? new Set(['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward', 'unarmed_run_back', 'standing_taunt_chest_thump', 'fist_fight_a'])
-        : new Set(['sword_and_shield_idle', 'sword_and_shield_walk', 'sword_and_shield_walk_variant_2', 'sword_and_shield_run', 'sword_and_shield_run_variant_2', 'sword_and_shield_strafe', 'sword_and_shield_strafe_variant_2', 'sword_and_shield_slash', 'sword_and_shield_slash_variant_2', 'sword_and_shield_slash_variant_3', 'sword_and_shield_attack', 'sword_and_shield_attack_variant_3', 'sword_and_shield_block', 'sword_and_shield_block_idle', 'sword_and_shield_impact', 'sword_and_shield_kick', 'sword_and_shield_death', 'sword_and_shield_turn', 'standing_melee_attack_backhand', 'standing_melee_attack_downward', 'standing_melee_attack_horizontal', 'standing_melee_attack_360_high', 'standing_melee_attack_360_low', 'standing_melee_combo_attack_ver_1', 'standing_melee_combo_attack_ver_2', 'standing_melee_combo_attack_ver_3', 'standing_block_idle', 'standing_block_react_large', 'standing_react_large_from_left', 'standing_react_large_from_right', 'standing_react_large_gut', 'standing_idle', 'standing_walk_forward', 'standing_walk_back', 'standing_walk_left', 'standing_walk_right', 'standing_run_forward', 'standing_run_back']);
-    for (let index = 0; index < libraries.length; index++) {
-      const library = libraries[index];
+        : new Set(['sword_and_shield_idle', 'sword_and_shield_walk', 'sword_and_shield_walk_variant_2', 'sword_and_shield_run', 'sword_and_shield_run_variant_2', 'sword_and_shield_strafe', 'sword_and_shield_strafe_variant_2', 'sword_and_shield_slash', 'sword_and_shield_slash_variant_2', 'sword_and_shield_slash_variant_3', 'sword_and_shield_attack', 'sword_and_shield_attack_variant_3', 'sword_and_shield_block', 'sword_and_shield_block_idle', 'sword_and_shield_impact', 'sword_and_shield_kick', 'sword_and_shield_death', 'sword_and_shield_turn']);
+    // Each library becomes playable as soon as it arrives, even when a
+    // sibling request stalls or fails. A new avatar may retry failed URLs.
+    await Promise.allSettled(promises.map(async (promise, index) => {
+      const library = await promise;
+      if (this.disposed || !this.motionMixer) return;
       for (const source of library.animations) {
         const sourceKey = source.name.toLowerCase();
         if (!allowed.has(sourceKey)) continue;
         const prefix = packId === 'hand_combat'
           ? (index === 0 ? 'capoeira' : 'extra')
-          : packId === 'wrestling_brawl' ? (index === 0 ? 'brawl' : 'extra') : index === 0 ? 'sword' : 'axe';
+          : packId === 'wrestling_brawl' ? (index === 0 ? 'brawl' : 'extra') : 'sword';
         const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
         if (clip.tracks.length === 0) continue;
         const action = this.motionMixer.clipAction(clip);
         action.enabled = true;
         this.motionActions.set(`${prefix}:${sourceKey}`, action);
       }
-    }
-    this.loadedPackMotions.add(packId);
+    }));
+    if (!this.disposed) this.loadedPackMotions.add(packId);
   }
 
   private motionForState(
@@ -579,7 +585,10 @@ export class VrmAvatarController {
   }
 
   public dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    this.pendingPackMotions.clear();
+    this.loadedPackMotions.clear();
     this.motionMixer?.stopAllAction();
     this.motionMixer?.uncacheRoot(this.vrm.scene);
     this.motionMixer = null;

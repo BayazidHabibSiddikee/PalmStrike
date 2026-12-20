@@ -188,6 +188,7 @@ class PalmStrikeScript extends xb.Script {
   private vrmStore = new VrmPersistenceStore();
   private autoAiVrm = this.vrmStore.getAutoAiEnabled();
   private aiVrmLoadSeq = 0;
+  private readonly vrmSelection = { p1: 0, p2: 0 };
   private studioOpen = false;
   private dailyPlan: DailyTrialPlan | null = null;
   private dailyStageIdx = 0;
@@ -693,8 +694,10 @@ class PalmStrikeScript extends xb.Script {
         this.sound.playHit('right', 3, 0);
       },
       onLoadVrm: async (slot, file) => {
+        const selection = ++this.vrmSelection[slot];
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const { controller, buffer } = await VrmAvatarController.loadFromFile(file);
+        if (selection !== this.vrmSelection[slot]) return controller.dispose();
         this.attachLoadedVrm(slot, controller);
         await this.vrmStore.saveSlot({
           slot,
@@ -707,8 +710,10 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onLoadVrmUrl: async (slot, url) => {
+        const selection = ++this.vrmSelection[slot];
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const { controller, buffer } = await VrmAvatarController.loadFromUrl(url);
+        if (selection !== this.vrmSelection[slot]) return controller.dispose();
         this.attachLoadedVrm(slot, controller);
         await this.vrmStore.saveSlot({
           slot,
@@ -737,6 +742,7 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onResetVrm: (slot) => {
+        this.vrmSelection[slot]++;
         if (slot === 'p1') {
           this.playerRig.detachVrm(true);
         } else {
@@ -1240,12 +1246,13 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async restoreSavedVrms(): Promise<void> {
+    const { p1, p2 } = this.vrmSelection;
     const [p1Rec, p2Rec] = await Promise.all([
       this.vrmStore.loadSlot('p1'),
       this.vrmStore.loadSlot('p2'),
     ]);
     let playerVrmRestored = false;
-    if (p1Rec) {
+    if (p1Rec && p1 === this.vrmSelection.p1) {
       try {
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const avatar =
@@ -1255,14 +1262,15 @@ class PalmStrikeScript extends xb.Script {
               ? await VrmAvatarController.loadFromBuffer(p1Rec.buffer, p1Rec.fileName)
               : null;
         if (avatar) {
-          this.attachLoadedVrm('p1', avatar, true);
+          if (p1 === this.vrmSelection.p1) this.attachLoadedVrm('p1', avatar, true);
+          else avatar.dispose();
           playerVrmRestored = true;
         }
       } catch {
         // Ignore stale stored VRM
       }
     }
-    if (!playerVrmRestored) {
+    if (!playerVrmRestored && p1 === this.vrmSelection.p1) {
       try {
         // New players start with a real, redistributable VRM. Existing saved
         // custom models remain preferred and are never replaced.
@@ -1271,11 +1279,13 @@ class PalmStrikeScript extends xb.Script {
         const { controller } = await VrmAvatarController.loadFromUrl(
           new URL(defaultPlayer.url, window.location.href).toString(),
         );
-        this.attachLoadedVrm('p1', controller, true);
+        if (p1 === this.vrmSelection.p1) this.attachLoadedVrm('p1', controller, true);
+        else controller.dispose();
       } catch {
         // Keep the built-in fighter available if offline or VRM parsing fails.
       }
     }
+    if (p2 !== this.vrmSelection.p2) return;
     if (p2Rec) {
       try {
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
@@ -1285,7 +1295,8 @@ class PalmStrikeScript extends xb.Script {
             : p2Rec.buffer
               ? await VrmAvatarController.loadFromBuffer(p2Rec.buffer, p2Rec.fileName)
               : null;
-        if (avatar) this.attachLoadedVrm('p2', avatar, true);
+        if (avatar && p2 === this.vrmSelection.p2) this.attachLoadedVrm('p2', avatar, true);
+        else avatar?.dispose();
       } catch {
         // Ignore stale stored VRM
       }
@@ -4509,6 +4520,9 @@ class PalmStrikeScript extends xb.Script {
   }
 
   dispose() {
+    this.vrmSelection.p1++;
+    this.vrmSelection.p2++;
+    this.aiVrmLoadSeq++;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);
@@ -4522,10 +4536,7 @@ class PalmStrikeScript extends xb.Script {
     this.arena?.dispose();
     this.playerRig?.dispose();
     this.enemyRig?.dispose();
-    if (this.p2CustomVrm) {
-      this.p2CustomVrm.dispose();
-      this.p2CustomVrm = null;
-    }
+    this.p2CustomVrm = null;
     this.packVfx?.dispose();
     this.particles?.dispose();
     this.textures?.dispose();
