@@ -15,6 +15,7 @@ This catalog records what the project includes and the release constraints found
 | `public/weapons/chevalier-sword.glb` | Stage-selected sword prop | `rubenve`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/weapons/soulsucker-sword.glb` | Stage-selected sword prop | `tuomaspaul`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/vrm/*.vrm` | Four selectable VRM fighters | Each contains VRoid Hub permission metadata allowing redistribution, modification, commercial use and violent expression. |
+| `public/mediapipe/hand_landmarker.task` and `public/mediapipe/wasm/*` | Locally hosted two-hand landmark inference assets | Hand Landmarker model from Google MediaPipe (SHA-256 pinned by an automated test) and SIMD/fallback WASM files copied from pinned `@mediapipe/tasks-vision` 0.10.35. Apache-2.0; accompanying license and attribution are in `public/mediapipe/`. |
 | `public/models/village-dojo.glb` | Training Village dojo | Original project-authored Blender model; editable source is `assets/blender/village_dojo.blend`. |
 | `src/arenas.ts` | Procedural arenas, foliage, lighting and props | PalmStrike source. |
 

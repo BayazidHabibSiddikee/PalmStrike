@@ -55,6 +55,8 @@ jobs:
             if curl --fail --silent http://127.0.0.1:4173/api/health > /tmp/palmstrike-health.json; then
               cat /tmp/palmstrike-health.json
               curl --fail --silent http://127.0.0.1:4173/ | grep -q "PalmStrike"
+              curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/hand_landmarker.task
+              curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/wasm/vision_wasm_internal.wasm
               exit 0
             fi
 

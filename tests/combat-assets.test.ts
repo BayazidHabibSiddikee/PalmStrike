@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
@@ -84,6 +85,23 @@ test('bundled humanoid library contains all runtime motion clips with bone track
     assert.ok(clip.channels.length >= 20, `${name} should animate the humanoid skeleton`);
   }
   assert.ok(readFileSync(new URL('../public/animations/kick.fbx', import.meta.url)).byteLength > 1_000_000);
+});
+
+test('deployed hand tracking uses the pinned, self-hosted MediaPipe runtime and model', () => {
+  const mediapipePackage = JSON.parse(readFileSync(new URL('../node_modules/@mediapipe/tasks-vision/package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.equal(mediapipePackage.version, '0.10.35');
+  for (const file of [
+    'vision_wasm_internal.js',
+    'vision_wasm_internal.wasm',
+    'vision_wasm_nosimd_internal.js',
+    'vision_wasm_nosimd_internal.wasm',
+  ]) {
+    const installed = readFileSync(new URL(`../node_modules/@mediapipe/tasks-vision/wasm/${file}`, import.meta.url));
+    const deployed = readFileSync(new URL(`../public/mediapipe/wasm/${file}`, import.meta.url));
+    assert.deepEqual(deployed, installed, `${file} must match the pinned MediaPipe package`);
+  }
+  const model = readFileSync(new URL('../public/mediapipe/hand_landmarker.task', import.meta.url));
+  assert.equal(createHash('sha256').update(model).digest('hex'), 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1');
 });
 
 test('supplied Capoeira and Sword/Shield packs keep their compatible full-body clips', () => {

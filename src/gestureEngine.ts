@@ -33,10 +33,8 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
   [0, 17],
 ];
 
-const MODEL_CDN =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const WASM_CDN =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
+const MODEL_URL = new URL('/mediapipe/hand_landmarker.task', window.location.href).toString();
+const WASM_BASE_URL = new URL('/mediapipe/wasm', window.location.href).toString();
 
 export class GestureEngine {
   private video: HTMLVideoElement;
@@ -188,7 +186,7 @@ export class GestureEngine {
 
       if (!this.landmarker) {
         this.setStatus('loading', 'Loading Hand AI...');
-        const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
+        const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
         if (gen !== this.startGeneration) {
           this.stopStreamOnly();
           return;
@@ -196,7 +194,7 @@ export class GestureEngine {
         try {
           this.landmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
-              modelAssetPath: MODEL_CDN,
+              modelAssetPath: MODEL_URL,
               delegate: 'GPU',
             },
             runningMode: 'VIDEO',
@@ -208,7 +206,7 @@ export class GestureEngine {
         } catch {
           this.landmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
-              modelAssetPath: MODEL_CDN,
+            modelAssetPath: MODEL_URL,
               delegate: 'CPU',
             },
             runningMode: 'VIDEO',
