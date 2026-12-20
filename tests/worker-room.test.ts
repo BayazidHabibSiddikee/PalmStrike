@@ -50,6 +50,19 @@ test('Worker enforces lobby weapon selection, reach, damage and attack speed', a
   assert.equal(victim.hp, 100 - Math.round(12 * weapon.damageMultiplier));
 });
 
+test('deployed Worker health contract reports voice configuration booleans', async () => {
+  const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const env = { ROOMS: { getByName: () => ({ async fetch() {
+    return Response.json({ rooms: [] });
+  } }) } };
+  const response = await worker.default.fetch(new Request('https://unit.test/api/health'), env);
+  assert.equal(response.status, 200);
+  const health = await response.json();
+  assert.equal(health.ok, true);
+  assert.equal(typeof health.rooms, 'number');
+  assert.deepEqual(health.voice, { sfuConfigured: false, turnConfigured: false });
+});
+
 test('Worker persists rematch votes, excludes spectators and clears round state', async () => {
   const { room, send, snapshots } = fixture();
   await send(2, 'ready', { ready: true });

@@ -11,3 +11,4 @@
 - Added an opt-in local marker scan microbenchmark.
 - Camera track loss now stops stale hand polling and surfaces the existing recovery state.
 - Camera permission, device absence and unsupported constraints now map to shared tested user-facing states.
+- Added a local contract test for Cloudflare Worker health and voice configuration fields.

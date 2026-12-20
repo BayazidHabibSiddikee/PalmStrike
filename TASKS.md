@@ -18,4 +18,5 @@
 - [ ] Evaluate candidate markerless model options against licences, size, browser delegates, device latency and held-out weapon images before integration.
 - [ ] Audit platform support, security, privacy, deployment and remaining product requirements.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
+- [x] Add a local Worker health-route contract test for voice configuration fields.
 - [x] Scan the Bun lockfile for known dependency vulnerabilities.
