@@ -17,4 +17,5 @@
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
 - [ ] Evaluate candidate markerless model options against licences, size, browser delegates, device latency and held-out weapon images before integration.
 - [ ] Audit platform support, security, privacy, deployment and remaining product requirements.
+- [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
 - [x] Scan the Bun lockfile for known dependency vulnerabilities.
