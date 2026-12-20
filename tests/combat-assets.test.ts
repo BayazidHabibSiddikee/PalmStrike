@@ -242,6 +242,30 @@ test('arena personalities create distinct but deterministic combat choices', () 
   assert.ok(counterFrames > pressureFrames, `counter defended ${counterFrames} frames; pressure defended ${pressureFrames}`);
 });
 
+test('AI reacts to an active strike with a dodge and a telegraphed counter', () => {
+  const ai = new CombatAI();
+  ai.reset(3, false, 'counter');
+  ai.setSeed(0x1a2b3c4d);
+  const early = ai.update(1 / 60, 2, 0.8, false, false, 1, 1, 0.2);
+  assert.notEqual(early.state, AIState.DODGE, 'AI must wait for a readable strike cue');
+  const reaction = ai.update(1 / 60, 2, 0.8, false, false, 1, 1, 0.31);
+  assert.equal(reaction.state, AIState.DODGE);
+  assert.ok(reaction.triggerDodge === MoveType.DODGE_LEFT || reaction.triggerDodge === MoveType.DODGE_RIGHT);
+
+  let counterTelegraphed = false;
+  let counterAttack: MoveType | undefined;
+  for (let frame = 0; frame < 100; frame++) {
+    const decision = ai.update(1 / 60, 2, 0.8, false, false);
+    if (decision.state === AIState.TELEGRAPH) counterTelegraphed = true;
+    if (decision.executeAttack) {
+      counterAttack = decision.executeAttack;
+      break;
+    }
+  }
+  assert.equal(counterTelegraphed, true);
+  assert.ok(counterAttack === MoveType.LEFT_PUNCH || counterAttack === MoveType.RIGHT_PUNCH);
+});
+
 test('AI adapts defense to repeated punch sides and breaks sustained blocking', () => {
   const guardChoice = (moves: MoveType[]) => {
     const ai = new CombatAI();

@@ -2173,7 +2173,7 @@ class PalmStrikeScript extends xb.Script {
       : this._scratchA.copy(this.enemyPos).lerp(this.playerPos, 0.32).setY(1.28);
 
     // P2 dodge slip invulnerability
-    if (this.mode === 'versus' && this.p2DodgeTimer > 0) {
+    if (this.p2DodgeTimer > 0 && ['versus', 'solo', 'arcade', 'daily'].includes(this.mode)) {
       this.enemyChi = Math.min(MAX_CHI, this.enemyChi + 14);
       this.p1CounterVulnTimer = 0.75;
       this.sound.playDodge(0.3);
@@ -3682,6 +3682,9 @@ class PalmStrikeScript extends xb.Script {
         this.phase === GamePhase.TRAINING || this.mode === 'daily',
         diffCfg.aiSpeedMult,
         diffCfg.aiAggression,
+        this.playerMove === MoveType.NONE || this.playerMove === MoveType.DODGE_LEFT || this.playerMove === MoveType.DODGE_RIGHT
+          ? 0
+          : Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration)),
       );
 
       if (decision.bossPhase2Triggered) {
@@ -3719,6 +3722,11 @@ class PalmStrikeScript extends xb.Script {
       if (decision.triggerTelegraphAudio) {
         this.sound.playTelegraph();
       }
+      if (decision.triggerDodge) {
+        this.p2DodgeTimer = DODGE_DURATION_SEC;
+        this.p2DodgeSide = decision.triggerDodge === MoveType.DODGE_LEFT ? 'left' : 'right';
+        this.sound.playDodge(decision.triggerDodge === MoveType.DODGE_LEFT ? -0.35 : 0.35);
+      }
       if (decision.executeAttack) {
         this.sound.playWhoosh(0.82);
         this.resolveEnemyAttack(decision.executeAttack, false);
@@ -3727,6 +3735,10 @@ class PalmStrikeScript extends xb.Script {
       // AI footwork
       const enemySpeed = this.enemyHitstunTimer > 0 ? 0 : 2.15;
       this.enemyPos.addScaledVector(toEnemy, -decision.desiredAdvance * enemySpeed * dt);
+      if (decision.state === AIState.DODGE) {
+        const side = decision.move === MoveType.DODGE_LEFT ? 1 : -1;
+        this.enemyPos.addScaledVector(rightVec, side * 1.25 * dt);
+      }
       if (this.enemyPos.length() > ringMax) {
         this.enemyPos.setLength(ringMax);
       }
@@ -3740,6 +3752,7 @@ class PalmStrikeScript extends xb.Script {
         const p = decision.stateElapsed / decision.stateDuration;
         let anim: typeof this.enemyAnimState = 'idle';
         if (decision.state === AIState.APPROACH) anim = 'walk';
+        else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
         else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
         else if (decision.state === AIState.SPECIAL) anim = 'special';

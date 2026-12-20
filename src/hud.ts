@@ -2366,6 +2366,7 @@ export class GameHUD {
       [AIState.TELEGRAPH]: 'WINDUP!',
       [AIState.ATTACK]: 'STRIKING',
       [AIState.DEFEND]: 'GUARDING',
+      [AIState.DODGE]: 'SLIPPING',
       [AIState.RECOVER]: 'OPEN!',
       [AIState.SPECIAL]: 'BOSS SURGE!',
     };

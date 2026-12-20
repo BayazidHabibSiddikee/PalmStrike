@@ -8,6 +8,7 @@ export interface AIDecision {
   desiredAdvance: number; // -1 retreat, 0 hold, +1 approach
   triggerTelegraphAudio?: boolean;
   executeAttack?: MoveType;
+  triggerDodge?: MoveType;
   bossPhase2Triggered?: boolean;
 }
 
@@ -149,6 +150,7 @@ export class CombatAI {
     isTrainingMode: boolean,
     speedMult = 1.0,
     aggressionMult = 1.0,
+    playerAttackProgress = 0,
   ): AIDecision {
     this.stateTimer += dt;
     this.patternDecayTimer += dt;
@@ -176,14 +178,36 @@ export class CombatAI {
       bossPhase2Triggered = true;
     }
 
+    const personality = PERSONALITY_TUNING[this.personality];
     let triggerTelegraphAudio = false;
     let executeAttack: MoveType | undefined;
+    let triggerDodge: MoveType | undefined;
+
+    // React only to an attack already in progress. The threshold leaves a
+    // short human-readable reaction window and scales with stage difficulty.
+    const reactionThreshold = Math.max(0.22, 0.39 - this.difficulty * 0.045);
+    const canReact = !isTrainingMode &&
+      this.state !== AIState.ATTACK &&
+      this.state !== AIState.SPECIAL &&
+      this.state !== AIState.RECOVER &&
+      this.state !== AIState.DODGE &&
+      this.state !== AIState.TELEGRAPH;
+    if (canReact && playerAttackProgress >= reactionThreshold && playerAttackProgress < 0.39) {
+      const responseChance = Math.min(0.72, 0.18 + this.difficulty * 0.12) * personality.defend;
+      if (this.random() < responseChance) {
+        this.state = AIState.DODGE;
+        this.currentMove = this.random() < 0.5 ? MoveType.DODGE_LEFT : MoveType.DODGE_RIGHT;
+        this.stateTimer = 0;
+        this.stateDuration = 0.34;
+        this.attackExecuted = false;
+        triggerDodge = this.currentMove;
+      }
+    }
 
     // In Training mode, the opponent mostly holds guard / throws gentle telegraphed jabs
     const speedFactor = isTrainingMode
       ? 0.55
       : (0.85 + this.difficulty * 0.22 + (this.phase === 2 ? 0.22 : 0)) * speedMult;
-    const personality = PERSONALITY_TUNING[this.personality];
 
     if (this.state === AIState.ATTACK && !this.attackExecuted && this.stateTimer >= this.stateDuration * 0.42) {
       this.attackExecuted = true;
@@ -205,7 +229,14 @@ export class CombatAI {
       this.stateTimer = 0;
       this.attackExecuted = false;
 
-      if (this.state === AIState.TELEGRAPH) {
+      if (this.state === AIState.DODGE) {
+        // The sidestep creates a readable counter opportunity, but the follow-up
+        // still has a normal telegraph and can be interrupted by a hit.
+        this.state = AIState.TELEGRAPH;
+        this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+        this.stateDuration = Math.max(0.24, (0.38 - this.difficulty * 0.035) / speedMult);
+        triggerTelegraphAudio = true;
+      } else if (this.state === AIState.TELEGRAPH) {
         this.state = AIState.ATTACK;
         this.stateDuration = (this.currentMove === MoveType.HEAVY_STRIKE ? 0.46 : 0.34) / (0.85 + speedFactor * 0.15);
       } else if (this.state === AIState.ATTACK || this.state === AIState.SPECIAL) {
@@ -285,6 +316,7 @@ export class CombatAI {
               : desiredAdvance * 0.3,
       triggerTelegraphAudio,
       executeAttack,
+      triggerDodge,
       bossPhase2Triggered,
     };
   }

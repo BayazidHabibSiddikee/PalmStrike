@@ -43,6 +43,7 @@ export enum AIState {
   TELEGRAPH = 'telegraph',
   ATTACK = 'attack',
   DEFEND = 'defend',
+  DODGE = 'dodge',
   RECOVER = 'recover',
   SPECIAL = 'special',
 }
