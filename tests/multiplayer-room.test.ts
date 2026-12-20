@@ -145,10 +145,14 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   guest.send(JSON.stringify({ type: 'join_room', roomCode, name: 'Duel Guest' }));
   await Promise.all([joined, guestJoined]);
 
+  // Team switching is only valid in 4v4; a forged packet cannot break 1v1 sides.
+  host.send(JSON.stringify({ type: 'switch_team', team: 'blue' }));
+
   const live = waitForRoomState(host, (state) => state.phase === 'fighting');
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await live;
   const fighters = started.fighters as Array<{ id: string; hp: number }>;
+  assert.equal((started.fighters as Array<{ id: string; team: string }>).find((fighter) => fighter.id === started.hostId)?.team, 'red');
   const attacker = fighters.find((fighter) => fighter.id === started.hostId);
   assert.ok(attacker);
   assert.equal(attacker.hp, 100);

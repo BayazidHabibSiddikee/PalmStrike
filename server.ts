@@ -852,14 +852,14 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'switch_team' && !conn.spectator && room.phase === 'lobby') {
+      if (msg.type === 'switch_team' && !conn.spectator && room.phase === 'lobby' && room.mode === '4v4') {
         const f = room.fighters.get(conn.id);
         if (f && (msg.team === 'red' || msg.team === 'blue')) {
           const redCount = Array.from(room.fighters.values()).filter((fighter) => fighter.team === 'red' && fighter.id !== f.id).length;
           const blueCount = Array.from(room.fighters.values()).filter((fighter) => fighter.team === 'blue' && fighter.id !== f.id).length;
           const nextRedCount = redCount + Number(msg.team === 'red');
           const nextBlueCount = blueCount + Number(msg.team === 'blue');
-          if (room.mode !== '4v4' || Math.abs(nextRedCount - nextBlueCount) <= 1) {
+          if (Math.abs(nextRedCount - nextBlueCount) <= 1) {
             f.team = msg.team;
             assignSpawns(room);
             broadcastRoom(room);
