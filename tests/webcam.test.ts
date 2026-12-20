@@ -163,3 +163,23 @@ test('duplicate labels cannot invent a hand or generate a strike across crossed 
   assert.equal(duplicate(900, 0.2, 0.8).handsDetected, 0);
   assert.deepEqual(edges, []);
 });
+
+test('ended webcam track clears tracking state and reports camera recovery status', () => {
+  const { engine } = gestures(FighterStyleId.BOXING);
+  const statuses: string[] = [];
+  let stopped = 0;
+  const stream = {} as MediaStream;
+  Object.assign(engine, {
+    startGeneration: 7,
+    stream,
+    stopPolling: () => { stopped++; },
+    stopStreamOnly: () => { stopped++; },
+    setStatus: (_status: string, label: string) => statuses.push(label),
+  });
+  engine['handleVideoTrackEnded'](stream, 7);
+  assert.equal(stopped, 2);
+  assert.deepEqual(statuses, ['Camera Disconnected']);
+  assert.equal(engine['startGeneration'], 8);
+  engine['handleVideoTrackEnded'](stream, 7);
+  assert.equal(stopped, 2, 'stale ended event is ignored');
+});

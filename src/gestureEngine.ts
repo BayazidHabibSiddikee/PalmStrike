@@ -220,14 +220,7 @@ export class GestureEngine {
       this.stream = stream;
       for (const track of stream.getVideoTracks()) {
         track.addEventListener('ended', () => {
-          if (gen !== this.startGeneration || this.stream !== stream) return;
-          this.startGeneration++;
-          this.stopPolling();
-          this.stopStreamOnly();
-          this.prevHands.clear();
-          this.displayLandmarks.clear();
-          this.tracker.reset();
-          this.setStatus('unavailable', 'Camera Disconnected');
+          this.handleVideoTrackEnded(stream, gen);
         }, { once: true });
       }
       this.video.srcObject = this.stream;
@@ -302,6 +295,17 @@ export class GestureEngine {
       handsDetected: status === 'active' ? this.lastSnapshot.handsDetected : 0,
     };
     this.onStatusChange(status, label);
+  }
+
+  private handleVideoTrackEnded(stream: MediaStream, generation: number): void {
+    if (generation !== this.startGeneration || this.stream !== stream) return;
+    this.startGeneration++;
+    this.stopPolling();
+    this.stopStreamOnly();
+    this.prevHands.clear();
+    this.displayLandmarks.clear();
+    this.tracker.reset();
+    this.setStatus('unavailable', 'Camera Disconnected');
   }
 
   private startPolling(): void {
