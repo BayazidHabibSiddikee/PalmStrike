@@ -121,11 +121,16 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   assert.equal(fighters.filter((fighter) => fighter.team === 'red').length, 4);
   assert.equal(fighters.filter((fighter) => fighter.team === 'blue').length, 4);
 
+  // The first guest starts on blue; one manual switch must not create a 5v3 match.
+  players[1]!.send(JSON.stringify({ type: 'switch_team', team: 'red' }));
   const started = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   const live = await started;
   assert.equal(live.roundNumber, 1);
-  assert.equal((live.fighters as Array<{ hp: number }>).every((fighter) => fighter.hp === 100), true);
+  const liveFighters = live.fighters as Array<{ team: string; hp: number }>;
+  assert.equal(liveFighters.every((fighter) => fighter.hp === 100), true);
+  assert.equal(liveFighters.filter((fighter) => fighter.team === 'red').length, 4);
+  assert.equal(liveFighters.filter((fighter) => fighter.team === 'blue').length, 4);
 });
 
 test('authoritative 1v1 applies a valid attack to server-owned health', async () => {
@@ -255,4 +260,13 @@ test('1v1 duel completes best-of-three rounds and ends after two round wins', as
     }
     previousScore = (scored.redScore as number) + (scored.blueScore as number);
   }
+
+  const firstVote = waitForRoomState(host, (state) => state.phase === 'ended' && state.rematchVotes === 1);
+  host.send(JSON.stringify({ type: 'rematch' }));
+  await firstVote;
+  const restarted = waitForRoomState(host, (state) => state.phase === 'fighting' && state.roundNumber === 1 && state.redScore === 0 && state.blueScore === 0);
+  guest.send(JSON.stringify({ type: 'rematch' }));
+  const rematch = await restarted;
+  assert.equal(rematch.rematchVotes, 0);
+  assert.equal((rematch.fighters as Array<{ hp: number }>).every((fighter) => fighter.hp === 100), true);
 });

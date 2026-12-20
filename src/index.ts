@@ -158,6 +158,7 @@ class PalmStrikeScript extends xb.Script {
   private net!: MultiplayerManager;
   private netSyncTimer = 0;
   private authClient!: AuthoritativeRoomClient;
+  private lastServerRoomPhase: 'lobby' | 'fighting' | 'ended' = 'lobby';
   private voiceChat!: RoomVoiceChat;
   private remoteRigs = new Map<string, FighterRig>();
   private remotePositions = new Map<string, THREE.Vector3>();
@@ -601,6 +602,10 @@ class PalmStrikeScript extends xb.Script {
       },
       onRematch: () => {
         this.sound.unlock();
+        if (this.mode === 'server_arena') {
+          this.authClient.requestRoomRematch();
+          return;
+        }
         if (this.mode === 'daily') {
           this.startDailyTrial();
           return;
@@ -2875,6 +2880,7 @@ class PalmStrikeScript extends xb.Script {
   private leaveServerRoom(): void {
     void this.voiceChat?.leave();
     this.authClient?.disconnect();
+    this.lastServerRoomPhase = 'lobby';
     this.clearRemoteRigs();
     if (this.mode === 'server_arena') {
       this.mode = 'solo';
@@ -2884,6 +2890,22 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    const isServerRematch = this.mode === 'server_arena' && this.lastServerRoomPhase === 'ended' && srv.phase === 'fighting';
+    this.lastServerRoomPhase = srv.phase;
+    if (isServerRematch) {
+      this.phase = this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
+      this.roundNumber = 1;
+      this.playerRounds = 0;
+      this.enemyRounds = 0;
+      this.score = 0;
+      this.hitsLanded = 0;
+      this.hitsBlocked = 0;
+      this.enemyRig.root.visible = false;
+      this.playerRig.root.visible = srv.selfTeam !== 'spectator';
+      this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
+      if (this.phase === GamePhase.PLAYING) this.sound.playGong(true);
+      this.triggerCallout(this.phase === GamePhase.PLAYING ? 'REMATCH · ROUND 1!' : 'ENABLE CAMERA TO FIGHT');
+    }
     if ((!srv.connected || srv.phase === 'ended') && this.voiceChat?.isJoined) {
       void this.voiceChat.leave();
     }

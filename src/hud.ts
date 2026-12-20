@@ -2655,10 +2655,11 @@ export class GameHUD {
     `;
 
     this.modalActionsEl.innerHTML = '';
-    const addBtn = (label: string, primary: boolean, onClick: () => void) => {
+    const addBtn = (label: string, primary: boolean, onClick: () => void, disabled = false) => {
       const b = document.createElement('button');
       b.className = primary ? 'ps-btn-primary' : 'ps-btn-secondary';
       b.textContent = label;
+      b.disabled = disabled;
       b.addEventListener('click', onClick);
       this.modalActionsEl.appendChild(b);
     };
@@ -2677,9 +2678,10 @@ export class GameHUD {
         this.callbacks.onReturnTitle();
       });
     } else if (isServer && srv) {
-      if (srv.selfId === srv.hostId) {
-        addBtn('Play Again', true, () => this.callbacks.onServerStartMatch());
-      }
+      const rematchLabel = srv.rematchVoted
+        ? `Rematch requested · ${srv.rematchVotes}/${srv.rematchRequired}`
+        : `Request rematch · ${srv.rematchVotes}/${srv.rematchRequired}`;
+      addBtn(rematchLabel, true, () => this.callbacks.onRematch(), srv.rematchVoted);
       addBtn('Room Lobby', srv.selfId !== srv.hostId, () => {
         this.onlineModal.show();
         this.onlineModal.render(snap);

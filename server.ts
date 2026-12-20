@@ -99,6 +99,7 @@ interface ArenaRoom {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  rematchVotes: Set<string>;
   nextEventId: number;
   fighters: Map<string, ServerFighter>;
   clients: Map<string, ClientConn>;
@@ -224,6 +225,9 @@ function broadcastRoom(room: ArenaRoom): void {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    rematchVotes: room.rematchVotes.size,
+    rematchRequired: room.fighters.size,
+    rematchVoterIds: Array.from(room.rematchVotes),
     maxPlayers: maxFightersForMode(room.mode),
     spectatorCount: spectators,
     fighters: Array.from(room.fighters.values()).map((f) => ({
@@ -598,6 +602,20 @@ function resolveAuthoritativeHit(
   }
 }
 
+function startRoomMatch(room: ArenaRoom): void {
+  room.phase = 'fighting';
+  room.redScore = 0;
+  room.blueScore = 0;
+  room.roundNumber = 1;
+  room.roundTransitionTimer = 0;
+  room.winnerText = '';
+  room.roundTimer = room.mode === '1v1' ? 99 : 120;
+  room.events = [];
+  room.rematchVotes.clear();
+  for (const fighter of room.fighters.values()) resetFighterForFight(fighter);
+  assignSpawns(room);
+}
+
 async function main(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '32kb' }));
@@ -644,6 +662,7 @@ async function main(): Promise<void> {
 
     room.clients.delete(conn.id);
     room.fighters.delete(conn.id);
+    room.rematchVotes.delete(conn.id);
 
     if (room.clients.size === 0) {
       rooms.delete(room.code);
@@ -653,6 +672,9 @@ async function main(): Promise<void> {
     if (room.hostId === conn.id) {
       const next = room.clients.keys().next().value as string | undefined;
       if (next) room.hostId = next;
+    }
+    if (room.phase === 'ended' && room.fighters.size >= 2 && room.rematchVotes.size >= room.fighters.size) {
+      startRoomMatch(room);
     }
     broadcastRoom(room);
   };
@@ -732,6 +754,7 @@ async function main(): Promise<void> {
             redScore: 0,
             blueScore: 0,
             winnerText: '',
+            rematchVotes: new Set(),
             nextEventId: 1,
             fighters: new Map(),
             clients: new Map(),
@@ -832,9 +855,15 @@ async function main(): Promise<void> {
       if (msg.type === 'switch_team' && !conn.spectator && room.phase === 'lobby') {
         const f = room.fighters.get(conn.id);
         if (f && (msg.team === 'red' || msg.team === 'blue')) {
-          f.team = msg.team;
-          assignSpawns(room);
-          broadcastRoom(room);
+          const redCount = Array.from(room.fighters.values()).filter((fighter) => fighter.team === 'red' && fighter.id !== f.id).length;
+          const blueCount = Array.from(room.fighters.values()).filter((fighter) => fighter.team === 'blue' && fighter.id !== f.id).length;
+          const nextRedCount = redCount + Number(msg.team === 'red');
+          const nextBlueCount = blueCount + Number(msg.team === 'blue');
+          if (room.mode !== '4v4' || Math.abs(nextRedCount - nextBlueCount) <= 1) {
+            f.team = msg.team;
+            assignSpawns(room);
+            broadcastRoom(room);
+          }
         }
         return;
       }
@@ -847,18 +876,16 @@ async function main(): Promise<void> {
           }));
           return;
         }
-        room.phase = 'fighting';
-        room.redScore = 0;
-        room.blueScore = 0;
-        room.roundNumber = 1;
-        room.roundTransitionTimer = 0;
-        room.winnerText = '';
-        room.roundTimer = room.mode === '1v1' ? 99 : 120;
-        room.events = [];
-        for (const f of room.fighters.values()) {
-          resetFighterForFight(f);
+        startRoomMatch(room);
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'rematch' && room.phase === 'ended' && !conn.spectator && room.fighters.has(conn.id)) {
+        room.rematchVotes.add(conn.id);
+        if (room.fighters.size >= 2 && room.rematchVotes.size >= room.fighters.size) {
+          startRoomMatch(room);
         }
-        assignSpawns(room);
         broadcastRoom(room);
         return;
       }

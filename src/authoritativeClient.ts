@@ -65,6 +65,9 @@ export interface AuthRoomSnapshot {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  rematchVotes: number;
+  rematchRequired: number;
+  rematchVoted: boolean;
   maxPlayers: number;
   spectatorCount: number;
   rttMs: number;
@@ -147,6 +150,9 @@ export class AuthoritativeRoomClient {
     redScore: 0,
     blueScore: 0,
     winnerText: '',
+    rematchVotes: 0,
+    rematchRequired: 0,
+    rematchVoted: false,
     maxPlayers: 8,
     spectatorCount: 0,
     rttMs: 0,
@@ -350,6 +356,9 @@ export class AuthoritativeRoomClient {
               redScore: typeof msg.redScore === 'number' ? msg.redScore : 0,
               blueScore: typeof msg.blueScore === 'number' ? msg.blueScore : 0,
               winnerText: String(msg.winnerText ?? ''),
+              rematchVotes: typeof msg.rematchVotes === 'number' ? msg.rematchVotes : 0,
+              rematchRequired: typeof msg.rematchRequired === 'number' ? msg.rematchRequired : 0,
+              rematchVoted: Array.isArray(msg.rematchVoterIds) && msg.rematchVoterIds.includes(this.state.selfId),
               maxPlayers: typeof msg.maxPlayers === 'number' ? msg.maxPlayers : 8,
               spectatorCount:
                 typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 0,
@@ -399,6 +408,11 @@ export class AuthoritativeRoomClient {
   public startRoomMatch(): void {
     if (!this.isConnected) return;
     this.ws!.send(JSON.stringify({ type: 'start_match' }));
+  }
+
+  public requestRoomRematch(): void {
+    if (!this.isConnected || this.state.phase !== 'ended' || this.state.rematchVoted) return;
+    this.ws!.send(JSON.stringify({ type: 'rematch' }));
   }
 
   public updateRoomSettings(mode: ServerRoomMode, gamePack: GamePackId): void {
