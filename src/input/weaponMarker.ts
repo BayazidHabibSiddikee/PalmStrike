@@ -156,7 +156,7 @@ export class MarkerDetector {
       for (const scale of [0.92, 1, 1.08]) {
         const coords = [[0, -29], [10, -27], [20, -20]].map(([x, y]) => [
           Math.round(bx + scale * (x * Math.cos(angle) - y * Math.sin(angle)) * best / 44),
-          Math.round(by + scale * (x * Math.sin(angle) + y * Math.cos(angle)) * best / 44),
+          Math.round(by + scale * (x * Math.sin(angle) + y * Math.cos(angle)) * bestY / 44),
         ]);
         const values = coords.map(([x, y]) => luminance[y! * width + x!] < threshold ? 1 : 0);
         const chevalier = values[0] === 1 && values[1] === 1 && values[2] === 1;

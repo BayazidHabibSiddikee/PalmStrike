@@ -6,7 +6,7 @@ The camera is processed locally in the browser. The hand landmarker is bundled u
 
 Node/Express production serving is in `server.ts`. Cloudflare multiplayer logic lives in `cloudflare/worker.js`. Static browser assets and optimized animations live in `public`.
 
-Current marker pose is 2D center, approximate radius and in-plane angle. It does not estimate full 6DoF pose, camera intrinsics or physical sword pose. See `TASKS.md`.
+Current marker pose is 2D center, approximate radius and in-plane angle. The asymmetric code projection uses the measured ellipse axes to tolerate vertical foreshortening. This is tested on synthetic ellipses, not calibrated physical-camera perspective. It does not estimate full 6DoF pose, camera intrinsics or physical sword pose. See `TASKS.md`.
 
 ## Vision model boundary
 

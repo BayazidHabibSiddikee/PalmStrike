@@ -1,6 +1,6 @@
 # Known issues and blockers
 
-- Marker code decoding has synthetic camera tests but lacks physical-camera validation for scale, perspective, lighting, blur and partial occlusion.
+- Marker code decoding now has synthetic tests for scale, ellipse foreshortening, moderate lighting gradients, mild blur and a small ring occlusion. It still lacks physical-camera validation for perspective, motion blur, lighting extremes and hand occlusion.
 - The detector reports an approximate planar angle, not camera-calibrated 6DoF object pose.
 - Multiple separated markers are supported through `MarkerDetector.detectAll` and per-hand tracking. Tracking identity continuity across longer occlusions remains conservative and needs real-camera validation.
 - Markerless weapon recognition is not implemented. The bundled MediaPipe model detects hands, not swords.

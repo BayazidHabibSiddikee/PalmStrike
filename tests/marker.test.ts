@@ -14,14 +14,14 @@ function image(cx: number, cy: number, rx: number, ry: number, solid = false) {
   return data;
 }
 
-function codedImage(id: 'chevalier_sword' | 'soulsucker_sword', turn = 0) {
-  const data = image(160, 120, 44, 44);
+function codedImage(id: 'chevalier_sword' | 'soulsucker_sword', turn = 0, aspect = 1) {
+  const data = image(160, 120, 44, 44 * aspect);
   const ctx = { data, cx: 160, cy: 120 };
   const dots = id === 'chevalier_sword' ? [[0,-29],[10,-27],[20,-20]] : [[0,-29],[20,-20]];
   if (id === 'soulsucker_sword') dots.push([10,-27]);
   for (const [x0,y0] of dots) {
     const x = ctx.cx + Math.round(x0*Math.cos(turn)-y0*Math.sin(turn));
-    const y = ctx.cy + Math.round(x0*Math.sin(turn)+y0*Math.cos(turn));
+    const y = ctx.cy + Math.round((x0*Math.sin(turn)+y0*Math.cos(turn)) * aspect);
     for (let yy=y-2; yy<=y+2; yy++) for (let xx=x-2; xx<=x+2; xx++) {
       if ((xx-x)**2+(yy-y)**2 <= 4) ctx.data[(yy*320+xx)*4] = ctx.data[(yy*320+xx)*4+1] = ctx.data[(yy*320+xx)*4+2] = id === 'soulsucker_sword' && x0 === 10 ? 230 : 20;
     }
@@ -41,6 +41,49 @@ test('asymmetric marker code identifies supported weapon and estimates in-plane 
       assert.ok(Math.abs(Math.sin((point.rotation ?? 0)-angle)) < 0.3, `${id} expected ${angle}, got ${point.rotation}`);
     }
   }
+});
+
+test('marker identity and orientation decoding account for elliptical perspective foreshortening', () => {
+  const point = new MarkerDetector().detect(codedImage('soulsucker_sword', Math.PI / 4, 0.65));
+  assert.ok(point);
+  assert.equal(point.weaponId, 'soulsucker_sword');
+  assert.ok((point.confidence ?? 0) >= 0.7);
+  assert.ok((point.aspectRatio ?? 1) < 0.75);
+  assert.ok(Math.abs(Math.sin((point.rotation ?? 0) - Math.PI / 4)) < 0.35);
+});
+
+test('marker identity survives uneven lighting and a small ring occlusion', () => {
+  const frame = codedImage('chevalier_sword', 0);
+  for (let y = 0; y < 240; y++) for (let x = 0; x < 320; x++) {
+    const i = (y * 320 + x) * 4;
+    const offset = Math.round((x / 319 - 0.5) * 64 + (y / 239 - 0.5) * 28);
+    for (let channel = 0; channel < 3; channel++) frame[i + channel] = Math.max(0, Math.min(255, frame[i + channel]! + offset));
+  }
+  for (let y = 130; y < 143; y++) for (let x = 176; x < 193; x++) {
+    const i = (y * 320 + x) * 4;
+    frame[i] = frame[i + 1] = frame[i + 2] = 220;
+  }
+  const point = new MarkerDetector().detect(frame);
+  assert.ok(point);
+  assert.equal(point.weaponId, 'chevalier_sword');
+  assert.ok((point.confidence ?? 0) >= 0.7);
+});
+
+test('marker identity tolerates mild camera blur', () => {
+  const source = codedImage('soulsucker_sword', Math.PI / 2);
+  const frame = new Uint8ClampedArray(source.length);
+  for (let y = 1; y < 239; y++) for (let x = 1; x < 319; x++) {
+    const i = (y * 320 + x) * 4;
+    for (let channel = 0; channel < 3; channel++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += source[((y + dy) * 320 + x + dx) * 4 + channel]!;
+      frame[i + channel] = Math.round(sum / 9);
+    }
+    frame[i + 3] = 255;
+  }
+  const point = new MarkerDetector().detect(frame);
+  assert.ok(point);
+  assert.equal(point.weaponId, 'soulsucker_sword');
 });
 
 test('detectAll returns two separated coded markers in one frame', () => {
