@@ -46,6 +46,10 @@ export class CombatAI {
   private lastPlayerAttack: MoveType = MoveType.NONE;
   private sameSidePressure = 0;
 
+  private alternations = 0;
+  private reactionSpent = false;
+  private parryRemaining = 0;
+
   // Boss phase tracking
   private phase = 1;
   private bossSpecialCooldown = 8.0;
@@ -78,7 +82,10 @@ export class CombatAI {
     this.currentMove = MoveType.NONE;
     this.attackExecuted = false;
     this.comboAttacksRemaining = 0;
+    this.reactionSpent = false;
+    this.parryRemaining = 0;
     if (!preservePlayerRead) {
+      this.alternations = 0;
       this.leftBias = 0;
       this.rightBias = 0;
       this.recentAttacks = 0;
@@ -108,6 +115,14 @@ export class CombatAI {
   }
 
   public recordPlayerMove(move: MoveType): void {
+    this.reactionSpent = false;
+    if (move === MoveType.LEFT_PUNCH || move === MoveType.RIGHT_PUNCH) {
+      this.alternations = this.lastPlayerAttack !== MoveType.NONE && this.lastPlayerAttack !== move
+        ? Math.min(5, this.alternations + 1) : 0;
+    } else {
+      this.alternations = 0;
+      this.lastPlayerAttack = MoveType.NONE;
+    }
     if (move === MoveType.LEFT_PUNCH) {
       this.sameSidePressure = this.lastPlayerAttack === move
         ? Math.min(3, this.sameSidePressure + 0.9)
@@ -136,7 +151,15 @@ export class CombatAI {
     return this.currentMove === MoveType.STRONG_GUARD ? 0.8 : 0.62;
   }
 
+  public consumeParry(): boolean {
+    if (!this.isBlocking() || this.parryRemaining <= 0) return false;
+    this.parryRemaining = 0;
+    this.stateDuration = this.stateTimer + 0.18;
+    return true;
+  }
+
   public forceHitstun(duration: number): void {
+    this.parryRemaining = 0;
     this.state = AIState.RECOVER;
     this.stateTimer = 0;
     this.stateDuration = duration;
@@ -154,6 +177,7 @@ export class CombatAI {
     speedMult = 1.0,
     aggressionMult = 1.0,
     playerAttackProgress = 0,
+    attackSeconds = playerAttackProgress * 0.4,
   ): AIDecision {
     this.stateTimer += dt;
     this.patternDecayTimer += dt;
@@ -161,6 +185,7 @@ export class CombatAI {
 
     if (this.patternDecayTimer >= 1.6) {
       this.patternDecayTimer = 0;
+      this.alternations = Math.max(0, this.alternations - 1);
       this.leftBias = Math.max(0, this.leftBias - 0.5);
       this.rightBias = Math.max(0, this.rightBias - 0.5);
       this.recentAttacks = Math.max(0, this.recentAttacks - 0.6);
@@ -186,24 +211,30 @@ export class CombatAI {
     let executeAttack: MoveType | undefined;
     let triggerDodge: MoveType | undefined;
 
-    // React only to an attack already in progress. The threshold leaves a
-    // short human-readable reaction window and scales with stage difficulty.
-    const reactionThreshold = Math.max(0.22, 0.39 - this.difficulty * 0.045);
-    const canReact = !isTrainingMode &&
-      this.state !== AIState.ATTACK &&
-      this.state !== AIState.SPECIAL &&
-      this.state !== AIState.RECOVER &&
-      this.state !== AIState.DODGE &&
-      this.state !== AIState.TELEGRAPH;
-    if (canReact && playerAttackProgress >= reactionThreshold && playerAttackProgress < 0.39) {
-      const responseChance = Math.min(0.72, 0.18 + this.difficulty * 0.12) * personality.defend;
-      if (this.random() < responseChance) {
-        this.state = AIState.DODGE;
-        this.currentMove = this.random() < 0.5 ? MoveType.DODGE_LEFT : MoveType.DODGE_RIGHT;
+    // One roll per swing. The player resolves contact before this update.
+    this.parryRemaining = Math.max(0, this.parryRemaining - dt);
+    if (playerAttackProgress <= 0) this.reactionSpent = false;
+    const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5;
+    const delay = Math.max(0.09, (0.175 - this.difficulty * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
+    const free = this.state === AIState.IDLE || this.state === AIState.APPROACH || this.state === AIState.OBSERVE;
+    if (!this.reactionSpent && playerAttackProgress > 0 && attackSeconds >= delay) {
+      this.reactionSpent = true;
+      const chance = Math.min(0.82, (0.18 + this.difficulty * 0.12 + (predictable ? 0.14 : 0))
+        * personality.defend * speedMult);
+      if (free && !isTrainingMode && distance <= 2.65 && playerAttackProgress < 0.36 && this.random() < chance) {
         this.stateTimer = 0;
-        this.stateDuration = 0.34;
         this.attackExecuted = false;
-        triggerDodge = this.currentMove;
+        if (predictable && speedMult >= 1 && this.lastPlayerAttack !== MoveType.NONE) {
+          this.state = AIState.DEFEND;
+          this.currentMove = MoveType.BLOCK;
+          this.stateDuration = 0.38;
+          this.parryRemaining = 0.105;
+        } else {
+          this.state = AIState.DODGE;
+          this.currentMove = this.random() < 0.5 ? MoveType.DODGE_LEFT : MoveType.DODGE_RIGHT;
+          this.stateDuration = 0.34;
+          triggerDodge = this.currentMove;
+        }
       }
     }
 
@@ -232,7 +263,10 @@ export class CombatAI {
       this.stateTimer = 0;
       this.attackExecuted = false;
 
-      if (this.state === AIState.DODGE) {
+      const punishRecovery = free && !isTrainingMode && distance <= 2.45 &&
+        playerAttackProgress >= 0.55 && playerAttackProgress < 0.9 && speedMult >= 1 &&
+        this.random() < Math.min(0.8, 0.32 * speedMult * personality.attack + this.difficulty * 0.08);
+      if (this.state === AIState.DODGE || punishRecovery) {
         // The sidestep creates a readable counter opportunity, but the follow-up
         // still has a normal telegraph and can be interrupted by a hit.
         this.state = AIState.TELEGRAPH;

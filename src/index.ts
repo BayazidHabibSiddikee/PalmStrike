@@ -1969,7 +1969,7 @@ class PalmStrikeScript extends xb.Script {
       }
     }
 
-    if (this.mode === 'solo') this.ai.recordPlayerMove(move);
+    if (this.mode === 'solo' || this.mode === 'arcade') this.ai.recordPlayerMove(move);
     this.advanceDailyTrialStep(move);
     this.recordCustomAbilityInput(move);
   }
@@ -2235,7 +2235,11 @@ class PalmStrikeScript extends xb.Script {
       ((isFinisher && branch === 'seismic') || ((!!data.guardBreak || isFinisher) && !isStrongBlock));
 
     // P2 timed parry window
-    if (this.mode === 'versus' && enemyBlocking && this.p2ParryTimer > 0 && strikeMove !== MoveType.SPECIAL) {
+    const canParry = this.mode === 'versus'
+      ? this.p2ParryTimer > 0
+      : (this.mode === 'solo' || this.mode === 'arcade') && !isFinisher &&
+        (strikeMove === MoveType.LEFT_PUNCH || strikeMove === MoveType.RIGHT_PUNCH) && this.ai.consumeParry();
+    if (enemyBlocking && canParry && strikeMove !== MoveType.SPECIAL) {
       this.p2ParryTimer = 0;
       this.p2ParryAnimTimer = 0.32;
       this.enemyChi = Math.min(MAX_CHI, this.enemyChi + 22);
@@ -3683,7 +3687,7 @@ class PalmStrikeScript extends xb.Script {
     if (this.mode === 'versus' || this.mode === 'online') {
       this.enemyTelegraphKind = 'none';
 
-      if (this.p2ParryAnimTimer > 0) {
+      if (this.p2ParryAnimTimer > 0 && this.enemyHitstunTimer <= 0) {
         this.p2AnimState = 'parry';
         this.p2AnimP = 1 - this.p2ParryAnimTimer / 0.32;
       } else if (this.enemyHitstunTimer > 0) {
@@ -3736,6 +3740,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerMove === MoveType.NONE || this.playerMove === MoveType.DODGE_LEFT || this.playerMove === MoveType.DODGE_RIGHT
           ? 0
           : Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration)),
+        this.playerMoveTimer,
       );
 
       if (decision.bossPhase2Triggered) {
@@ -3795,14 +3800,17 @@ class PalmStrikeScript extends xb.Script {
       }
 
       // Opponent animation state
-      if (this.enemyHitstunTimer > 0) {
+      if (this.p2ParryAnimTimer > 0 && this.enemyHitstunTimer <= 0) {
+        this.p2AnimState = 'parry';
+        this.p2AnimP = 1 - this.p2ParryAnimTimer / 0.32;
+      } else if (this.enemyHitstunTimer > 0) {
         this.enemyHitstunTimer = Math.max(0, this.enemyHitstunTimer - dt);
         this.p2AnimState = this.enemyAnimState === 'guard_break' ? 'guard_break' : 'hit';
         this.p2AnimP = 1 - Math.min(1, this.enemyHitstunTimer / 0.35);
       } else {
         const p = decision.stateElapsed / decision.stateDuration;
         let anim: typeof this.enemyAnimState = 'idle';
-        if (decision.state === AIState.APPROACH) anim = 'walk';
+        if (decision.state === AIState.APPROACH || decision.state === AIState.RECOVER) anim = 'walk';
         else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
         else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
@@ -3812,7 +3820,7 @@ class PalmStrikeScript extends xb.Script {
         }
         this.p2AnimState = anim;
         this.p2AnimP = p;
-        this.p2MoveSpd = decision.state === AIState.APPROACH ? 1 : 0;
+        this.p2MoveSpd = Math.abs(decision.desiredAdvance);
         this.p2MoveZ = decision.desiredAdvance;
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
