@@ -926,6 +926,25 @@ export class GestureEngine {
       ctx.beginPath();
       ctx.arc(marker.x * w, marker.y * h, marker.radius * w + 3, 0, 2 * Math.PI);
       ctx.stroke();
+      ctx.save();
+      ctx.translate(marker.x * w, marker.y * h);
+      ctx.rotate(marker.rotation ?? 0);
+      ctx.beginPath();
+      ctx.moveTo(0, -marker.radius * w * 1.5);
+      ctx.lineTo(-4, -marker.radius * w * 1.05);
+      ctx.lineTo(4, -marker.radius * w * 1.05);
+      ctx.closePath();
+      ctx.fillStyle = '#ffd166';
+      ctx.fill();
+      ctx.restore();
+      const markerName = marker.weaponId === 'soulsucker_sword' ? 'SOULSUCKER'
+        : marker.weaponId === 'chevalier_sword' ? 'CHEVALIER' : 'RING ONLY';
+      const markerText = `${markerName} ${(100 * (marker.confidence ?? 0)).toFixed(0)}% · ${((marker.rotation ?? 0) * 180 / Math.PI).toFixed(0)}°`;
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = 'rgba(0,0,0,0.78)';
+      ctx.fillRect(4, h - 25, Math.min(w - 8, ctx.measureText(markerText).width + 8), 13);
+      ctx.fillStyle = marker.weaponId ? '#ffd166' : '#f3a36b';
+      ctx.fillText(markerText, 8, h - 15, w - 16);
     }
 
     ctx.font = 'bold 10px monospace';

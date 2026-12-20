@@ -8,6 +8,7 @@
 - [ ] Derive perspective-aware pose and validate with real camera calibration.
 - [x] Add a multi-marker detection API while preserving the legacy single-marker method.
 - [x] Expose configurable contrast, size, ring-match and result-count thresholds plus scan timing metrics.
+- [x] Show decoded marker identity, confidence and angle in the webcam debug preview.
 - [ ] Track multiple marker identities independently through occlusion and expose configurable thresholds.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
 - [ ] Evaluate markerless model options. Current hand landmark model is not weapon detection.

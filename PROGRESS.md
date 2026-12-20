@@ -9,4 +9,5 @@
 - Added repository guidance and architecture/testing/release notes in `AGENTS.md`, `ARCHITECTURE.md`, `TESTING.md`, `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 - Added `MarkerDetector.detectAll` and verified two separated marker identities in one synthetic frame (5/5 focused marker tests pass).
 - Added configurable detector thresholds and per-scan pixel/time metrics. Typecheck and 6/6 focused marker tests pass.
+- Webcam preview now shows marker ID, confidence, angle and an orientation arrow. Full suite passed 74 tests; lint, build and bundle budget passed.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.

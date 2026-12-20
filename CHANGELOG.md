@@ -7,3 +7,4 @@
 - Added synthetic tests for marker identity, angle and tracking behavior.
 - Added multi-marker frame detection while retaining the single-marker API.
 - Added detector configuration and scan timing/pixel metrics.
+- Added live marker identity, confidence and angle visualization in the webcam preview.
