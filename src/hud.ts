@@ -42,7 +42,7 @@ export interface VoiceChatUiState {
 
 export interface HudCallbacks {
   onStartDuel: (arenaId: ArenaId) => void;
-  onStartArcade: () => void;
+  onStartArcade: (fresh: boolean) => void;
   onStartTraining: () => void;
   onStartDailyTrial: () => void;
   onSelectDifficulty: (diff: DifficultyId) => void;
@@ -502,7 +502,8 @@ export class GameHUD {
                 <span>SOLO &middot; LOCAL</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary" id="ps-start-arcade" type="button" aria-label="Arcade Ladder, random combat style each stage" title="Random combat style each stage"><span class="ps-mode-icon" aria-hidden="true">01</span> Arcade Ladder · Random Loadout</button>
+                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span class="ps-mode-icon" aria-hidden="true">01</span> <span id="ps-arcade-label">Arcade Ladder</span></button>
+                <button class="ps-btn-secondary hidden" id="ps-new-arcade" type="button">New Arcade Run</button>
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
                   <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
               </div>
@@ -628,7 +629,12 @@ export class GameHUD {
       this.abilityModal.show(this.lastSnapCache);
     });
     this.titleEl.querySelector('#ps-start-arcade')!.addEventListener('click', () => {
-      this.callbacks.onStartArcade();
+      this.callbacks.onStartArcade(false);
+    });
+    this.titleEl.querySelector('#ps-new-arcade')!.addEventListener('click', () => {
+      if (window.confirm('Replace your current Arcade checkpoint and start from stage 1?')) {
+        this.callbacks.onStartArcade(true);
+      }
     });
     this.startDailyBtn.addEventListener('click', () => {
       this.callbacks.onStartDailyTrial();
@@ -2127,6 +2133,16 @@ export class GameHUD {
     if (this.replayModal.isOpen()) this.replayModal.render(snap);
 
     if (isTitle) {
+      const run = snap.save.arcadeRun;
+      const label = this.titleEl.querySelector('#ps-arcade-label')!;
+      const text = run ? `Continue Arcade · ${run.stage}/${ARENA_ORDER.length}` : 'Arcade Ladder';
+      if (label.textContent !== text) label.textContent = text;
+      const arcade = this.titleEl.querySelector<HTMLButtonElement>('#ps-start-arcade')!;
+      const hint = run
+        ? `${ARENAS[ARENA_ORDER[run.stage - 1]].opponentName} · ${run.difficulty} · ${run.score} points`
+        : 'Fight through four arenas with a different combat style each stage';
+      if (arcade.title !== hint) arcade.title = hint;
+      this.titleEl.querySelector('#ps-new-arcade')!.classList.toggle('hidden', !run);
       const streak = snap.save.winStreak > 0 ? ` · STREAK ${snap.save.winStreak}` : '';
       const crowns = snap.save.arcadeClears > 0 ? ` · ★${snap.save.arcadeClears}` : '';
       const dailyStreak = snap.save.dailyTrial.streak > 0 ? ` · DAILY ${snap.save.dailyTrial.streak}D` : '';
@@ -2506,12 +2522,14 @@ export class GameHUD {
     }
 
     // Dock states
+    const lockedStage = snap.mode === 'arcade' && !isTitle;
+    this.dockModeBtn.disabled = lockedStage;
     this.dockModeBtn.textContent = snap.phase === GamePhase.EXPLORE ? 'Duel' : 'Explore';
     this.dockModeBtn.classList.toggle('active', snap.phase === GamePhase.EXPLORE);
 
     for (const [id, btn] of this.dockArenaBtns.entries()) {
       const unlocked = snap.save.unlockedArenas.includes(id);
-      btn.disabled = !unlocked;
+      btn.disabled = lockedStage || !unlocked;
       btn.classList.toggle('active', snap.arenaId === id);
       btn.style.opacity = unlocked ? '1' : '0.4';
     }

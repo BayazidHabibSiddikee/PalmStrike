@@ -680,6 +680,7 @@ export class FighterRig {
   }
 
   public setWeapon(weaponId: WeaponId): void {
+    if (this.weaponId === weaponId) return;
     this.weaponId = weaponId;
     if (this.packId === 'sword_duel') void this.ensureExternalSword();
   }

@@ -1,3 +1,4 @@
+import type { WeaponId } from './platform/weaponRegistry.ts';
 import { FighterAnimState } from './fighterRig.ts';
 import { GamePackId } from './platform/gamePack.ts';
 import {
@@ -49,6 +50,7 @@ export interface ReplayEvent {
 }
 
 export interface ReplayFighterFrame {
+  weaponId?: WeaponId;
   x: number;
   z: number;
   yaw: number;
@@ -254,6 +256,7 @@ export class ReplayRecorder {
       shake: roundNum(frame.shake, 3),
       bossPhase2: frame.bossPhase2 || undefined,
       p1: {
+        weaponId: frame.p1.weaponId,
         x: roundNum(frame.p1.x, 3),
         z: roundNum(frame.p1.z, 3),
         yaw: roundNum(frame.p1.yaw, 3),
@@ -268,6 +271,7 @@ export class ReplayRecorder {
         hitFlash: frame.p1.hitFlash || undefined,
       },
       p2: {
+        weaponId: frame.p2.weaponId,
         x: roundNum(frame.p2.x, 3),
         z: roundNum(frame.p2.z, 3),
         yaw: roundNum(frame.p2.yaw, 3),
@@ -583,6 +587,7 @@ export function sampleReplayAt(
     if (snap) return alpha < 0.5 ? fa : fb;
     const sameAnim = fa.anim === fb.anim && fb.animP >= fa.animP;
     return {
+      weaponId: fa.weaponId,
       x: fa.x + (fb.x - fa.x) * alpha,
       z: fa.z + (fb.z - fa.z) * alpha,
       yaw: lerpAngle(fa.yaw, fb.yaw, alpha),

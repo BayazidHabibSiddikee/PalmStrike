@@ -30,6 +30,7 @@ import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
+import { advanceArcade, arcadeLoadout } from './game/campaign.ts';
 import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
 import {
@@ -80,7 +81,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
-import { stableRunSeed, weaponStatAdjustment, WEAPONS } from './platform/weaponRegistry.ts';
+import { stableRunSeed, weaponStatAdjustment, WEAPONS, WEAPON_ORDER, type WeaponId } from './platform/weaponRegistry.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
@@ -272,6 +273,7 @@ class PalmStrikeScript extends xb.Script {
 
   private activeReplay: SavedReplay | null = null;
   private replayReturnPhase: GamePhase = GamePhase.TITLE;
+  private replayReturnWeapons?: [WeaponId, WeaponId];
   private replayReturnArenaId: ArenaId = ArenaId.TRAINING_VILLAGE;
   private replayTime = 0;
   private replayPlaying = true;
@@ -447,15 +449,9 @@ class PalmStrikeScript extends xb.Script {
         if (id !== this.arenaId) this.loadArena(id);
         this.startMatch(GamePhase.PLAYING);
       },
-      onStartArcade: () => {
+      onStartArcade: (fresh) => {
         this.sound.unlock();
-        this.mode = 'arcade';
-        this.arcadeStage = 1;
-        this.score = 0;
-        this.setGamePack(this.randomArcadeGamePack());
-        this.loadArena(ARENA_ORDER[0]);
-        this.startMatch(GamePhase.PLAYING);
-        this.triggerCallout(`STAGE 1 · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`);
+        this.requestCameraThen(() => this.startArcadeStage(fresh));
       },
       onStartTraining: () => {
         this.sound.unlock();
@@ -488,6 +484,10 @@ class PalmStrikeScript extends xb.Script {
         }
         if (this.gamePack !== 'sword_duel' || !this.playerRig) return;
         this.playerRig.setWeapon(weaponId);
+        if (this.mode === 'arcade' && this.save.arcadeRun?.stage === this.arcadeStage) {
+          this.save.arcadeRun.playerWeapon = weaponId;
+          persistSave(this.save);
+        }
         this.triggerCallout(`${WEAPONS[weaponId].displayName.toUpperCase()} EQUIPPED`);
         this.pushHud();
       },
@@ -499,6 +499,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSelectArena: (id) => {
+        if (this.mode === 'arcade' && this.phase !== GamePhase.TITLE) return;
         this.sound.unlock();
         if (!this.save.unlockedArenas.includes(id)) return;
         this.loadArena(id);
@@ -609,6 +610,12 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onReturnTitle: () => {
+        if (this.mode === 'arcade') {
+          this.mode = 'solo';
+          this.difficulty = this.save.difficulty;
+          this.arcadeStage = 1;
+          this.loadArena(this.save.selectedArena);
+        }
         if (this.mode === 'server_arena') {
           this.leaveServerRoom();
         }
@@ -619,6 +626,10 @@ class PalmStrikeScript extends xb.Script {
       },
       onRematch: () => {
         this.sound.unlock();
+        if (this.mode === 'arcade') {
+          this.requestCameraThen(() => this.startArcadeStage(false));
+          return;
+        }
         if (this.mode === 'server_arena') {
           this.authClient.requestRoomRematch();
           return;
@@ -638,14 +649,7 @@ class PalmStrikeScript extends xb.Script {
         const next = ARENA_ORDER[idx + 1];
         if (!next) return;
         if (this.mode === 'arcade') {
-          const prevScore = this.score;
-          this.arcadeStage = Math.min(ARENA_ORDER.length, idx + 2);
-          this.setGamePack(this.randomArcadeGamePack(this.gamePack));
-          this.loadArena(next);
-          this.startMatch(GamePhase.PLAYING);
-          this.score = prevScore;
-          this.triggerCallout(`STAGE ${this.arcadeStage} · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`);
-          this.pushHud();
+          this.requestCameraThen(() => this.startArcadeStage(false));
         } else if (this.save.unlockedArenas.includes(next)) {
           this.loadArena(next);
           this.startMatch(GamePhase.PLAYING);
@@ -662,6 +666,7 @@ class PalmStrikeScript extends xb.Script {
         persistSave(this.save);
       },
       onToggleExplore: () => {
+        if (this.mode === 'arcade') return;
         this.sound.unlock();
         if (this.phase === GamePhase.EXPLORE) {
           this.startMatch(GamePhase.PLAYING);
@@ -965,7 +970,8 @@ class PalmStrikeScript extends xb.Script {
       name: `Opponent_${cfg.opponentName}`,
     });
     this.enemyRig.setGamePack(this.gamePack);
-    const stageEquipmentSeed = stableRunSeed(this.save.fighterProfile.name || 'PalmStrike');
+    const stageEquipmentSeed = (this.mode === 'arcade' ? this.save.arcadeRun?.seed : undefined)
+      ?? stableRunSeed(this.save.fighterProfile.name || 'PalmStrike');
     this.enemyRig.setWeaponForStage(id, stageEquipmentSeed, 1);
     if (this.playerRig) this.playerRig.setWeaponForStage(id, stageEquipmentSeed, 0);
     if (this.p2CustomVrm && this.p2PinnedCustomVrm) {
@@ -1328,9 +1334,23 @@ class PalmStrikeScript extends xb.Script {
     for (const rig of this.remoteRigs.values()) rig.setGamePack(pack);
   }
 
-  private randomArcadeGamePack(exclude?: GamePackId): GamePackId {
-    const options = (Object.keys(GAME_PACKS) as GamePackId[]).filter((id) => id !== exclude);
-    return options[Math.floor(Math.random() * options.length)] ?? 'hand_combat';
+  private startArcadeStage(fresh: boolean): void {
+    if (fresh || !this.save.arcadeRun) {
+      this.save.arcadeRun = {
+        seed: crypto.getRandomValues(new Uint32Array(1))[0],
+        stage: 1, score: 0, difficulty: this.save.difficulty,
+      };
+      persistSave(this.save);
+    }
+    const run = this.save.arcadeRun;
+    const { arena, pack } = arcadeLoadout(run);
+    this.mode = 'arcade';
+    this.arcadeStage = run.stage;
+    this.difficulty = run.difficulty;
+    this.setGamePack(pack);
+    this.loadArena(arena);
+    if (run.playerWeapon) this.playerRig.setWeapon(run.playerWeapon);
+    this.startMatch(GamePhase.PLAYING);
   }
 
   private getPlayerStatMultipliers() {
@@ -1435,7 +1455,7 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRounds = 0;
     this.roundBanner = '';
     this.pendingRoundWinner = null;
-    this.score = 0;
+    this.score = this.mode === 'arcade' ? this.save.arcadeRun?.score ?? 0 : 0;
     this.hitsLanded = 0;
     this.hitsBlocked = 0;
     this.unlockMessage = '';
@@ -1453,7 +1473,9 @@ class PalmStrikeScript extends xb.Script {
     } else {
     this.sound.setAmbianceIntensity('combat');
       this.sound.playGong(true);
-      this.triggerCallout(this.mode === 'versus' ? 'VERSUS · ROUND 1!' : 'ROUND 1 · FIGHT!');
+      this.triggerCallout(this.mode === 'arcade'
+        ? `STAGE ${this.arcadeStage} · ${ARENAS[this.arenaId].opponentName.toUpperCase()} · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`
+        : this.mode === 'versus' ? 'VERSUS · ROUND 1!' : 'ROUND 1 · FIGHT!');
       if (this.mode !== 'daily' && this.mode !== 'server_arena') {
         const cfg = ARENAS[this.arenaId];
         const prof = this.save.fighterProfile;
@@ -2804,8 +2826,9 @@ class PalmStrikeScript extends xb.Script {
         if (this.save.winStreak > this.save.bestStreak) {
           this.save.bestStreak = this.save.winStreak;
         }
-        if (this.mode === 'arcade' && this.arcadeStage >= ARENA_ORDER.length) {
-          this.save.arcadeClears += 1;
+        if (this.mode === 'arcade' && this.save.arcadeRun?.stage === this.arcadeStage) {
+          this.save.arcadeRun = advanceArcade(this.save.arcadeRun, this.score);
+          if (!this.save.arcadeRun) this.save.arcadeClears += 1;
         }
         const unlocks = applyUnlocks(this.save);
         this.unlockMessage = unlocks.join(' · ');
@@ -3848,6 +3871,7 @@ class PalmStrikeScript extends xb.Script {
         shake: this.shakeIntensity,
         bossPhase2: this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2,
         p1: {
+          weaponId: this.gamePack === 'sword_duel' ? this.playerRig.getWeaponId() : undefined,
           x: this.playerPos.x,
           z: this.playerPos.z,
           yaw: this.playerRig.root.rotation.y,
@@ -3862,6 +3886,7 @@ class PalmStrikeScript extends xb.Script {
           hitFlash: this.p1HitFlashed,
         },
         p2: {
+          weaponId: this.gamePack === 'sword_duel' ? this.enemyRig.getWeaponId() : undefined,
           x: this.enemyPos.x,
           z: this.enemyPos.z,
           yaw: this.enemyRig.root.rotation.y,
@@ -3905,6 +3930,7 @@ class PalmStrikeScript extends xb.Script {
         ? this.phase
         : GamePhase.TITLE;
     this.replayReturnArenaId = this.arenaId;
+    this.replayReturnWeapons = [this.playerRig.getWeaponId(), this.enemyRig.getWeaponId()];
     this.activeReplay = replay;
     this.replayTime = 0;
     this.replayPlaying = true;
@@ -3996,6 +4022,11 @@ class PalmStrikeScript extends xb.Script {
     this.playerRig.setGamePack(this.gamePack);
     this.enemyRig.setGamePack(this.gamePack);
     this.resetPositions();
+    if (this.replayReturnWeapons) {
+      this.playerRig.setWeapon(this.replayReturnWeapons[0]);
+      this.enemyRig.setWeapon(this.replayReturnWeapons[1]);
+      this.replayReturnWeapons = undefined;
+    }
     this.phase = this.replayReturnPhase;
     this.pushHud();
   }
@@ -4069,6 +4100,13 @@ class PalmStrikeScript extends xb.Script {
   private applyReplaySample(timeSec: number, suppressEvents: boolean): void {
     if (!this.activeReplay) return;
     const { frame, index } = sampleReplayAt(this.activeReplay, timeSec);
+
+    if (this.activeReplay.gamePack === 'sword_duel') {
+      const a = frame.p1.weaponId;
+      const b = frame.p2.weaponId;
+      if (a && WEAPON_ORDER.includes(a)) this.playerRig.setWeapon(a);
+      if (b && WEAPON_ORDER.includes(b)) this.enemyRig.setWeapon(b);
+    }
 
     if (!suppressEvents && index > this.replayLastFrameIdx) {
       const start = Math.max(0, this.replayLastFrameIdx + 1);

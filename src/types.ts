@@ -250,6 +250,7 @@ export interface SaveData {
   fighterProfile: FighterProfile;
   dailyTrial: DailyTrialProgress;
   arcadeClears: number;
+  arcadeRun: import('./game/campaign.ts').ArcadeCheckpoint | null;
   winStreak: number;
   bestStreak: number;
   customAbilities: CustomAbilityDef[];

@@ -66,7 +66,7 @@ export function chooseStageWeapon(
   runSeed: number,
   fighterSlot: number,
 ): WeaponId {
-  let hash = (runSeed ^ Math.imul(fighterSlot + 1, 0x9e3779b1)) >>> 0;
+  let hash = (runSeed ^ 0x9e3779b1) >>> 0;
   for (let i = 0; i < stage.length; i++) {
     hash = Math.imul(hash ^ stage.charCodeAt(i), 0x45d9f3b) >>> 0;
     hash ^= hash >>> 16;
