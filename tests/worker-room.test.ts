@@ -91,3 +91,30 @@ test('Worker rejects unbalanced teams and resolves the last opposing departure',
   assert.equal(room.phase, 'ended');
   assert.equal(room.redScore, 8);
 });
+
+test('Royale records one surviving winner across timeouts, persistence and duplicate names', async () => {
+  for (const timeout of [true, false]) {
+    const { room, hub } = fixture('royale', 3);
+    room.phase = 'fighting';
+    room.roundTimer = timeout ? 0.01 : 30;
+    for (const f of room.fighters.values()) {
+      f.name = 'Same';
+      f.team = 'ffa';
+      f.ko = f.id === 'p0' || (!timeout && f.id === 'p2');
+      f.hp = f.ko ? 0 : 100;
+      f.kills = f.id === 'p0' ? 10 : f.id === 'p1' ? 3 : 1;
+    }
+    api.stepRoom(room, 0.05);
+    assert.equal(room.phase, 'ended');
+    assert.equal(room.winnerId, 'p1');
+    const restored = api.restoreRoom(api.serializeRoom(room));
+    assert.equal(restored.winnerId, 'p1');
+    let result: any;
+    hub.env = { ROOMS: { getByName: () => ({ async fetch(request: Request) {
+      result = await request.json();
+      return new Response('ok');
+    } }) } };
+    assert.ok(await hub.recordMatch(restored));
+    assert.deepEqual(result.players.map((f: any) => f.outcome), ['loss', 'win', 'loss']);
+  }
+});

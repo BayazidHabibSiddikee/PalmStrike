@@ -165,6 +165,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     roundTransitionTimer: 0,
     redScore: 0,
     blueScore: 0,
+    winnerId: "",
     winnerText: "",
     rematchVotes: new Set(),
     nextEventId: 1,
@@ -305,6 +306,7 @@ function serializeRoom(room) {
     roundTransitionTimer: room.roundTransitionTimer,
     redScore: room.redScore,
     blueScore: room.blueScore,
+    winnerId: room.winnerId || "",
     winnerText: room.winnerText,
     rematchVotes: [...room.rematchVotes],
     nextEventId: room.nextEventId,
@@ -349,6 +351,7 @@ function broadcastRoom(room) {
     roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
     redScore: room.redScore,
     blueScore: room.blueScore,
+    winnerId: room.winnerId || "",
     winnerText: room.winnerText,
     rematchVotes: room.rematchVotes.size,
     rematchRequired: room.fighters.size,
@@ -607,10 +610,12 @@ function stepRoom(room, dt) {
     const alive = fighters.filter((fighter) => !fighter.ko);
     if (fighters.length >= 2 && alive.length <= 1) {
       room.phase = "ended";
+      room.winnerId = alive[0]?.id ?? "";
       room.winnerText = alive[0] ? alive[0].name.toUpperCase() + " WINS ROYALE!" : "DRAW MATCH!";
     } else if (room.roundTimer <= 0) {
-      const sorted = [...fighters].sort((a, b) => b.kills - a.kills || b.hp - a.hp);
+      const sorted = alive.sort((a, b) => b.kills - a.kills || b.hp - a.hp);
       room.phase = "ended";
+      room.winnerId = sorted[0]?.id ?? "";
       room.winnerText = sorted[0] ? sorted[0].name.toUpperCase() + " TOPS ROYALE!" : "TIME UP!";
     }
   } else if (room.mode === "1v1") {
@@ -1198,6 +1203,7 @@ export class RoomHub extends DurableObject {
         const alive = remaining.filter(f => !f.ko);
         if (alive.length <= 1) {
           room.phase = "ended";
+          room.winnerId = alive[0]?.id ?? "";
           room.winnerText = alive[0] ? alive[0].name.toUpperCase() + " WINS ROYALE!" : "DRAW MATCH!";
         }
       } else if (!remaining.some(f => f.team === "red") || !remaining.some(f => f.team === "blue")) {
@@ -1225,6 +1231,7 @@ export class RoomHub extends DurableObject {
     room.blueScore = 0;
     room.roundNumber = 1;
     room.roundTransitionTimer = 0;
+    room.winnerId = "";
     room.winnerText = "";
     room.roundTimer = room.mode === "1v1" ? 99 : 120;
     room.events = [];
@@ -1378,11 +1385,8 @@ export class RoomHub extends DurableObject {
     const fighters = Array.from(room.fighters.values());
     if (fighters.length < 2) return false;
     let winnerTeam = "draw";
-    let winnerPlayerId = "";
     if (room.mode === "royale") {
-      const ranking = [...fighters].sort((a, b) => b.kills - a.kills || b.hp - a.hp);
-      winnerPlayerId = ranking[0]?.playerId || "";
-      winnerTeam = winnerPlayerId ? "ffa" : "draw";
+      winnerTeam = room.winnerId ? "ffa" : "draw";
     } else if (room.redScore > room.blueScore) {
       winnerTeam = "red";
     } else if (room.blueScore > room.redScore) {
@@ -1391,7 +1395,7 @@ export class RoomHub extends DurableObject {
     const durationSeconds = Math.max(0, Math.floor((Date.now() - (room.matchStartedAt || Date.now())) / 1000));
     const players = fighters.map((fighter) => {
       const won = room.mode === "royale"
-        ? fighter.playerId === winnerPlayerId
+        ? fighter.id === room.winnerId
         : winnerTeam !== "draw" && fighter.team === winnerTeam;
       return {
         playerId: fighter.playerId,

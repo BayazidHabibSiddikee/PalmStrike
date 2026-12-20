@@ -468,6 +468,8 @@ test('Royale preserves free-for-all teams and ends when one fighter remains', as
   assert.equal((await twoLeft).phase, 'fighting');
   const result = waitForRoomState(host.socket, state => state.phase === 'ended');
   b.socket.close();
-  assert.equal((await result).winnerText, 'SURVIVOR WINS ROYALE!');
+  const final = await result;
+  assert.equal(final.winnerText, 'SURVIVOR WINS ROYALE!');
+  assert.equal(final.winnerId, (final.fighters as {id: string}[])[0].id);
   host.socket.close();
 });

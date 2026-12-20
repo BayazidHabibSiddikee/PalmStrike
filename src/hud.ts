@@ -2273,16 +2273,21 @@ export class GameHUD {
         el.children[i].classList.toggle('won', i < won);
       }
     };
-    renderPips(this.pRoundPipsEl, snap.playerRounds, snap.roundsToWin);
-    renderPips(this.eRoundPipsEl, snap.enemyRounds, snap.roundsToWin);
+    const pips = isServer && snap.serverRoom?.mode !== '1v1' ? 0 : snap.roundsToWin;
+    renderPips(this.pRoundPipsEl, snap.playerRounds, pips);
+    renderPips(this.eRoundPipsEl, snap.enemyRounds, pips);
 
     const arenaCfg = ARENAS[snap.arenaId];
     if (isServer && snap.serverRoom) {
       const srv = snap.serverRoom;
       const aliveCount = srv.fighters.filter((f) => !f.ko).length;
       if (srv.mode === '4v4') {
-        this.pNameEl.textContent = `${fighterDisplay} (${srv.selfTeam.toUpperCase()}) · RED ${srv.redScore}`;
-        this.eNameEl.textContent = `BLUE TEAM · SCORE ${srv.blueScore} (${srv.fighters.length}/${srv.maxPlayers})`;
+        const blue = srv.selfTeam === 'blue';
+        const own = blue ? 'BLUE' : 'RED';
+        const rival = blue ? 'RED' : 'BLUE';
+        const label = srv.selfTeam === 'spectator' ? 'TEAM' : fighterDisplay;
+        this.pNameEl.textContent = `${label} · ${own} ${blue ? srv.blueScore : srv.redScore}`;
+        this.eNameEl.textContent = `${rival} ${blue ? srv.redScore : srv.blueScore} · ${srv.fighters.length}/${srv.maxPlayers} FIGHTERS`;
       } else if (srv.mode === 'royale') {
         this.pNameEl.textContent = `${fighterDisplay} · ROYALE`;
         this.eNameEl.textContent = `SURVIVORS ${aliveCount}/${srv.fighters.length}`;

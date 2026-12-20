@@ -68,6 +68,7 @@ export interface AuthRoomSnapshot {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  winnerId: string;
   rematchVotes: number;
   rematchRequired: number;
   rematchVoted: boolean;
@@ -153,6 +154,7 @@ export class AuthoritativeRoomClient {
     roundTransitionTimer: 0,
     redScore: 0,
     blueScore: 0,
+    winnerId: '',
     winnerText: '',
     rematchVotes: 0,
     rematchRequired: 0,
@@ -361,6 +363,7 @@ export class AuthoritativeRoomClient {
                 typeof msg.roundTransitionTimer === 'number' ? msg.roundTransitionTimer : 0,
               redScore: typeof msg.redScore === 'number' ? msg.redScore : 0,
               blueScore: typeof msg.blueScore === 'number' ? msg.blueScore : 0,
+              winnerId: typeof msg.winnerId === 'string' ? msg.winnerId : '',
               winnerText: String(msg.winnerText ?? ''),
               rematchVotes: typeof msg.rematchVotes === 'number' ? msg.rematchVotes : 0,
               rematchRequired: typeof msg.rematchRequired === 'number' ? msg.rematchRequired : 0,
@@ -501,6 +504,7 @@ export class AuthoritativeRoomClient {
       voiceToken: '',
       fighters: [],
       recentEvents: [],
+      winnerId: '',
       winnerText: '',
       error: '',
     };

@@ -3048,14 +3048,13 @@ class PalmStrikeScript extends xb.Script {
       srv.phase === 'ended' &&
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.PAUSED)
     ) {
-      const selfF = srv.fighters.find((f) => f.id === srv.selfId);
       let won = false;
       if (srv.mode === 'royale') {
-        won = !!selfF && !selfF.ko;
+        won = !!srv.winnerId && srv.selfId === srv.winnerId;
       } else if (srv.selfTeam === 'red') {
-        won = srv.redScore >= srv.blueScore;
+        won = srv.redScore > srv.blueScore;
       } else if (srv.selfTeam === 'blue') {
-        won = srv.blueScore >= srv.redScore;
+        won = srv.blueScore > srv.redScore;
       }
       this.finishMatch(won);
       return;
