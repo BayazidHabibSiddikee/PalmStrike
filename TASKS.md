@@ -12,5 +12,6 @@
 - [x] Add a repeatable CPU microbenchmark for the single-marker scan.
 - [ ] Track multiple marker identities independently through occlusion and expose configurable thresholds.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
-- [ ] Evaluate markerless model options. Current hand landmark model is not weapon detection.
+- [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
+- [ ] Evaluate candidate markerless model options against licences, size, browser delegates, device latency and held-out weapon images before integration.
 - [ ] Audit platform support, security, privacy, deployment and remaining product requirements.

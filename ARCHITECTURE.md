@@ -7,3 +7,11 @@ The camera is processed locally in the browser. The hand landmarker is bundled u
 Node/Express production serving is in `server.ts`. Cloudflare multiplayer logic lives in `cloudflare/worker.js`. Static browser assets and optimized animations live in `public`.
 
 Current marker pose is 2D center, approximate radius and in-plane angle. It does not estimate full 6DoF pose, camera intrinsics or physical sword pose. See `TASKS.md`.
+
+## Vision model boundary
+
+The bundled `hand_landmarker.task` is the MediaPipe Hand Landmarker asset (Apache-2.0, recorded in `public/mediapipe/NOTICE.md`). `src/gestureEngine.ts` requests VIDEO mode, two hands, first with the GPU delegate and then CPU fallback. It yields hand landmarks and handedness. It has no sword classes, object boxes or weapon pose outputs. Repository inventory found no ONNX, TFLite, task, PyTorch weights or labelled weapon training set beyond that hand model. Sword recognition therefore currently comes only from the explicit printable marker code.
+
+The browser can run an object detector only after choosing a model and a compatible runtime/delegate, supplying class labels and obtaining representative labelled training and validation images. There is no repository evidence to select or validate a markerless sword model today. Keep markerless detection as a research task until model size, licences, browser GPU/CPU latency, camera diversity and held-out accuracy are measured. Do not infer an object detector from hand landmarks.
+
+The current camera transform mirrors preview coordinates and reports 2D image pose. Full world alignment needs calibrated intrinsics and a defined physical marker plane and dimensions. Until that is added, `tiltRadians` is only an ellipse foreshortening estimate and cannot provide metric depth or full 3D orientation.
