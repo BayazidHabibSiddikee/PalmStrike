@@ -3403,25 +3403,21 @@ class PalmStrikeScript extends xb.Script {
     // Round Transition (Best-of-3 slow-mo KO banner -> reset -> next round)
     if (this.phase === GamePhase.ROUND_TRANSITION) {
       this.roundTransitionTimer -= dt;
-      if (this.pendingRoundWinner === 'p1') {
-        this.enemyAnimProgress = Math.min(1, this.enemyAnimProgress + dt * 1.1);
-        this.p1AnimState = 'idle';
-        this.p1AnimP = 0;
-        this.p2AnimState = 'ko';
-        this.p2AnimP = this.enemyAnimProgress;
-        this.enemyRig.setMoveState('ko', this.enemyAnimProgress, 0);
-        this.playerRig.setMoveState('idle', 0, 0);
-      } else {
-        this.playerKoProgress = Math.min(1, this.playerKoProgress + dt * 1.1);
-        this.p1AnimState = 'ko';
-        this.p1AnimP = this.playerKoProgress;
-        this.p2AnimState = 'idle';
-        this.p2AnimP = 0;
-        this.playerRig.setMoveState('ko', this.playerKoProgress, 0);
-        this.enemyRig.setMoveState('idle', 0, 0);
-      }
-      this.playerRig.update(dt * 0.55);
-      this.enemyRig.update(dt * 0.55);
+      const playerWon = this.pendingRoundWinner === 'p1';
+      const standing = this.roundTransitionTimer <= 0.72;
+      const state = standing ? 'get_up' : 'ko';
+      const progress = standing
+        ? Math.min(1, 1 - this.roundTransitionTimer / 0.72)
+        : Math.min(1, (1.75 - this.roundTransitionTimer) / 0.88);
+      this.p1AnimState = playerWon ? 'idle' : state;
+      this.p2AnimState = playerWon ? state : 'idle';
+      this.p1AnimP = playerWon ? 0 : progress;
+      this.p2AnimP = playerWon ? progress : 0;
+      this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, 0);
+      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, 0);
+      const poseDt = standing ? dt : dt * 0.55;
+      this.playerRig.update(poseDt);
+      this.enemyRig.update(poseDt);
       this.particles.update(dt * 0.65, xb.core.camera.position);
       this.updateCamera(dt);
       this.captureReplayFrame(dt);

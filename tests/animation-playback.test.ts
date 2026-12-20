@@ -124,12 +124,19 @@ test('sword pack loads and plays its actual special attack', async () => {
   });
   const libraries = VrmAvatarController['motionLibraries'];
   libraries.set('sword', Promise.resolve(library));
+  libraries.set('axe', Promise.resolve(await loadMotion('melee-axe-pack')));
 
   try {
     await avatar.loadPackMotions('sword_duel');
     avatar.updateIncludedMotion(0.2, 'special', 0.4, 0, 'sword_duel', 0, 0);
     assert.equal(avatar.activeMotion, 'sword:sword_and_shield_attack_variant_3');
     assert.ok(bones.get('rightLowerArm')!.quaternion.angleTo(new THREE.Quaternion()) > 0.01);
+    avatar.updateIncludedMotion(0.2, 'special', 0.4, 0, 'sword_duel', 0, 0, true);
+    assert.equal(avatar.activeMotion, 'sword:sword_and_shield_attack_variant_4');
+    avatar.updateIncludedMotion(0.2, 'get_up', 0.5, 0, 'sword_duel', 0, 0);
+    assert.equal(avatar.activeMotion, 'brawl:crouch_to_standing_idle');
+    const rise = avatar.motionActions.get(avatar.activeMotion);
+    assert.ok(Math.abs(rise.time / rise.getClip().duration - 0.5) < 0.001);
     avatar.updateIncludedMotion(0.2, 'ko', 0.6, 0, 'sword_duel', 0, 0, true);
     assert.equal(avatar.activeMotion, 'sword:sword_and_shield_death_variant_2');
     avatar.updateIncludedMotion(0.2, 'victory', 0, 0, 'sword_duel', 0, 0, true);
@@ -295,4 +302,24 @@ test('fallback joints preserve anatomy, smooth loss and ground each boot', async
     control.dispose();
   }
   texture.dispose();
+});
+
+test('all compact clips retain the complete core skeleton without gameplay translation', async () => {
+  let bytes = 0;
+  for (const [name, count] of Object.entries({
+    'capoeira-pack': 7, 'melee-axe-pack': 11, 'sword-shield-pack': 19, 'combat-extras': 3,
+  })) {
+    bytes += readFileSync(new URL('../public/animations/' + name + '.glb', import.meta.url)).length;
+    const library = await loadMotion(name);
+    assert.equal(library.animations.length, count);
+    for (const clip of library.animations) {
+      assert.equal(clip.tracks.length, 20);
+      assert.ok(clip.duration > 0 && clip.validate(), clip.name);
+      assert.ok(clip.tracks.every(track => track.name.endsWith('.quaternion')));
+      for (const limb of ['LeftArm', 'RightArm', 'LeftUpLeg', 'RightUpLeg']) {
+        assert.ok(clip.tracks.some(track => track.name.endsWith(limb + '.quaternion')), clip.name);
+      }
+    }
+  }
+  assert.ok(bytes < 1_100_000);
 });

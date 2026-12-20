@@ -34,6 +34,7 @@ export type FighterAnimState =
   | 'telegraph'
   | 'hit'
   | 'guard_break'
+  | 'get_up'
   | 'ko'
   | 'victory';
 
@@ -1246,6 +1247,19 @@ export class FighterRig {
         rShZ = -0.65 * stun;
         lElX = -0.5;
         rElX = -0.5;
+        break;
+      }
+      case 'get_up': {
+        const rise = p * p * (3 - 2 * p);
+        const tuck = Math.sin(p * Math.PI);
+        bodyRotX = -1.51 * (1 - rise) + 0.62 * tuck;
+        bodyY = 0.22 * (1 - rise) - 0.21 * tuck;
+        bodyZ = -0.45 * (1 - rise);
+        torsoRotX = 0.45 * tuck;
+        lHipX -= 0.9 * tuck;
+        rHipX -= 0.55 * tuck;
+        lElX += 0.85 * (1 - rise);
+        rElX += 0.9 * (1 - rise);
         break;
       }
       case 'ko': {

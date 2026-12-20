@@ -119,12 +119,12 @@ test('supplied Capoeira and Sword/Shield packs keep their compatible full-body c
       animations: Array<{ name: string; channels: Array<{ target: { node: number; path: string } }> }>;
     };
   };
-  const capoeira = readGlbJson('../public/animations/capoeira-pack.glb');
-  const sword = readGlbJson('../public/animations/sword-shield-pack.glb');
-  const axe = readGlbJson('../public/animations/melee-axe-pack.glb');
-  const shooter = readGlbJson('../public/animations/shooter-pack.glb');
-  const longbow = readGlbJson('../public/animations/longbow-pack.glb');
-  const extras = readGlbJson('../public/animations/combat-extras.glb');
+  const capoeira = readGlbJson('../assets/motions/capoeira-pack.glb');
+  const sword = readGlbJson('../assets/motions/sword-shield-pack.glb');
+  const axe = readGlbJson('../assets/motions/melee-axe-pack.glb');
+  const shooter = readGlbJson('../assets/motions/shooter-pack.glb');
+  const longbow = readGlbJson('../assets/motions/longbow-pack.glb');
+  const extras = readGlbJson('../assets/motions/combat-extras.glb');
   const capoeiraNames = new Set(capoeira.animations.map((clip) => clip.name));
   const swordNames = new Set(sword.animations.map((clip) => clip.name));
   const axeNames = new Set(axe.animations.map((clip) => clip.name));

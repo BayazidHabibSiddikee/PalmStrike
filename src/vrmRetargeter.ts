@@ -642,6 +642,22 @@ export class VrmSkeletalRetargeter {
         spec.exprAngry = 0;
         break;
       }
+      case 'get_up': {
+        // Root translation stays local to the skeleton, including the
+        // floor-to-crouch phase before the standing motion takes over.
+        const rise = p * p * (3 - 2 * p);
+        const tuck = Math.sin(p * Math.PI);
+        spec.hipsOffset = [0, -0.72 * (1 - rise), -0.35 * (1 - rise)];
+        spec.hipsRot = [-1.45 * (1 - rise) + 0.52 * tuck, 0, 0];
+        spec.spineRot = [0.36 * tuck, 0, 0];
+        spec.leftLegRot[0] -= 1.04 * tuck;
+        spec.rightLegRot[0] -= 0.94 * tuck;
+        spec.leftKneeBend += 1.46 * tuck;
+        spec.rightKneeBend += 1.28 * tuck;
+        spec.leftTarget[1] -= 0.38 * tuck;
+        spec.rightTarget[1] -= 0.38 * tuck;
+        break;
+      }
       case 'ko': {
         const fall = Math.min(1, p * 1.5);
         spec.hipsOffset = [0, -0.72 * fall, -0.35 * fall];
@@ -907,8 +923,13 @@ export class VrmSkeletalRetargeter {
       } else {
         target.lerp(this._vTmpA.set(...fallback), blend);
       }
+      // A committed strike owns its striking limb around contact. The
+      // opposite hand can still track a guard or a follow-up in real time.
+      const committed = animState === (left ? 'left_punch' : 'right_punch') ||
+        animState === 'heavy_strike' || animState.startsWith('finisher') || animState === 'special';
+      const influence = committed ? weight * Math.max(0, 1 - Math.sin(Math.PI * progress) * 1.55) : weight;
       this.solveArmIK(side, target, left ? spec.leftPole : spec.rightPole,
-        left ? spec.leftWristRoll : spec.rightWristRoll, weight);
+        left ? spec.leftWristRoll : spec.rightWristRoll, influence);
       if (hand?.valid) {
         this.applyFingers(side, hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92, weight);
       }

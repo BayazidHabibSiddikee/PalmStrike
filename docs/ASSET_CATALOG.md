@@ -7,12 +7,12 @@ This catalog records what the project includes and the release constraints found
 | `public/animations/mixamo-humanoid.glb` | VRM retarget source for idle, walk, run, punch, slash and die | Exported from the user's `last_bell` project. Its README marks that project private/personal-use. The origin of these exact files needs confirmation before a public release. |
 | `public/animations/melee-kick.fbx` | Wrestling heavy strike and finisher. Mixamo rig, 57 leg samples, peak forward extension at 38%. | Pro Melee Axe Pack, standing melee attack kick ver. 1.fbx. No license bundled. |
 | `assets/reference/kick.fbx` | Original Last Bell kick retained for reference. FBXLoader reads one key per leg. Excluded from deployment. | Same Last Bell restriction as above. |
-| `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (39 clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
-| `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (49 clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
-| `public/animations/melee-axe-pack.glb` | Pro Wrestling unarmed idle, forward/backward walk and run, plus victory taunt; 47 clips total | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
-| `public/animations/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
-| `public/animations/longbow-pack.glb` | Bow-style locomotion and turns (12 clips) | Converted from Longbow Locomotion Pack; same 65-bone Mixamo rig. The archive contains no bow model or license/readme. |
-| `public/animations/combat-extras.glb` | Pro Wrestling special uses Fist Fight A; Hand Combat uses Dying/Taunt; also includes standalone Capoeira | Converted from the supplied standalone FBXs; same 65-bone rig. Their source pages were not included. |
+| `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (7 of 39 source clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
+| `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (19 of 49 source clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
+| `public/animations/melee-axe-pack.glb` | Pro Wrestling unarmed idle, forward/backward walk and run, plus victory taunt; 11 of 47 clips, including reactions and recovery | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
+| `assets/motions/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
+| `assets/motions/longbow-pack.glb` | Bow-style locomotion and turns (12 clips) | Converted from Longbow Locomotion Pack; same 65-bone Mixamo rig. The archive contains no bow model or license/readme. |
+| `public/animations/combat-extras.glb` | Pro Wrestling special uses Fist Fight A; Hand Combat uses Dying/Taunt; standalone Capoeira remains in the source library | Converted from the supplied standalone FBXs; same 65-bone rig. Their source pages were not included. |
 | `public/weapons/chevalier-sword.glb` | Stage-selected sword prop | `rubenve`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/weapons/soulsucker-sword.glb` | Stage-selected sword prop | `tuomaspaul`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/vrm/*.vrm` | Four selectable VRM fighters | Each contains VRoid Hub permission metadata allowing redistribution, modification, commercial use and violent expression. |
@@ -33,3 +33,13 @@ Adobe's Mixamo FAQ says its characters and animations can be used royalty-free i
 See the [source archive listings and deployed clip names](ASSET_INVENTORY.md). The converted glTF libraries use glTF's meter and Y-up convention. Runtime playback transfers rotations to normalized humanoid joints while gameplay owns fighter displacement. Do not apply an additional FBX centimeter conversion to those GLBs.
 
 The melee ZIP contains a single set1_outline FBX and separate texture maps. Its contents lack a redistribution grant and verified individual grip transforms. It is excluded from the equipment pool. The two playable swords come from standalone GLBs. The animation archives supply motion, not weapon geometry. The empty smb_ep archive could not be inspected.
+
+## Runtime motion export
+
+Full Blender exports live under `assets/motions`. Run `node scripts/pack-motions.mjs` after changing the selection. The build serves 40 actions across four compact GLBs, plus the base library and melee kick. Each selected action preserves the 20 core rotation channels and original rest transforms. The CI check regenerates the deployed files in memory. Rifle and longbow motions stay outside the build.
+
+## Broader source search
+
+A local search of Documents and Downloads found 79 top-level ZIPs plus six nested ZIP entries. Two files, smb_ep.zip and snake-city.zip, failed ZIP parsing. The five nested archives in Game_assets contain industrial buildings, two copies of NewCity, a trailer and P90 components. None provides a missing melee rig. The sixth contains unrelated project material. Private unrelated filenames are omitted.
+
+The three.ws character-studio and animation-sources folders include Boxing, Punching, DodgingRight, Shoved, HurricaneKick, MmaKick and Great_Sword_Idle FBX candidates. The code license alone does not establish third-party motion rights. No additional files from those projects were bundled. The VRM viewer moves include greetings, running and dance motions. The existing licensed roster remains selected.

@@ -740,7 +740,7 @@ SwordStrike-main/vite.config.ts
 
 Unreadable or empty archive.
 
-## Deployed clip names and model dependencies
+## Source clip names and model dependencies
 
 ### capoeira-pack.glb
 
@@ -989,3 +989,232 @@ Unreadable or empty archive.
 ### melee-kick.fbx
 
 The runtime clip `mixamo.com` runs for 1.867 seconds. Both upper arms and thighs have 57 rotation keys. The game discards root displacement.
+
+## Nested game asset archive listings
+
+### environment/buildings/low-poly-industrial-building.zip!source/IndustrialBuildings.zip
+
+~~~text
+IndustrialBuildings.fbx
+Rock1.jpg
+Concrete1L.jpg
+Concrete3.jpg
+~~~
+
+### maps/source/drive-for-speed-map (1).zip!source/GameObject.zip
+
+~~~text
+WaterBasicNormals.png
+Accesorios_Albedo.png
+Accesorios_AO.png
+Accesorios_MetallicSmoothness.png
+Accesorios_Normal.png
+Auxiliar texture 1024.png
+Block_Albedo.png
+Block_Albedo_02.png
+Block_MetallicSmoothness.png
+Block_Normal.png
+Buildings texture 1024.png
+Buildings.png
+container1.png
+fake AO piso garage.png
+IA Cars Map 2.png
+MercedesTruck texture.png
+NewCity.fbx
+Obstacles.png
+smoke4.png
+texture peterbilt.png
+unic Peterbilt rueda.png
+untitled_Material_AO.png
+untitled_Material_MetallicSmoothness.png
+WaterBasicNighttimeGradient.png
+~~~
+
+### maps/source/drive-for-speed-map.zip!source/GameObject.zip
+
+~~~text
+WaterBasicNormals.png
+Accesorios_Albedo.png
+Accesorios_AO.png
+Accesorios_MetallicSmoothness.png
+Accesorios_Normal.png
+Auxiliar texture 1024.png
+Block_Albedo.png
+Block_Albedo_02.png
+Block_MetallicSmoothness.png
+Block_Normal.png
+Buildings texture 1024.png
+Buildings.png
+container1.png
+fake AO piso garage.png
+IA Cars Map 2.png
+MercedesTruck texture.png
+NewCity.fbx
+Obstacles.png
+smoke4.png
+texture peterbilt.png
+unic Peterbilt rueda.png
+untitled_Material_AO.png
+untitled_Material_MetallicSmoothness.png
+WaterBasicNighttimeGradient.png
+~~~
+
+### vehicles/semi-trucks/oshkosh-m1070-het.zip!source/HET_Semi_trailer.zip
+
+~~~text
+vehicle_mobile_railgun_cab/
+vehicle_mobile_railgun_cab/mat_info.txt
+vehicle_mobile_railgun_cab/vehicle_mobile_railgun_cab_LOD_0.ma
+vehicle_mobile_railgun_cab/vehicle_mobile_railgun_cab_LOD_0.mtl
+vehicle_mobile_railgun_cab/vehicle_mobile_railgun_cab_LOD_0.obj
+vehicle_mobile_railgun_cab/vehicle_mobile_railgun_cab_LOD_0.smd
+vehicle_mobile_railgun_cab/vehicle_mobile_railgun_cab_LOD_0_BIND.mel
+vehicle_mobile_railgun_cab/_images/
+vehicle_mobile_railgun_cab/_images/vehicle_mobile_railgun_alpha_col.dds
+vehicle_mobile_railgun_cab/_images/vehicle_mobile_railgun_alpha_nml.dds
+vehicle_mobile_railgun_cab/_images/vehicle_mobile_railgun_col.dds
+vehicle_mobile_railgun_cab/_images/vehicle_mobile_railgun_matte_nml.dds
+vehicle_mobile_railgun_cab/_images/~vehicle_mobile_railgun_alpha~4950bf66.dds
+vehicle_mobile_railgun_cab/_images/~vehicle_mobile_railgun_spc-r~3cbd290a.dds
+vehicle_mobile_railgun_cab_static/
+vehicle_mobile_railgun_cab_static/mat_info.txt
+vehicle_mobile_railgun_cab_static/vehicle_mobile_railgun_cab_static_LOD_0.ma
+vehicle_mobile_railgun_cab_static/vehicle_mobile_railgun_cab_static_LOD_0.mtl
+vehicle_mobile_railgun_cab_static/vehicle_mobile_railgun_cab_static_LOD_0.obj
+vehicle_mobile_railgun_cab_static/vehicle_mobile_railgun_cab_static_LOD_0.smd
+vehicle_mobile_railgun_cab_static/_images/
+vehicle_mobile_railgun_cab_static/_images/vehicle_mobile_railgun_alpha_col.dds
+vehicle_mobile_railgun_cab_static/_images/vehicle_mobile_railgun_alpha_nml.dds
+vehicle_mobile_railgun_cab_static/_images/vehicle_mobile_railgun_col.dds
+vehicle_mobile_railgun_cab_static/_images/vehicle_mobile_railgun_matte_nml.dds
+vehicle_mobile_railgun_cab_static/_images/~vehicle_mobile_railgun_alpha~4950bf66.dds
+vehicle_mobile_railgun_cab_static/_images/~vehicle_mobile_railgun_spc-r~3cbd290a.dds
+vehicle_mobile_railgun_trailer/
+vehicle_mobile_railgun_trailer/mat_info.txt
+vehicle_mobile_railgun_trailer/vehicle_mobile_railgun_trailer_LOD_0.ma
+vehicle_mobile_railgun_trailer/vehicle_mobile_railgun_trailer_LOD_0.mtl
+vehicle_mobile_railgun_trailer/vehicle_mobile_railgun_trailer_LOD_0.obj
+vehicle_mobile_railgun_trailer/vehicle_mobile_railgun_trailer_LOD_0.smd
+vehicle_mobile_railgun_trailer/vehicle_mobile_railgun_trailer_LOD_0_BIND.mel
+vehicle_mobile_railgun_trailer/_images/
+vehicle_mobile_railgun_trailer/_images/vehicle_mobile_railgun_matte_nml.dds
+vehicle_mobile_railgun_trailer/_images/vehicle_mobile_railgun_trailer_a_col.dds
+vehicle_mobile_railgun_trailer/_images/vehicle_mobile_railgun_trailer_a_nml.dds
+vehicle_mobile_railgun_trailer/_images/vehicle_mobile_railgun_trailer_col.dds
+vehicle_mobile_railgun_trailer/_images/~vehicle_mobile_railgun_trail~2185858b.dds
+vehicle_mobile_railgun_trailer/_images/~vehicle_mobile_railgun_trail~49f6e4f3.dds
+vehicle_mobile_railgun_cab.max
+ö«α¼áΓδ/
+ö«α¼áΓδ/HET Semi-trailer.3DS
+ö«α¼áΓδ/HET Semi-trailer.FBX
+ö«α¼áΓδ/HET Semi-trailer.mtl
+ö«α¼áΓδ/HET Semi-trailer.obj
+~~~
+
+### weapons/guns/modular-p90-tactical.zip!source/model.zip
+
+~~~text
+textures/
+textures/P90All_Modules_AO.Colimator.tga
+textures/P90All_Modules_AO.FlashLight.tga
+textures/P90All_Modules_AO.Foregrip.tga
+textures/P90All_Modules_AO.Frame.tga
+textures/P90All_Modules_AO.Magazine.tga
+textures/P90All_Modules_AO.P90Body.tga
+textures/P90All_Modules_AO.Silencer.tga
+textures/P90All_Modules_Metallic.Colimator.tga
+textures/P90All_Modules_Metallic.FlashLight.tga
+textures/P90All_Modules_Metallic.Foregrip.tga
+textures/P90All_Modules_Metallic.Frame.tga
+textures/P90All_Modules_Metallic.Magazine.tga
+textures/P90All_Modules_Metallic.P90Body.tga
+textures/P90All_Modules_Metallic.Silencer.tga
+textures/P90All_Modules_Normal.Colimator.tga
+textures/P90All_Modules_Normal.FlashLight.tga
+textures/P90All_Modules_Normal.Foregrip.tga
+textures/P90All_Modules_Normal.Frame.tga
+textures/P90All_Modules_Normal.Magazine.tga
+textures/P90All_Modules_Normal.P90Body.tga
+textures/P90All_Modules_Normal.Silencer.tga
+textures/P90All_Modules_Opacity.Colimator.tga
+textures/P90All_Modules_Opacity.FlashLight.tga
+textures/P90All_Modules_Opacity.Magazine.tga
+textures/P90All_Modules_Roughness.Colimator.tga
+textures/P90All_Modules_Roughness.FlashLight.tga
+textures/P90All_Modules_Roughness.Foregrip.tga
+textures/P90All_Modules_Roughness.Frame.tga
+textures/P90All_Modules_Roughness.Magazine.tga
+textures/P90All_Modules_Roughness.P90Body.tga
+textures/P90All_Modules_Roughness.Silencer.tga
+P90All_Modules.FBX
+textures/P90All_Modules_Albedo.Colimator.tga
+textures/P90All_Modules_Albedo.FlashLight.tga
+textures/P90All_Modules_Albedo.Foregrip.tga
+textures/P90All_Modules_Albedo.Frame.tga
+textures/P90All_Modules_Albedo.Magazine.tga
+textures/P90All_Modules_Albedo.P90Body.tga
+textures/P90All_Modules_Albedo.Silencer.tga
+~~~
+
+## Runtime rotation libraries
+
+### capoeira-pack.glb
+
+- `ginga_forward`
+- `ginga_backward`
+- `ginga_sideways_1`
+- `ginga_sideways_2`
+- `esquiva_1`
+- `martelo_2`
+- `meia_lua_de_compasso`
+
+### combat-extras.glb
+
+- `dying`
+- `taunt`
+- `fist_fight_a`
+
+### melee-axe-pack.glb
+
+- `unarmed_idle`
+- `unarmed_walk_forward`
+- `unarmed_walk_back`
+- `unarmed_run_forward`
+- `unarmed_run_back`
+- `standing_taunt_chest_thump`
+- `standing_taunt_battlecry`
+- `standing_react_large_gut`
+- `standing_block_react_large`
+- `standing_block_idle`
+- `crouch_to_standing_idle`
+
+### mixamo-humanoid.glb
+
+- `die`
+- `idle`
+- `punch`
+- `run`
+- `slash`
+- `walk`
+
+### sword-shield-pack.glb
+
+- `sword_and_shield_idle`
+- `sword_and_shield_walk`
+- `sword_and_shield_walk_variant_2`
+- `sword_and_shield_run`
+- `sword_and_shield_strafe`
+- `sword_and_shield_strafe_variant_2`
+- `sword_and_shield_slash`
+- `sword_and_shield_slash_variant_2`
+- `sword_and_shield_attack`
+- `sword_and_shield_attack_variant_3`
+- `sword_and_shield_block`
+- `sword_and_shield_block_idle`
+- `sword_and_shield_impact`
+- `sword_and_shield_death`
+- `sword_and_shield_death_variant_2`
+- `sword_and_shield_power_up`
+- `sword_and_shield_turn`
+- `sword_and_shield_attack_variant_4`
+- `sword_and_shield_slash_variant_3`
