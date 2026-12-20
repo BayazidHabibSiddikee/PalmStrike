@@ -60,6 +60,8 @@ export interface AuthRoomSnapshot {
   hostId: string;
   selfTeam: TeamSide;
   roundTimer: number;
+  roundNumber: number;
+  roundTransitionTimer: number;
   redScore: number;
   blueScore: number;
   winnerText: string;
@@ -140,6 +142,8 @@ export class AuthoritativeRoomClient {
     hostId: '',
     selfTeam: 'red',
     roundTimer: 99,
+    roundNumber: 1,
+    roundTransitionTimer: 0,
     redScore: 0,
     blueScore: 0,
     winnerText: '',
@@ -340,6 +344,9 @@ export class AuthoritativeRoomClient {
               hostId: String(msg.hostId ?? ''),
               selfTeam: selfFighter?.team ?? this.state.selfTeam,
               roundTimer: typeof msg.roundTimer === 'number' ? msg.roundTimer : 99,
+              roundNumber: typeof msg.roundNumber === 'number' ? msg.roundNumber : 1,
+              roundTransitionTimer:
+                typeof msg.roundTransitionTimer === 'number' ? msg.roundTransitionTimer : 0,
               redScore: typeof msg.redScore === 'number' ? msg.redScore : 0,
               blueScore: typeof msg.blueScore === 'number' ? msg.blueScore : 0,
               winnerText: String(msg.winnerText ?? ''),

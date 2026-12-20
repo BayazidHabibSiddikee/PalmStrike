@@ -1289,7 +1289,7 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
   }
 
-  private resetRoundState(): void {
+  private resetRoundState(preserveAiRead = false): void {
     this.playerHp = PLAYER_MAX_HP;
     this.playerChi = this.phase === GamePhase.TRAINING ? 65 : 25;
     this.enemyMaxHp =
@@ -1351,7 +1351,7 @@ class PalmStrikeScript extends xb.Script {
     this.customProgressSnap = null;
     this.customSeqTimeoutTimer = 0;
     this.packVfx?.clear();
-    this.ai.reset(ARENAS[this.arenaId].difficulty);
+    this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead);
     this.resetPositions();
   }
 
@@ -2857,6 +2857,21 @@ class PalmStrikeScript extends xb.Script {
       void this.voiceChat.leave();
     }
     this.gamePack = srv.gamePack;
+    if (srv.mode === '1v1') {
+      const nextPlayerRounds = srv.selfTeam === 'blue' ? srv.blueScore : srv.redScore;
+      const nextEnemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
+      if (this.mode === 'server_arena') {
+        if (nextPlayerRounds !== this.playerRounds || nextEnemyRounds !== this.enemyRounds) {
+          this.triggerCallout(nextPlayerRounds > this.playerRounds ? 'ROUND WON' : 'ROUND LOST');
+        } else if (srv.roundNumber !== this.roundNumber && srv.roundTransitionTimer <= 0) {
+          this.sound.playGong(true);
+          this.triggerCallout(`ROUND ${srv.roundNumber} · FIGHT!`);
+        }
+      }
+      this.roundNumber = srv.roundNumber;
+      this.playerRounds = nextPlayerRounds;
+      this.enemyRounds = nextEnemyRounds;
+    }
     if (srv.connected && srv.phase === 'fighting') {
       if (this.mode !== 'server_arena') {
         this.mode = 'server_arena';
@@ -2956,6 +2971,11 @@ class PalmStrikeScript extends xb.Script {
     const srv = this.authClient.getSnapshot();
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
     this.roundTimer = srv.roundTimer;
+    if (srv.mode === '1v1') {
+      this.roundNumber = srv.roundNumber;
+      this.playerRounds = srv.selfTeam === 'blue' ? srv.blueScore : srv.redScore;
+      this.enemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
+    }
 
     // Dispatch immediate action events (plus local audio feedback)
     let triggeredAction: MoveType = MoveType.NONE;
@@ -3250,7 +3270,7 @@ class PalmStrikeScript extends xb.Script {
         this.roundBanner = '';
         this.pendingRoundWinner = null;
         this.phase = GamePhase.PLAYING;
-        this.resetRoundState();
+        this.resetRoundState(true);
         this.sound.playGong(true);
         const isFinal =
           this.playerRounds === ROUNDS_TO_WIN - 1 &&

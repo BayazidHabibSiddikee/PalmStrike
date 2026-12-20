@@ -2207,7 +2207,9 @@ export class GameHUD {
       const packBadge = GAME_PACKS[srv.gamePack]?.badge ?? 'ARENA';
       this.modePillEl.classList.remove('hidden');
       this.modePillEl.classList.add('online');
-      this.modePillEl.textContent = `${srv.mode.toUpperCase()} · ${packBadge} · ${srv.roomCode} · ${srv.rttMs || '--'}ms`;
+      this.modePillEl.textContent = srv.mode === '1v1'
+        ? `DUEL · ROUND ${srv.roundNumber} · ${packBadge} · ${srv.roomCode} · ${srv.rttMs || '--'}ms`
+        : `${srv.mode.toUpperCase()} · ${packBadge} · ${srv.roomCode} · ${srv.rttMs || '--'}ms`;
     } else if (snap.mode === 'arcade') {
       this.modePillEl.classList.remove('hidden', 'online');
       this.modePillEl.textContent = `ARCADE · STAGE ${snap.arcadeStage}/${snap.arcadeTotalStages}`;
@@ -2379,7 +2381,9 @@ export class GameHUD {
         : snap.phase === GamePhase.EXPLORE
           ? 'EXPLORE'
           : isServer && snap.serverRoom
-            ? snap.serverRoom.mode.toUpperCase()
+            ? snap.serverRoom.mode === '1v1'
+              ? `DUEL · ROUND ${snap.serverRoom.roundNumber}`
+              : snap.serverRoom.mode.toUpperCase()
             : snap.mode === 'daily' && snap.dailyTrial
               ? `TRIAL ${snap.dailyTrial.stageIndex + 1}/${snap.dailyTrial.totalStages}`
               : `ROUND ${snap.roundNumber}`;

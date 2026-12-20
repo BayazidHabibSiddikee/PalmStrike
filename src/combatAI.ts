@@ -25,21 +25,28 @@ export class CombatAI {
   private recentAttacks = 0;
   private playerBlockTime = 0;
   private patternDecayTimer = 0;
+  private lastPlayerAttack: MoveType = MoveType.NONE;
+  private sameSidePressure = 0;
 
   // Boss phase tracking
   private phase = 1;
   private bossSpecialCooldown = 8.0;
 
-  public reset(difficulty: number): void {
+  public reset(difficulty: number, preservePlayerRead = false): void {
     this.difficulty = difficulty;
     this.state = AIState.IDLE;
     this.stateTimer = 0;
     this.stateDuration = 0.65;
     this.currentMove = MoveType.NONE;
     this.attackExecuted = false;
-    this.leftBias = 0;
-    this.rightBias = 0;
-    this.recentAttacks = 0;
+    if (!preservePlayerRead) {
+      this.leftBias = 0;
+      this.rightBias = 0;
+      this.recentAttacks = 0;
+      this.lastPlayerAttack = MoveType.NONE;
+      this.sameSidePressure = 0;
+      this.patternDecayTimer = 0;
+    }
     this.playerBlockTime = 0;
     this.phase = 1;
     this.bossSpecialCooldown = 7.5;
@@ -59,9 +66,17 @@ export class CombatAI {
 
   public recordPlayerMove(move: MoveType): void {
     if (move === MoveType.LEFT_PUNCH) {
+      this.sameSidePressure = this.lastPlayerAttack === move
+        ? Math.min(3, this.sameSidePressure + 0.9)
+        : Math.max(0, this.sameSidePressure - 0.55);
+      this.lastPlayerAttack = move;
       this.leftBias = Math.min(6, this.leftBias + 1);
       this.recentAttacks = Math.min(6, this.recentAttacks + 1);
     } else if (move === MoveType.RIGHT_PUNCH) {
+      this.sameSidePressure = this.lastPlayerAttack === move
+        ? Math.min(3, this.sameSidePressure + 0.9)
+        : Math.max(0, this.sameSidePressure - 0.55);
+      this.lastPlayerAttack = move;
       this.rightBias = Math.min(6, this.rightBias + 1);
       this.recentAttacks = Math.min(6, this.recentAttacks + 1);
     } else if (move === MoveType.SPECIAL) {
@@ -104,6 +119,7 @@ export class CombatAI {
       this.leftBias = Math.max(0, this.leftBias - 0.5);
       this.rightBias = Math.max(0, this.rightBias - 0.5);
       this.recentAttacks = Math.max(0, this.recentAttacks - 0.6);
+      this.sameSidePressure = Math.max(0, this.sameSidePressure - 0.25);
     }
 
     if (playerIsBlocking) {
@@ -155,7 +171,7 @@ export class CombatAI {
         this.state = AIState.RECOVER;
         this.stateDuration = isTrainingMode
           ? 1.15
-          : Math.max(0.32, (0.78 - this.difficulty * 0.14) / (this.phase === 2 ? 1.2 : 1.0));
+          : Math.max(0.26, (0.7 - this.difficulty * 0.12) / (this.phase === 2 ? 1.2 : 1.0));
         this.currentMove = MoveType.NONE;
       } else {
         // Decision tree based on range & observed player habits
@@ -180,7 +196,7 @@ export class CombatAI {
         ) {
           // Adapt: defend against rapid combo spam!
           this.state = AIState.DEFEND;
-          const strongBias = Math.abs(this.leftBias - this.rightBias) > 1.8;
+          const strongBias = this.sameSidePressure >= 1.35 || Math.abs(this.leftBias - this.rightBias) > 1.8;
           this.currentMove =
             strongBias && this.difficulty >= 2
               ? MoveType.STRONG_GUARD
@@ -202,7 +218,7 @@ export class CombatAI {
               Math.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
             this.stateDuration = isTrainingMode
               ? 0.78
-              : Math.max(0.28, (0.58 - this.difficulty * 0.08) / speedMult);
+              : Math.max(0.34, (0.54 - this.difficulty * 0.065) / speedMult);
           }
           triggerTelegraphAudio = true;
         } else {

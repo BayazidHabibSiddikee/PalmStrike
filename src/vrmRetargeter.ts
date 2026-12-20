@@ -150,6 +150,10 @@ export class VrmSkeletalRetargeter {
   private readonly _hipsPos = new THREE.Vector3();
   private readonly _vTmpA = new THREE.Vector3();
   private readonly _vTmpB = new THREE.Vector3();
+  private readonly _leftTarget = new THREE.Vector3();
+  private readonly _rightTarget = new THREE.Vector3();
+  private readonly _filteredLeftTarget = new THREE.Vector3(0.16, 0.44, 0.44);
+  private readonly _filteredRightTarget = new THREE.Vector3(-0.17, 0.42, 0.34);
 
   private readonly stats: VrmRetargetStats;
 
@@ -308,16 +312,20 @@ export class VrmSkeletalRetargeter {
     this.vrm.scene.updateMatrixWorld(true);
 
     // 3. Analytical 2-Bone Arm IK in VRM Normalized Space
+    this._leftTarget.set(...spec.leftTarget);
+    this._rightTarget.set(...spec.rightTarget);
+    this._filteredLeftTarget.lerp(this._leftTarget, blend);
+    this._filteredRightTarget.lerp(this._rightTarget, blend);
     this.solveArmIK(
       'left',
-      spec.leftTarget,
+      this._filteredLeftTarget,
       spec.leftPole,
       spec.leftWristRoll,
       blend,
     );
     this.solveArmIK(
       'right',
-      spec.rightTarget,
+      this._filteredRightTarget,
       spec.rightPole,
       spec.rightWristRoll,
       blend,
@@ -691,7 +699,7 @@ export class VrmSkeletalRetargeter {
    */
   private solveArmIK(
     side: 'left' | 'right',
-    targetFromHips: [number, number, number],
+    targetFromHips: THREE.Vector3,
     poleHint: [number, number, number],
     wristRoll: number,
     blend: number,
@@ -714,9 +722,9 @@ export class VrmSkeletalRetargeter {
     }
 
     this._wristTarget.set(
-      this._vTmpA.x + targetFromHips[0],
-      this._vTmpA.y + targetFromHips[1],
-      this._vTmpA.z + targetFromHips[2],
+      this._vTmpA.x + targetFromHips.x,
+      this._vTmpA.y + targetFromHips.y,
+      this._vTmpA.z + targetFromHips.z,
     );
 
     const a = this.upperArmLen[side];
@@ -724,7 +732,7 @@ export class VrmSkeletalRetargeter {
     // Leave a small bend in the elbow at full extension. A nearly straight
     // chain is ill-conditioned and can flip its bend plane when the target
     // moves across the shoulder line.
-    const reachMax = (a + b) * 0.92;
+    const reachMax = (a + b) * 0.9;
     const reachMin = Math.max(0.08, Math.abs(a - b) + 0.04);
 
     this._vTmpB.subVectors(this._wristTarget, this._shoulderPos);

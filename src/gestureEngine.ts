@@ -13,6 +13,9 @@ import {
 } from './types.ts';
 
 interface HandHistory {
+  rawX: number;
+  rawY: number;
+  rawZ: number;
   x: number;
   y: number;
   z: number;
@@ -53,6 +56,8 @@ export class GestureEngine {
   private startGeneration = 0;
 
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
+  private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
+  private lastDisplayFrameMs = 0;
   private lastPunchTime = 0;
   private holdLabel = '';
   private holdLabelUntil = 0;
@@ -272,6 +277,8 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
+    this.displayLandmarks.clear();
+    this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
     this.holdLabel = '';
     this.holdLabelUntil = 0;
@@ -412,6 +419,25 @@ export class GestureEngine {
       }
     }
 
+    const displayDt = this.lastDisplayFrameMs > 0
+      ? Math.min(0.1, Math.max(0.001, (now - this.lastDisplayFrameMs) / 1000))
+      : 1 / 30;
+    this.lastDisplayFrameMs = now;
+    const displayBlend = 1 - Math.exp(-displayDt * 28);
+    const displayAssigned = assigned.map(({ side, lm }) => {
+      const previous = this.displayLandmarks.get(side);
+      const filtered = previous && previous.length === lm.length
+        ? lm.map((point, index) => ({
+            ...point,
+            x: previous[index].x + (point.x - previous[index].x) * displayBlend,
+            y: previous[index].y + (point.y - previous[index].y) * displayBlend,
+            z: previous[index].z + (point.z - previous[index].z) * displayBlend,
+          }))
+        : lm.map((point) => ({ ...point }));
+      this.displayLandmarks.set(side, filtered);
+      return { side, lm: filtered };
+    });
+
     const seenSides = new Set<'Left' | 'Right'>();
     let leftSpeed = 0;
     let rightSpeed = 0;
@@ -443,16 +469,30 @@ export class GestureEngine {
       let relScVel = 0;
       let zVel = 0;
       let smoothedScale = rawScale;
+      let smoothX = cx;
+      let smoothY = cy;
       if (prev && now - prev.time < 550) {
         const dt = Math.max(0.025, (now - prev.time) / 1000);
+        const moveBlend = 1 - Math.exp(-dt * 18);
+        smoothX = prev.x + (cx - prev.x) * moveBlend;
+        smoothY = prev.y + (cy - prev.y) * moveBlend;
         smoothedScale = rawScale * 0.65 + prev.scale * 0.35;
-        const moveDist = Math.hypot(cx - prev.x, cy - prev.y);
+        const moveDist = Math.hypot(cx - prev.rawX, cy - prev.rawY);
         spd = moveDist / dt;
         relScVel = (smoothedScale - prev.scale) / (Math.max(0.04, prev.scale) * dt);
         // MediaPipe negative Z = closer to webcam
-        zVel = (prev.z - cz) / dt;
+        zVel = (prev.rawZ - cz) / dt;
       }
-      this.prevHands.set(side, { x: cx, y: cy, z: cz, scale: smoothedScale, time: now });
+      this.prevHands.set(side, {
+        rawX: cx,
+        rawY: cy,
+        rawZ: cz,
+        x: smoothX,
+        y: smoothY,
+        z: cz,
+        scale: smoothedScale,
+        time: now,
+      });
 
       const { pose, curlRatio } = this.classifyPose(lm);
       if (side === 'Left') {
@@ -538,11 +578,13 @@ export class GestureEngine {
     // inside the camera frame; the center area is a neutral dead zone.
     const bothHandsTracked = !!leftLm && !!rightLm;
     const bothPalms = bothHandsTracked && leftOpen && rightOpen;
-    const palmCenterX = bothHandsTracked
-      ? ((1 - leftLm![9].x) + (1 - rightLm![9].x)) * 0.5
+    const leftHistory = this.prevHands.get('Left');
+    const rightHistory = this.prevHands.get('Right');
+    const palmCenterX = bothHandsTracked && leftHistory && rightHistory
+      ? (leftHistory.x + rightHistory.x) * 0.5
       : 0.5;
-    const palmCenterY = bothHandsTracked
-      ? (leftLm![9].y + rightLm![9].y) * 0.5
+    const palmCenterY = bothHandsTracked && leftHistory && rightHistory
+      ? (leftHistory.y + rightHistory.y) * 0.5
       : 0.56;
     const toMovementAxis = (offset: number): number => {
       const deadzone = 0.1;
@@ -656,7 +698,7 @@ export class GestureEngine {
       this.onFingertips(mapTips(leftLm, leftSpeed), mapTips(rightLm, rightSpeed), move);
     }
 
-    this.drawPip(assigned, displayLabel, leftPower, rightPower, leftPose, rightPose);
+    this.drawPip(displayAssigned, displayLabel, leftPower, rightPower, leftPose, rightPose);
   }
 
   private drawPip(

@@ -94,6 +94,8 @@ interface ArenaRoom {
   phase: 'lobby' | 'fighting' | 'ended';
   hostId: string;
   roundTimer: number;
+  roundNumber: number;
+  roundTransitionTimer: number;
   redScore: number;
   blueScore: number;
   winnerText: string;
@@ -217,6 +219,8 @@ function broadcastRoom(room: ArenaRoom): void {
     phase: room.phase,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
+    roundNumber: room.roundNumber,
+    roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -262,6 +266,28 @@ function stepRoom(room: ArenaRoom, dt: number): void {
   }
 
   if (room.phase !== 'fighting') return;
+
+  if (room.mode === '1v1' && room.roundTransitionTimer > 0) {
+    room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
+    if (room.roundTransitionTimer > 0) return;
+    if (room.redScore >= 2 || room.blueScore >= 2) {
+      room.phase = 'ended';
+      room.winnerText = room.redScore > room.blueScore ? 'PLAYER RED WINS THE DUEL!' : 'PLAYER BLUE WINS THE DUEL!';
+      return;
+    }
+    room.roundNumber += 1;
+    room.roundTimer = 99;
+    room.events = [];
+    for (const fighter of room.fighters.values()) {
+      const kills = fighter.kills;
+      const deaths = fighter.deaths;
+      resetFighterForFight(fighter);
+      fighter.kills = kills;
+      fighter.deaths = deaths;
+    }
+    assignSpawns(room);
+    return;
+  }
 
   room.roundTimer = Math.max(0, room.roundTimer - dt);
   const pack = PACK_TUNING[room.gamePack] ?? PACK_TUNING.hand_combat;
@@ -396,6 +422,8 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     if (!f.ko) clampToRing(f);
   }
 
+  if (room.mode === '1v1' && room.roundTransitionTimer > 0) return;
+
   // 3. Check match win conditions
   const targetScore = room.mode === '1v1' ? 2 : 8;
   if (room.mode === 'royale') {
@@ -412,13 +440,23 @@ function stepRoom(room: ArenaRoom, dt: number): void {
         ? `${sorted[0].name.toUpperCase()} TOPS ROYALE!`
         : 'TIME UP!';
     }
+  } else if (room.mode === '1v1') {
+    if (room.roundTimer <= 0) {
+      const red = list.find((fighter) => fighter.team === 'red');
+      const blue = list.find((fighter) => fighter.team === 'blue');
+      if (red && blue && red.hp !== blue.hp) {
+        if (red.hp > blue.hp) room.redScore += 1;
+        else room.blueScore += 1;
+      }
+      room.roundTransitionTimer = 2.4;
+    }
   } else {
     if (room.redScore >= targetScore) {
       room.phase = 'ended';
-      room.winnerText = room.mode === '1v1' ? 'TEAM RED WINS!' : 'TEAM RED VICTORY!';
+      room.winnerText = 'TEAM RED VICTORY!';
     } else if (room.blueScore >= targetScore) {
       room.phase = 'ended';
-      room.winnerText = room.mode === '1v1' ? 'TEAM BLUE WINS!' : 'TEAM BLUE VICTORY!';
+      room.winnerText = 'TEAM BLUE VICTORY!';
     } else if (room.roundTimer <= 0) {
       room.phase = 'ended';
       room.winnerText =
@@ -543,7 +581,7 @@ function resolveAuthoritativeHit(
       target.vx = 0;
       target.vz = 0;
       target.deaths += 1;
-      target.respawnTimer = 2.6;
+      target.respawnTimer = room.mode === '1v1' ? 0 : 2.6;
       attacker.kills += 1;
       if (attacker.team === 'red') room.redScore += 1;
       else if (attacker.team === 'blue') room.blueScore += 1;
@@ -555,6 +593,7 @@ function resolveAuthoritativeHit(
         targetId: target.id,
         attackerId: attacker.id,
       });
+      if (room.mode === '1v1') room.roundTransitionTimer = 2.4;
     }
   }
 }
@@ -688,6 +727,8 @@ async function main(): Promise<void> {
             phase: 'lobby',
             hostId: conn.id,
             roundTimer: mode === '1v1' ? 99 : 120,
+            roundNumber: 1,
+            roundTransitionTimer: 0,
             redScore: 0,
             blueScore: 0,
             winnerText: '',
@@ -809,6 +850,8 @@ async function main(): Promise<void> {
         room.phase = 'fighting';
         room.redScore = 0;
         room.blueScore = 0;
+        room.roundNumber = 1;
+        room.roundTransitionTimer = 0;
         room.winnerText = '';
         room.roundTimer = room.mode === '1v1' ? 99 : 120;
         room.events = [];

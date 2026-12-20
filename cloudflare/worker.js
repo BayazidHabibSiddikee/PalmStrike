@@ -161,6 +161,8 @@ function makeRoom(code, mode, gamePack, hostId) {
     phase: "lobby",
     hostId,
     roundTimer: mode === "1v1" ? 99 : 120,
+    roundNumber: 1,
+    roundTransitionTimer: 0,
     redScore: 0,
     blueScore: 0,
     winnerText: "",
@@ -290,6 +292,8 @@ function serializeRoom(room) {
     phase: room.phase,
     hostId: room.hostId,
     roundTimer: room.roundTimer,
+    roundNumber: room.roundNumber,
+    roundTransitionTimer: room.roundTransitionTimer,
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -304,6 +308,8 @@ function serializeRoom(room) {
 function restoreRoom(data) {
   return {
     ...data,
+    roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
+    roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
     matchId: data.matchId || "",
     matchStartedAt: data.matchStartedAt || 0,
     matchRecorded: data.matchRecorded === true,
@@ -328,6 +334,8 @@ function broadcastRoom(room) {
     phase: room.phase,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
+    roundNumber: room.roundNumber,
+    roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -425,11 +433,12 @@ function resolveHit(room, attacker, pack) {
       target.vx = 0;
       target.vz = 0;
       target.deaths += 1;
-      target.respawnTimer = 2.6;
+      target.respawnTimer = room.mode === "1v1" ? 0 : 2.6;
       attacker.kills += 1;
       if (attacker.team === "red") room.redScore += 1;
       else if (attacker.team === "blue") room.blueScore += 1;
       pushEvent(room, { kind: "ko", x: target.x, z: target.z, text: "K.O.!", targetId: target.id, attackerId: attacker.id });
+      if (room.mode === "1v1") room.roundTransitionTimer = 2.4;
     }
   }
 }
@@ -439,6 +448,27 @@ function stepRoom(room, dt) {
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
   }
   if (room.phase !== "fighting") return;
+  if (room.mode === "1v1" && room.roundTransitionTimer > 0) {
+    room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
+    if (room.roundTransitionTimer > 0) return;
+    if (room.redScore >= 2 || room.blueScore >= 2) {
+      room.phase = "ended";
+      room.winnerText = room.redScore > room.blueScore ? "PLAYER RED WINS THE DUEL!" : "PLAYER BLUE WINS THE DUEL!";
+      return;
+    }
+    room.roundNumber += 1;
+    room.roundTimer = 99;
+    room.events = [];
+    for (const fighter of room.fighters.values()) {
+      const kills = fighter.kills;
+      const deaths = fighter.deaths;
+      resetFighter(fighter);
+      fighter.kills = kills;
+      fighter.deaths = deaths;
+    }
+    assignSpawns(room);
+    return;
+  }
   room.roundTimer = Math.max(0, room.roundTimer - dt);
   const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
   const fighters = Array.from(room.fighters.values());
@@ -549,6 +579,7 @@ function stepRoom(room, dt) {
   for (const fighter of fighters) {
     if (!fighter.ko) clampToRing(fighter);
   }
+  if (room.mode === "1v1" && room.roundTransitionTimer > 0) return;
   const targetScore = room.mode === "1v1" ? 2 : 8;
   if (room.mode === "royale") {
     const alive = fighters.filter((fighter) => !fighter.ko);
@@ -559,6 +590,16 @@ function stepRoom(room, dt) {
       const sorted = [...fighters].sort((a, b) => b.kills - a.kills || b.hp - a.hp);
       room.phase = "ended";
       room.winnerText = sorted[0] ? sorted[0].name.toUpperCase() + " TOPS ROYALE!" : "TIME UP!";
+    }
+  } else if (room.mode === "1v1") {
+    if (room.roundTimer <= 0) {
+      const red = fighters.find((fighter) => fighter.team === "red");
+      const blue = fighters.find((fighter) => fighter.team === "blue");
+      if (red && blue && red.hp !== blue.hp) {
+        if (red.hp > blue.hp) room.redScore += 1;
+        else room.blueScore += 1;
+      }
+      room.roundTransitionTimer = 2.4;
     }
   } else if (room.redScore >= targetScore) {
     room.phase = "ended";
@@ -1184,6 +1225,8 @@ export class RoomHub extends DurableObject {
       room.phase = "fighting";
       room.redScore = 0;
       room.blueScore = 0;
+      room.roundNumber = 1;
+      room.roundTransitionTimer = 0;
       room.winnerText = "";
       room.roundTimer = room.mode === "1v1" ? 99 : 120;
       room.events = [];
