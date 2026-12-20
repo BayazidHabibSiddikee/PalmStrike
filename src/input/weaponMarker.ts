@@ -1,6 +1,7 @@
 import type { AnatomicalHandSide } from './handMapping.ts';
 
-export interface MarkerPoint { x: number; y: number; radius: number }
+export type MarkerWeaponId = 'chevalier_sword' | 'soulsucker_sword';
+export interface MarkerPoint { x: number; y: number; radius: number; rotation?: number; confidence?: number; weaponId?: MarkerWeaponId }
 export interface MarkerGrip { x: number; y: number; confidence: number }
 export interface WeaponMarker extends MarkerPoint {
   side: AnatomicalHandSide;
@@ -82,7 +83,32 @@ export class MarkerDetector {
         if (matches >= 29) { best = r; bx = cx; by = cy; }
       }
     }
-    return best ? { x: 1 - bx / width, y: by / height, radius: best / width } : null;
+    if (!best) return null;
+    // Decode four asymmetric marks printed at known radial coordinates.
+    // Search rotation and a small perspective-tolerant scale range.
+    let rotation = 0;
+    let score = 0;
+    let weaponId: MarkerWeaponId | undefined;
+    for (let step = 0; step < 24; step++) {
+      const angle = step * Math.PI / 12;
+      for (const scale of [0.92, 1, 1.08]) {
+        const coords = [[0, -29], [10, -27], [20, -20]].map(([x, y]) => [
+          Math.round(bx + scale * (x * Math.cos(angle) - y * Math.sin(angle)) * best / 44),
+          Math.round(by + scale * (x * Math.sin(angle) + y * Math.cos(angle)) * best / 44),
+        ]);
+        const values = coords.map(([x, y]) => luminance[y! * width + x!] < threshold ? 1 : 0);
+        const chevalier = values[0] === 1 && values[1] === 1 && values[2] === 1;
+        const soulsucker = values[0] === 1 && values[1] === 0 && values[2] === 1;
+        const candidate = chevalier || soulsucker ? 0.8 : 0;
+        if (candidate > score) {
+          score = candidate;
+          rotation = angle;
+          weaponId = soulsucker ? 'soulsucker_sword' : 'chevalier_sword';
+        }
+      }
+    }
+    return { x: 1 - bx / width, y: by / height, radius: best / width,
+      rotation, confidence: score || 0.35, weaponId };
   }
 }
 

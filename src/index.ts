@@ -113,6 +113,8 @@ class PalmStrikeScript extends xb.Script {
   private hud!: GameHUD;
   private gesture: GestureEngine | null = null;
   private gestureLoadPromise: Promise<GestureEngine> | null = null;
+  private markerEquipCandidate: WeaponId | null = null;
+  private markerEquipSince = 0;
   private gestureCanvas: HTMLCanvasElement | null = null;
   private particles!: CombatParticles;
   private packVfx!: PackVfxEngine;
@@ -1088,6 +1090,24 @@ class PalmStrikeScript extends xb.Script {
           },
           (gSnap) => {
             this.gestureLabel = gSnap.label;
+            const marker = gSnap.trackedHands.left?.marker ?? gSnap.trackedHands.right?.marker;
+            const weapon = marker && marker.confidence! >= 0.7 ? marker.weaponId : undefined;
+            const localSwordMatch = this.gamePack === 'sword_duel' && !this.authClient?.isConnected &&
+              this.mode !== 'server_arena' && weapon;
+            if (localSwordMatch) {
+              if (this.markerEquipCandidate !== weapon) {
+                this.markerEquipCandidate = weapon;
+                this.markerEquipSince = gSnap.timestamp;
+              } else if (gSnap.timestamp - this.markerEquipSince >= 350 &&
+                         this.playerRig && this.playerRig.getWeaponId() !== weapon) {
+                this.playerRig.setWeapon(weapon);
+                this.triggerCallout(`${WEAPONS[weapon].displayName.toUpperCase()} MARKER LOCKED`);
+                this.markerEquipSince = Number.POSITIVE_INFINITY;
+              }
+            } else {
+              this.markerEquipCandidate = null;
+              this.markerEquipSince = 0;
+            }
             if (this.tutorialOpen || this.settingsOpen) this.pushHud();
           },
         );

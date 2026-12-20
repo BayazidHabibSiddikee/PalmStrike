@@ -635,6 +635,7 @@ export class GestureEngine {
     const marker = this.tracker.update(tag,
       leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence },
       rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence }, now);
+    if (marker && (marker.confidence ?? 0) < 0.7) marker.weaponId = undefined;
     if (tag) this.lastMarkerTime = now;
     const markerMode = now - this.lastMarkerTime < 220;
     if (marker?.side === 'left') leftPower = marker.speed / 0.84;
