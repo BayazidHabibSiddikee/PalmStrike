@@ -10,4 +10,6 @@
 - Added `MarkerDetector.detectAll` and verified two separated marker identities in one synthetic frame (5/5 focused marker tests pass).
 - Added configurable detector thresholds and per-scan pixel/time metrics. Typecheck and 6/6 focused marker tests pass.
 - Webcam preview now shows marker ID, confidence, angle and an orientation arrow. Full suite passed 74 tests; lint, build and bundle budget passed.
+- Added `bun run benchmark:marker`; on this environment the 320×240 synthetic single-ring scan measured 0.608 ms median and 1.164 ms p95 over 50 warmed runs. This does not measure camera capture or multi-marker end-to-end latency.
+- A subsequent run after detector configuration changes measured 1.685 ms median and 7.670 ms p95. This latest sample supersedes the earlier figures; both are host-sensitive synthetic CPU microbenchmarks only.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.
