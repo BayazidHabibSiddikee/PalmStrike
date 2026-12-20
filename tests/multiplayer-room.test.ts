@@ -131,6 +131,21 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
   assert.equal(liveFighters.every((fighter) => fighter.hp === 100), true);
   assert.equal(liveFighters.filter((fighter) => fighter.team === 'red').length, 4);
   assert.equal(liveFighters.filter((fighter) => fighter.team === 'blue').length, 4);
+  const hostId = live.hostId;
+  const opposingId = liveFighters.find((fighter) => fighter.team === 'blue')?.id;
+  const teammateId = liveFighters.find((fighter) => fighter.team === 'red' && fighter.id !== hostId)?.id;
+  assert.ok(opposingId && teammateId);
+  const hitState = waitForRoomState(players[0]!, (state) => {
+    const fighters = state.fighters as Array<{ id: string; hp: number }>;
+    return (fighters.find((fighter) => fighter.id === opposingId)?.hp ?? 100) < 100;
+  });
+  players[0]!.send(JSON.stringify({
+    type: 'input', moveX: 0, moveZ: 0, action: 'right_punch', pressed: true,
+    blocking: false, strongGuard: false,
+  }));
+  const hitStateResult = await hitState;
+  const hitFighters = hitStateResult.fighters as Array<{ id: string; hp: number }>;
+  assert.equal(hitFighters.find((fighter) => fighter.id === teammateId)?.hp, 100);
 });
 
 test('authoritative 1v1 applies a valid attack to server-owned health', async () => {
