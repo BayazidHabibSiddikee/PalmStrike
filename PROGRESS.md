@@ -19,3 +19,4 @@
 - Read-only `node scripts/check-deployed-worker.mjs` found the deployed Worker is outdated (voice health fields missing). Recorded as a release blocker; no deployment was attempted.
 - Added a local deployed-Worker health contract test; `node --import tsx --test tests/worker-room.test.ts` passes 5/5. This validates source, not the stale live deployment.
 - Full repository audit and production readiness are not complete. See `TASKS.md` and `KNOWN_ISSUES.md`.
+- Corrected multi-marker frame metrics so they include every candidate pass and the final empty pass. The focused marker suite passes 6/6; the full suite passes 79/79, lint, production build, bundle budget, Worker syntax, motion-library validation and Trivy vulnerability scan all pass.

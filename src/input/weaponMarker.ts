@@ -29,12 +29,23 @@ export class MarkerDetector {
 
   /** Detect several separated print markers. `detect` remains the legacy best-hit API. */
   detectAll(rgba: Uint8ClampedArray, maxMarkers = 4): MarkerPoint[] {
-    if (rgba.length !== this.width * this.height * 4) return [];
+    const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (rgba.length !== this.width * this.height * 4) {
+      this.metrics = { durationMs: 0, pixelsScanned: 0, detections: 0 };
+      return [];
+    }
     const work = new Uint8ClampedArray(rgba);
     const found: MarkerPoint[] = [];
-    const limit = Math.min(this.options.maxResults ?? 4, maxMarkers);
-    for (let n = 0; n < Math.max(1, Math.min(8, limit)); n++) {
+    const limit = Math.max(0, Math.min(8, this.options.maxResults ?? 4, maxMarkers));
+    if (limit === 0) {
+      this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
+        pixelsScanned: 0, detections: 0 };
+      return found;
+    }
+    let pixelsScanned = 0;
+    for (let n = 0; n < limit; n++) {
       const point = this.detect(work);
+      pixelsScanned += this.metrics.pixelsScanned;
       if (!point) break;
       found.push(point);
       const cx = Math.round((1 - point.x) * this.width);
@@ -47,13 +58,21 @@ export class MarkerDetector {
         }
       }
     }
+    this.metrics = {
+      durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
+      pixelsScanned,
+      detections: found.length,
+    };
     return found;
   }
 
   detect(rgba: Uint8ClampedArray): MarkerPoint | null {
     const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const { width, height, luminance, runs } = this;
-    if (rgba.length !== luminance.length * 4) return null;
+    if (rgba.length !== luminance.length * 4) {
+      this.metrics = { durationMs: 0, pixelsScanned: 0, detections: 0 };
+      return null;
+    }
     let low = 255, high = 0;
     for (let i = 0, j = 0; i < luminance.length; i++, j += 4) {
       const v = (rgba[j] + 2 * rgba[j + 1] + rgba[j + 2]) >> 2;
@@ -62,7 +81,11 @@ export class MarkerDetector {
       if (v < low) low = v;
     }
     const contrast = this.options.minContrast ?? 75;
-    if (high - low < contrast) return null;
+    if (high - low < contrast) {
+      this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
+        pixelsScanned: width * height, detections: 0 };
+      return null;
+    }
     const threshold = (high + low) / 2;
     let best = 0, bestY = 0, bx = 0, by = 0;
     for (let y = 1; y < height - 1; y++) {
@@ -117,7 +140,11 @@ export class MarkerDetector {
         if (matches >= (this.options.minRingMatches ?? 29)) { best = r; bestY = vertical; bx = cx; by = cy; }
       }
     }
-    if (!best) return null;
+    if (!best) {
+      this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
+        pixelsScanned: width * height, detections: 0 };
+      return null;
+    }
     // Decode four asymmetric marks printed at known radial coordinates.
     // Search rotation and a small perspective-tolerant scale range.
     let rotation = 0;
