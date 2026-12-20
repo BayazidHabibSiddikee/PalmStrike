@@ -41,6 +41,61 @@ canvas {
   display: block;
 }
 
+.ps-startup-error {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 16px;
+  padding: clamp(28px, 8vw, 112px);
+  color: #fff4dc;
+  background: radial-gradient(ellipse at 75% 20%, #3e1d16 0, #15100e 48%, #090808 100%);
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+
+.ps-startup-error-brand {
+  margin: 0;
+  color: #f7dc9b;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.ps-startup-error h1 {
+  max-width: 720px;
+  margin: 0;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: clamp(30px, 5vw, 58px);
+  line-height: 1.1;
+}
+
+.ps-startup-error > p:not(.ps-startup-error-brand) {
+  max-width: 620px;
+  margin: 0;
+  color: #c7bca9;
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.ps-startup-error-reload {
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 0 24px;
+  border: 1px solid #f7dc9b;
+  border-radius: 8px;
+  color: #1a100b;
+  background: #f7dc9b;
+  font: 700 14px 'Space Grotesk', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.ps-startup-error-reload:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
 #ps-ui-root {
   position: fixed;
   inset: 0;

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
+import { describeStartupFailure } from '../src/startupError.ts';
 import { swordAttackMotionForState, wrestlingMotionForState } from '../src/vrmAvatar.ts';
 import { AIState, MoveType } from '../src/types.ts';
 import { GAME_PACKS } from '../src/platform/gamePack.ts';
@@ -20,6 +21,11 @@ test('unmirrored webcam labels map to stable anatomical sides', () => {
     ['right', 'left'],
     'a temporary duplicate handedness result should preserve identities across crossed hands',
   );
+});
+
+test('startup failures explain WebGL recovery and provide a generic load fallback', () => {
+  assert.match(describeStartupFailure(new Error('THREE.WebGLRenderer: Error creating WebGL context.')).body, /WebGL 2/);
+  assert.match(describeStartupFailure(new Error('asset request failed')).body, /reload the page/);
 });
 
 test('VRM hand targets stay on the correct side and within safe reach', () => {

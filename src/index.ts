@@ -84,6 +84,7 @@ import type { VrmAvatarController } from './vrmAvatar.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
 import type { BundledVrmModel } from './vrmLibrary.ts';
+import { showStartupFailure } from './startupError.ts';
 
 /** Interpolate angles along the shortest arc so rotation never spins the long way round. */
 function lerpAngle(from: number, to: number, t: number): number {
@@ -4532,5 +4533,7 @@ document.addEventListener('DOMContentLoaded', () => {
   xb.add(new PalmStrikeScript());
   xb.init(options).catch((err) => {
     console.error('PalmStrike initialization error:', err);
+    const root = document.getElementById('root');
+    if (root) showStartupFailure(root, err);
   });
 });
