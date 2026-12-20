@@ -90,7 +90,7 @@ test('bundled humanoid library contains all runtime motion clips with bone track
     assert.ok(clip, `missing ${name} clip`);
     assert.ok(clip.channels.length >= 20, `${name} should animate the humanoid skeleton`);
   }
-  assert.ok(readFileSync(new URL('../public/animations/kick.fbx', import.meta.url)).byteLength > 1_000_000);
+  assert.ok(readFileSync(new URL('../public/animations/melee-kick.fbx', import.meta.url)).byteLength < 500_000);
 });
 
 test('deployed hand tracking uses the pinned, self-hosted MediaPipe runtime and model', () => {

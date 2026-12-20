@@ -11,3 +11,5 @@ The source Last Bell README labels that project “Private — For personal use 
 Procedural combat poses remain the fallback when the animation asset fails to load. Webcam movement and the hand landmark overlay use frame-rate-aware smoothing. VRM arm targets are filtered before IK, with a shorter reach limit to keep a visible elbow bend and reduce joint flipping.
 
 Two separately sourced sword GLBs with embedded CC BY 4.0 metadata are included as optional stage props. There is no standalone shield mesh in the supplied downloads; the Sword and Shield ZIP contains animations only. Sword/Shield animation licensing remains unresolved because the archive has no license file.
+
+The Last Bell kick has static thigh tracks in Three.js. Wrestling now uses standing melee attack kick ver. 1 from the melee archive via FBXLoader. The supplied original remains under assets/reference.

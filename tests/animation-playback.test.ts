@@ -209,6 +209,9 @@ import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
 
 test('all bundled VRM skeletons transfer punch and footwork to raw skin joints', async () => {
   const library = await loadMotion('mixamo-humanoid');
+  const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+  const bytes = readFileSync(new URL('../public/animations/melee-kick.fbx', import.meta.url));
+  const kick = new FBXLoader().parse(Uint8Array.from(bytes).buffer, '');
   for (const model of BUNDLED_VRM_MODELS) {
     const data = readFileSync(new URL('../public' + model.url, import.meta.url));
     const json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
@@ -238,10 +241,12 @@ test('all bundled VRM skeletons transfer punch and footwork to raw skin joints',
     }
     for (const [name, mirror, joint] of [
       ['punch', false, 'rightLowerArm'], ['punch', true, 'leftLowerArm'],
+      ['kick', false, 'rightUpperLeg'],
       ['walk', false, 'leftLowerLeg'], ['walk', false, 'rightLowerLeg'],
     ] as const) {
-      const source = library.animations.find(clip => clip.name === name)!;
-      const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: library.scene, mirror });
+      const source = name === 'kick' ? kick.animations[0] : library.animations.find(clip => clip.name === name)!;
+      const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: name === 'kick' ? kick : library.scene, mirror });
+      assert.ok(clip.tracks.every(track => track.name.endsWith('.quaternion')));
       const mixer = new THREE.AnimationMixer(gltf.scene);
       mixer.clipAction(clip).play();
       const bone = humanoid.getRawBoneNode(joint);
@@ -260,4 +265,34 @@ test('all bundled VRM skeletons transfer punch and footwork to raw skin joints',
     }
     rig.dispose();
   }
+});
+
+test('fallback joints preserve anatomy, smooth loss and ground each boot', async () => {
+  const { FighterRig } = await import('../src/fighterRig.ts');
+  const { PLAYER_BASE_PALETTE } = await import('../src/constants.ts');
+  const texture = new THREE.Texture();
+  const create = () => new FighterRig(PLAYER_BASE_PALETTE, { fabricBump: texture, contactShadow: texture } as any);
+  for (const side of ['left', 'right'] as const) {
+    const rig = create();
+    const control = create();
+    control['time'] = rig['time']; // Match the idle breathing phase.
+    const other = side === 'left' ? 'right' : 'left';
+    const glove = (r: typeof rig, hand: typeof side) => r.getGloveWorldPosition(hand, new THREE.Vector3());
+    const hand = { valid: true, confidence: 1, pose: 'fist' as const, power: 0,
+      position: { x: 0.5, y: 0.16, z: 0.2 }, velocity: { x: 0, y: 0, z: 0 } };
+    rig.setTrackedHands({ left: null, right: null, [side]: hand });
+    for (let i = 0; i < 30; i++) { rig.update(1 / 60); control.update(1 / 60); }
+    assert.ok(glove(control, 'left').x > glove(control, 'right').x);
+    assert.ok(glove(rig, other).distanceTo(glove(control, other)) < 1e-6);
+    const before = glove(rig, side);
+    const distance = before.distanceTo(glove(control, side));
+    assert.ok(distance > 0.1);
+    rig.setTrackedHands(null);
+    rig.update(1 / 60);
+    assert.ok(before.distanceTo(glove(rig, side)) < distance / 2);
+    assert.ok(rig['contacts'][0].position.x > rig['contacts'][1].position.x);
+    rig.dispose();
+    control.dispose();
+  }
+  texture.dispose();
 });

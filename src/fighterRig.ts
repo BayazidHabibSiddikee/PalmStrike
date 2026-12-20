@@ -51,6 +51,8 @@ export class FighterRig {
   private readonly rightHip = new THREE.Group();
   private readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly shieldMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
+  private readonly footPosition = new THREE.Vector3();
+  private readonly contacts: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly shadowMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly telegraphHalo: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
 
@@ -93,7 +95,6 @@ export class FighterRig {
   private vrmLeftAnchor: THREE.Group | null = null;
   private vrmRightAnchor: THREE.Group | null = null;
   private vrmHipsAnchor: THREE.Group | null = null;
-  private readonly _lookVec = new THREE.Vector3();
 
   constructor(
     palette: FighterPalette,
@@ -199,6 +200,16 @@ export class FighterRig {
     this.shadowMesh.rotation.x = -Math.PI / 2;
     this.shadowMesh.position.y = 0.015;
     this.root.add(this.shadowMesh);
+    // Small independent occlusion patches fade as each ankle leaves the floor.
+    for (let i = 0; i < 2; i++) {
+      const material = shadowMat.clone();
+      this.ownedMaterials.push(material);
+      const contact = new THREE.Mesh(shadowGeo, material);
+      contact.rotation.x = -Math.PI / 2;
+      contact.scale.set(0.32, 0.46, 1);
+      this.contacts.push(contact);
+      this.root.add(contact);
+    }
 
     // Aura ring at feet
     const auraGeo = new THREE.RingGeometry(0.56, 0.7, 32);
@@ -458,8 +469,9 @@ export class FighterRig {
       );
     };
 
-    buildArm(this.leftShoulder, this.leftElbow, -1);
-    buildArm(this.rightShoulder, this.rightElbow, 1);
+    // Fighters face local +Z, so anatomical left is local +X.
+    buildArm(this.leftShoulder, this.leftElbow, 1);
+    buildArm(this.rightShoulder, this.rightElbow, -1);
 
     // Pack-specific 3D props & weapons attached to forearms/torso
     this.buildPackProps(addPart, metalMat, trimMat);
@@ -497,8 +509,8 @@ export class FighterRig {
       );
     };
 
-    buildLeg(this.leftHip, -1);
-    buildLeg(this.rightHip, 1);
+    buildLeg(this.leftHip, 1);
+    buildLeg(this.rightHip, -1);
 
     // Energy guard shield dome
     const shieldGeo = new THREE.SphereGeometry(0.82, 18, 14, 0, Math.PI, 0, Math.PI);
@@ -936,6 +948,21 @@ export class FighterRig {
     return out;
   }
 
+  private updateContacts(): void {
+    for (let i = 0; i < 2; i++) {
+      const patch = this.contacts[i];
+      const ankle = this.vrmAvatar?.getBoneNode(i === 0 ? 'leftFoot' : 'rightFoot');
+      patch.visible = !this.vrmAvatar || !!ankle;
+      if (!patch.visible) continue;
+      const pos = this.footPosition;
+      if (ankle) ankle.getWorldPosition(pos);
+      else (i === 0 ? this.leftHip : this.rightHip).localToWorld(pos.set(0, -0.81, 0.06));
+      this.root.worldToLocal(pos);
+      patch.position.set(pos.x, 0.017, pos.z);
+      patch.material.opacity = 0.68 * THREE.MathUtils.clamp(1 - (pos.y - 0.1) * 5, 0, 1);
+    }
+  }
+
   public setTrackedHands(hands: TrackedHands | null): void {
     this.trackedHands = hands;
   }
@@ -1270,8 +1297,24 @@ export class FighterRig {
         this.hitFlash = Math.max(0, this.hitFlash - dt * 5.2);
       }
       this.vrmAvatar.setHitFlash(this.hitFlash);
-      void this._lookVec;
+      this.updateContacts();
       return;
+    }
+
+    // Apply landmarks only to free arms. The normal pose damper also handles loss.
+    if (this.animState === 'idle' || this.animState === 'walk') {
+      const left = this.trackedHands?.left;
+      const right = this.trackedHands?.right;
+      if (left?.valid && left.confidence >= 0.5) {
+        lShX += THREE.MathUtils.clamp((left.position.y - 0.5) * 1.7, -0.65, 0.5);
+        lShY = THREE.MathUtils.clamp((0.35 - left.position.x) * 1.6, -0.52, 0.55);
+        lElX += THREE.MathUtils.clamp(left.position.z * 2, -0.25, 0.8);
+      }
+      if (right?.valid && right.confidence >= 0.5) {
+        rShX += THREE.MathUtils.clamp((right.position.y - 0.5) * 1.7, -0.65, 0.5);
+        rShY = THREE.MathUtils.clamp((0.65 - right.position.x) * 1.6, -0.55, 0.52);
+        rElX += THREE.MathUtils.clamp(right.position.z * 2, -0.25, 0.8);
+      }
     }
 
     // Ease all articulated joints through state changes so punches and guards
@@ -1298,6 +1341,7 @@ export class FighterRig {
 
     this.leftHip.rotation.x = dampAngle(this.leftHip.rotation.x, lHipX, poseBlend);
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
+    this.updateContacts();
 
     this.shieldMesh.visible = shieldVisible;
     if (shieldVisible) {

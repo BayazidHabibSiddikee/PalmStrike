@@ -5,7 +5,8 @@ This catalog records what the project includes and the release constraints found
 | Asset | Project use | Source and release status |
 | --- | --- | --- |
 | `public/animations/mixamo-humanoid.glb` | VRM retarget source for idle, walk, run, punch, slash and die | Exported from the user's `last_bell` project. Its README marks that project private/personal-use. The origin of these exact files needs confirmation before a public release. |
-| `public/animations/kick.fbx` | Retargeted kick action | User-supplied FBX from the same `last_bell` project; same personal-use note applies. |
+| `public/animations/melee-kick.fbx` | Wrestling heavy strike and finisher. Mixamo rig, 57 leg samples, peak forward extension at 38%. | Pro Melee Axe Pack, standing melee attack kick ver. 1.fbx. No license bundled. |
+| `assets/reference/kick.fbx` | Original Last Bell kick retained for reference. FBXLoader reads one key per leg. Excluded from deployment. | Same Last Bell restriction as above. |
 | `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (39 clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (49 clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/melee-axe-pack.glb` | Pro Wrestling unarmed idle, forward/backward walk and run, plus victory taunt; 47 clips total | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
@@ -26,3 +27,9 @@ The inspected animation packs contain 163 usable ZIP clips: Capoeira (39), Sword
 ## Animation license review
 
 Adobe's Mixamo FAQ says its characters and animations can be used royalty-free in games. Adobe's terms allow Content Files as part of an end product and prohibit distributing them as stand-alone files. The user's Last Bell README still says “Private — For personal use only,” so the precise origin/permission for these particular FBXs remains an unresolved release check. See [Adobe Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html) and [Adobe General Terms §3.6](https://www.adobe.com/legal/terms.html).
+
+## Release inventory
+
+See the [source archive listings and deployed clip names](ASSET_INVENTORY.md). The converted glTF libraries use glTF's meter and Y-up convention. Runtime playback transfers rotations to normalized humanoid joints while gameplay owns fighter displacement. Do not apply an additional FBX centimeter conversion to those GLBs.
+
+The melee ZIP contains a single set1_outline FBX and separate texture maps. Its contents lack a redistribution grant and verified individual grip transforms. It is excluded from the equipment pool. The two playable swords come from standalone GLBs. The animation archives supply motion, not weapon geometry. The empty smb_ep archive could not be inspected.

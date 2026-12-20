@@ -6,6 +6,7 @@ on:
       - main
       - "release/**"
       - "codex/**"
+      - "feature/**"
   pull_request:
     branches:
       - main
@@ -55,6 +56,9 @@ jobs:
             if curl --fail --silent http://127.0.0.1:4173/api/health > /tmp/palmstrike-health.json; then
               cat /tmp/palmstrike-health.json
               curl --fail --silent http://127.0.0.1:4173/ | grep -q "PalmStrike"
+              for asset in animations/melee-kick.fbx animations/{mixamo-humanoid,combat-extras,capoeira-pack,sword-shield-pack,melee-axe-pack}.glb weapons/{chevalier,soulsucker}-sword.glb vrm/{long-hair,dress-style,retro-26,space-suit}.vrm models/village-dojo.glb; do
+                curl --fail --silent "http://127.0.0.1:4173/$asset" | cmp - "public/$asset"
+              done
               curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/hand_landmarker.task
               curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/wasm/vision_wasm_internal.wasm
               exit 0

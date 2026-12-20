@@ -415,7 +415,7 @@ export class VrmAvatarController {
     try {
       if (!VrmAvatarController.kickMotionPromise) {
         const request = new FBXLoader().loadAsync(
-          new URL('/animations/kick.fbx', window.location.href).toString(),
+          new URL('/animations/melee-kick.fbx', window.location.href).toString(),
         );
         VrmAvatarController.kickMotionPromise = request;
         void request.catch(() => {
@@ -424,7 +424,11 @@ export class VrmAvatarController {
       }
       const kickFbx = await VrmAvatarController.kickMotionPromise;
       if (this.disposed || !this.motionMixer) return;
-      const kickSource = kickFbx.animations[0];
+      const kickSource = kickFbx.animations.find(clip =>
+        clip.duration > 0 && ['LeftUpLeg', 'RightUpLeg', 'LeftArm', 'RightArm'].every(bone =>
+          clip.tracks.some(track => track.name.endsWith(bone + '.quaternion') && track.times.length > 1),
+        ),
+      );
       if (kickSource) {
         const kickClip = retargetAnimationClipToVrm(kickSource, this.vrm, { sourceRig: kickFbx });
         if (kickClip.tracks.length > 0) this.motionActions.set('kick', this.motionMixer.clipAction(kickClip));
@@ -452,7 +456,7 @@ export class VrmAvatarController {
           .finally(() => this.pendingPackMotions.delete(packId)));
       }
     }
-    if (!this.requestedKick && (packId === 'wrestling_brawl' || packId === 'sorcery_clash')) {
+    if (!this.requestedKick && packId === 'wrestling_brawl') {
       void this.loadKick();
     }
     const motion = this.motionForState(animState, moveSpeed, packId, moveX, moveZ, boss);
