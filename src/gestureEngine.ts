@@ -654,8 +654,8 @@ export class GestureEngine {
       .sort((a,b) => Math.hypot(a.x-leftGrip!.x,a.y-leftGrip!.y)-Math.hypot(b.x-leftGrip!.x,b.y-leftGrip!.y))[0] ?? null;
     const rightCandidates = tags.filter(tag => tag !== leftTag && rightGrip && Math.hypot(tag.x-rightGrip.x, tag.y-rightGrip.y) <= 0.27);
     const rightTag = rightCandidates.sort((a,b) => Math.hypot(a.x-rightGrip!.x,a.y-rightGrip!.y)-Math.hypot(b.x-rightGrip!.x,b.y-rightGrip!.y))[0] ?? null;
-    const leftMarker = this.leftMarkerTracker.update(leftTag, leftGrip, null, now);
-    const rightMarker = this.rightMarkerTracker.update(rightTag, null, rightGrip, now);
+    const leftMarker = this.leftMarkerTracker.update(leftTag, leftGrip, rightGrip, now);
+    const rightMarker = this.rightMarkerTracker.update(rightTag, leftGrip, rightGrip, now);
     if (leftMarker && (leftMarker.confidence ?? 0) < 0.7) leftMarker.weaponId = undefined;
     if (rightMarker && (rightMarker.confidence ?? 0) < 0.7) rightMarker.weaponId = undefined;
     const marker = leftMarker?.swing ? leftMarker : rightMarker?.swing ? rightMarker : leftMarker ?? rightMarker;

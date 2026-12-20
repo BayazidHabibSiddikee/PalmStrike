@@ -147,6 +147,16 @@ test('marker tracking preserves hand and weapon identity through brief occlusion
   assert.equal(tracker.update(null, null, null, 501), null);
 });
 
+test('marker association keeps anatomical hand identity through a wrist crossing and switches after clear separation', () => {
+  const tracker = new MarkerTracker();
+  const marker = (x: number) => ({ x, y: 0.5, radius: 0.04, weaponId: 'chevalier_sword' as const });
+  const grip = (x: number) => ({ x, y: 0.5, confidence: 0.95 });
+  assert.equal(tracker.update(marker(0.40), grip(0.42), grip(0.65), 0)?.side, 'left');
+  assert.equal(tracker.update(marker(0.48), grip(0.49), grip(0.51), 50)?.side, 'left');
+  assert.equal(tracker.update(marker(0.50), grip(0.49), grip(0.51), 100)?.side, 'left');
+  assert.equal(tracker.update(marker(0.59), grip(0.66), grip(0.60), 150)?.side, 'right');
+});
+
 for (const side of ['left', 'right'] as const) {
   test(side + ' weapon requires stable registration, releases after loss and rejects ambiguous grips', () => {
     const tracker = new MarkerTracker();
@@ -161,6 +171,8 @@ for (const side of ['left', 'right'] as const) {
     assert.equal(tracker.update(null, null, null, 300)?.swing, false);
     assert.equal(tracker.update(null, null, null, 521), null);
     assert.equal(sample(576, 0.45)?.swing, false);
-    assert.equal(tracker.update({ x: 0.5, y: 0.5, radius: 0.05 }, hand, hand, 631), null);
+    const ambiguous = tracker.update({ x: 0.5, y: 0.5, radius: 0.05 }, hand, hand, 631);
+    assert.equal(ambiguous?.side, side);
+    assert.equal(ambiguous?.swing, false);
   });
 }

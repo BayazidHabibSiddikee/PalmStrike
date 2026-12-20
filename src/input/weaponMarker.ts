@@ -207,8 +207,11 @@ export class MarkerTracker {
     const distance = (grip: MarkerGrip | null) => grip && grip.confidence >= 0.65
       ? Math.hypot(detectedPoint.x - grip.x, detectedPoint.y - grip.y) : Infinity;
     const l = distance(left), r = distance(right);
-    if (Math.min(l, r) > 0.27 || Math.abs(l - r) < 0.045) { this.reset(); return null; }
-    const side = l < r ? 'left' : 'right';
+    if (Math.min(l, r) > 0.27) { this.reset(); return null; }
+    // Preserve established anatomical identity while both wrists are nearly
+    // equidistant. A clear separation can still transfer the marker.
+    if (Math.abs(l - r) < 0.045 && !this.last) return null;
+    const side = Math.abs(l - r) < 0.045 ? this.last!.side : l < r ? 'left' : 'right';
     this.filtered = this.filtered
       ? { ...detectedPoint, x: this.filtered.x + (detectedPoint.x - this.filtered.x) * 0.42,
           y: this.filtered.y + (detectedPoint.y - this.filtered.y) * 0.42,

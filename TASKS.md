@@ -13,7 +13,7 @@
 - [x] Stop polling and surface recovery status when an active camera video track ends.
 - [x] Centralize camera permission, missing-device and constraint error mapping and test browser names.
 - [x] Track up to two marker detections independently on anatomical hands and show both in the debug preview.
-- [ ] Validate multi-marker identity continuity through hand crossings and real-camera occlusions. A configurable 220 ms marker-loss grace now preserves the last hand and weapon briefly, then expires stale attachment state.
+- [ ] Validate multi-marker identity continuity through hand crossings and real-camera occlusions. A configurable 220 ms loss grace and established-side hysteresis now retain brief hand identity; physical crossing and camera validation remain open.
 - [ ] Benchmark latency and validate print distance, lighting, blur and partial occlusion.
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
 - [x] Evaluate current markerless model options against licences, size, browser support, class labels and published latency. No generic model can recognize swords; do not integrate without a rights-cleared dataset and target-device measurements. See `docs/MARKERLESS_MODEL_EVALUATION.md`.
