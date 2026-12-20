@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
-import { MoveType } from '../src/types.ts';
+import { AIState, MoveType } from '../src/types.ts';
 import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
 import { chooseStageWeapon, nextWeaponId, stableRunSeed, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
@@ -129,4 +129,39 @@ test('seeded AI decisions are replayable for the same observed player pattern', 
     const b = replay.update(1 / 60, 2.1, 0.72, frame < 90, false);
     assert.deepEqual(a, b);
   }
+});
+
+test('AI adapts defense to repeated punch sides and breaks sustained blocking', () => {
+  const guardChoice = (moves: MoveType[]) => {
+    const ai = new CombatAI();
+    ai.reset(3);
+    ai.setSeed(1);
+    for (const move of moves) ai.recordPlayerMove(move);
+    for (let frame = 0; frame < 500; frame++) {
+      const decision = ai.update(1 / 60, 2, 0.8, false, false);
+      if (decision.state === AIState.DEFEND) return decision.move;
+    }
+    return MoveType.NONE;
+  };
+  assert.equal(
+    guardChoice([MoveType.LEFT_PUNCH, MoveType.LEFT_PUNCH, MoveType.LEFT_PUNCH, MoveType.LEFT_PUNCH]),
+    MoveType.STRONG_GUARD,
+  );
+  assert.equal(
+    guardChoice([MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH, MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH]),
+    MoveType.BLOCK,
+  );
+
+  const antiTurtle = new CombatAI();
+  antiTurtle.reset(3);
+  antiTurtle.setSeed(1);
+  let guardBreakTelegraphed = false;
+  for (let frame = 0; frame < 180; frame++) {
+    const decision = antiTurtle.update(1 / 60, 2, 0.8, true, false);
+    if (decision.state === AIState.TELEGRAPH && decision.move === MoveType.HEAVY_STRIKE) {
+      guardBreakTelegraphed = true;
+      break;
+    }
+  }
+  assert.equal(guardBreakTelegraphed, true);
 });
