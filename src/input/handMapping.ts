@@ -11,6 +11,28 @@ export function anatomicalSideFromMediaPipe(categoryName: string): AnatomicalHan
   return categoryName.toLowerCase() === 'left' ? 'right' : 'left';
 }
 
+/** Resolve MediaPipe labels, retaining tracked identities if both labels briefly collapse to one. */
+export function assignAnatomicalHandSides(
+  labels: readonly string[],
+  previewXs: readonly number[],
+  previousPreviewX?: Partial<Record<AnatomicalHandSide, number>>,
+): AnatomicalHandSide[] {
+  const sides = labels.map(anatomicalSideFromMediaPipe);
+  if (sides.length !== 2 || sides[0] !== sides[1]) return sides;
+
+  const leftX = previousPreviewX?.left;
+  const rightX = previousPreviewX?.right;
+  if (Number.isFinite(leftX) && Number.isFinite(rightX)) {
+    const directCost = Math.abs(previewXs[0]! - leftX!) + Math.abs(previewXs[1]! - rightX!);
+    const swappedCost = Math.abs(previewXs[1]! - leftX!) + Math.abs(previewXs[0]! - rightX!);
+    return directCost <= swappedCost ? ['left', 'right'] : ['right', 'left'];
+  }
+
+  return previewXs[0]! <= previewXs[1]!
+    ? ['left', 'right']
+    : ['right', 'left'];
+}
+
 export interface VrmHandTarget {
   x: number;
   y: number;

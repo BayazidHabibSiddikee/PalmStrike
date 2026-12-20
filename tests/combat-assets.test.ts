@@ -3,12 +3,19 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
 import { MoveType } from '../src/types.ts';
-import { anatomicalSideFromMediaPipe, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
+import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
 import { chooseStageWeapon, nextWeaponId, stableRunSeed, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
 test('unmirrored webcam labels map to stable anatomical sides', () => {
   assert.equal(anatomicalSideFromMediaPipe('Left'), 'right');
   assert.equal(anatomicalSideFromMediaPipe('Right'), 'left');
+  assert.deepEqual(assignAnatomicalHandSides(['Left', 'Right'], [0.2, 0.8]), ['right', 'left']);
+  assert.deepEqual(assignAnatomicalHandSides(['Right', 'Right'], [0.2, 0.8]), ['left', 'right']);
+  assert.deepEqual(
+    assignAnatomicalHandSides(['Right', 'Right'], [0.2, 0.8], { left: 0.8, right: 0.2 }),
+    ['right', 'left'],
+    'a temporary duplicate handedness result should preserve identities across crossed hands',
+  );
 });
 
 test('VRM hand targets stay on the correct side and within safe reach', () => {

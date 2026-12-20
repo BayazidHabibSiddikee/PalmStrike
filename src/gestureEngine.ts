@@ -11,7 +11,7 @@ import {
   HandPose,
   MoveType,
 } from './types.ts';
-import { anatomicalSideFromMediaPipe } from './input/handMapping.ts';
+import { assignAnatomicalHandSides } from './input/handMapping.ts';
 
 interface HandHistory {
   rawX: number;
@@ -404,24 +404,19 @@ export class GestureEngine {
 
     // MediaPipe assumes mirrored selfie input; convert labels to anatomy here.
     // Detection uses the raw camera frame, while only the visible preview mirrors.
-    const assigned: Array<{ side: 'Left' | 'Right'; lm: NormalizedLandmark[] }> = hands.map(
-      (lm, i) => {
-        const rawCat = handedness[i]?.[0]?.categoryName ?? 'Right';
-        const side: 'Left' | 'Right' = anatomicalSideFromMediaPipe(rawCat) === 'left' ? 'Left' : 'Right';
-        return { side, lm };
+    const previewXs = hands.map((landmarks) => 1 - landmarks[9].x);
+    const resolvedSides = assignAnatomicalHandSides(
+      hands.map((_, index) => handedness[index]?.[0]?.categoryName ?? 'Right'),
+      previewXs,
+      {
+        left: this.prevHands.get('Left')?.rawX,
+        right: this.prevHands.get('Right')?.rawX,
       },
     );
-    if (assigned.length === 2 && assigned[0].side === assigned[1].side) {
-      const m0 = 1 - assigned[0].lm[9].x;
-      const m1 = 1 - assigned[1].lm[9].x;
-      if (m0 <= m1) {
-        assigned[0].side = 'Left';
-        assigned[1].side = 'Right';
-      } else {
-        assigned[0].side = 'Right';
-        assigned[1].side = 'Left';
-      }
-    }
+    const assigned = hands.map((lm, index) => ({
+      side: resolvedSides[index] === 'left' ? 'Left' as const : 'Right' as const,
+      lm,
+    }));
 
     const displayDt = this.lastDisplayFrameMs > 0
       ? Math.min(0.1, Math.max(0.001, (now - this.lastDisplayFrameMs) / 1000))
