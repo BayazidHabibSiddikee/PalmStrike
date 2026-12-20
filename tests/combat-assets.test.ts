@@ -166,6 +166,7 @@ test('wrestling brawl uses the supplied unarmed melee locomotion clips', () => {
   assert.equal(wrestlingMotionForState('walk', 0.4, -0.5), 'brawl:unarmed_walk_back');
   assert.equal(wrestlingMotionForState('walk', 1.1, 0), 'brawl:unarmed_run_forward');
   assert.equal(wrestlingMotionForState('victory', 0, 0), 'brawl:standing_taunt_chest_thump');
+  assert.equal(wrestlingMotionForState('special', 0, 0), 'extra:fist_fight_a');
   assert.equal(wrestlingMotionForState('left_punch', 0, 0), null);
   const bytes = readFileSync(new URL('../public/animations/melee-axe-pack.glb', import.meta.url));
   const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as { animations: Array<{ name: string }> };

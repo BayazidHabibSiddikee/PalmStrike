@@ -32,6 +32,7 @@ export function swordAttackMotionForState(state: VrmAnimState): string | null {
 export function wrestlingMotionForState(state: VrmAnimState, speed: number, moveZ: number): string | null {
   if (state === 'ko') return 'die';
   if (state === 'victory') return 'brawl:standing_taunt_chest_thump';
+  if (state === 'special') return 'extra:fist_fight_a';
   if (state === 'walk') {
     if (moveZ < -0.16) return speed > 0.76 ? 'brawl:unarmed_run_back' : 'brawl:unarmed_walk_back';
     return speed > 0.76 ? 'brawl:unarmed_run_forward' : 'brawl:unarmed_walk_forward';
@@ -470,7 +471,7 @@ export class VrmAvatarController {
       : packId === 'sword_duel'
         ? ['sword', 'axe']
         : packId === 'wrestling_brawl'
-          ? ['axe']
+          ? ['axe', 'extras']
           : [];
     if (libraryKeys.length === 0) return;
     const loader = new GLTFLoader();
@@ -498,7 +499,7 @@ export class VrmAvatarController {
     const allowed = packId === 'hand_combat'
       ? new Set(['ginga_forward', 'ginga_backward', 'ginga_sideways_1', 'ginga_sideways_2', 'armada', 'armada_to_esquiva', 'bencao', 'esquiva_1', 'meia_lua_de_compasso', 'martelo_2', 'rasteira_1', 'capoeira_standalone', 'dying', 'taunt', 'fist_fight_a'])
       : packId === 'wrestling_brawl'
-        ? new Set(['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward', 'unarmed_run_back', 'standing_taunt_chest_thump'])
+        ? new Set(['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward', 'unarmed_run_back', 'standing_taunt_chest_thump', 'fist_fight_a'])
         : new Set(['sword_and_shield_idle', 'sword_and_shield_walk', 'sword_and_shield_walk_variant_2', 'sword_and_shield_run', 'sword_and_shield_run_variant_2', 'sword_and_shield_strafe', 'sword_and_shield_strafe_variant_2', 'sword_and_shield_slash', 'sword_and_shield_slash_variant_2', 'sword_and_shield_slash_variant_3', 'sword_and_shield_attack', 'sword_and_shield_block', 'sword_and_shield_block_idle', 'sword_and_shield_impact', 'sword_and_shield_kick', 'sword_and_shield_death', 'sword_and_shield_turn', 'standing_melee_attack_backhand', 'standing_melee_attack_downward', 'standing_melee_attack_horizontal', 'standing_melee_attack_360_high', 'standing_melee_attack_360_low', 'standing_melee_combo_attack_ver_1', 'standing_melee_combo_attack_ver_2', 'standing_melee_combo_attack_ver_3', 'standing_block_idle', 'standing_block_react_large', 'standing_react_large_from_left', 'standing_react_large_from_right', 'standing_react_large_gut', 'standing_idle', 'standing_walk_forward', 'standing_walk_back', 'standing_walk_left', 'standing_walk_right', 'standing_run_forward', 'standing_run_back']);
     for (let index = 0; index < libraries.length; index++) {
       const library = libraries[index];
@@ -507,7 +508,7 @@ export class VrmAvatarController {
         if (!allowed.has(sourceKey)) continue;
         const prefix = packId === 'hand_combat'
           ? (index === 0 ? 'capoeira' : 'extra')
-          : packId === 'wrestling_brawl' ? 'brawl' : index === 0 ? 'sword' : 'axe';
+          : packId === 'wrestling_brawl' ? (index === 0 ? 'brawl' : 'extra') : index === 0 ? 'sword' : 'axe';
         const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
         if (clip.tracks.length === 0) continue;
         const action = this.motionMixer.clipAction(clip);
