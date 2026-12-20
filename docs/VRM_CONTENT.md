@@ -10,3 +10,5 @@ The Character Studio ships four real VRM 0.x files. It downloads each model only
 | Space Suit | space suit | siroihakumai | `public/vrm/space-suit.vrm` |
 
 Each source file embeds a VRoid Hub permission URL with redistribution, modification, commercial use, and violent expression allowed; credit is marked unnecessary. Keep the embedded metadata with the models when distributing the game.
+
+Full source models are preserved in `assets/vrm`. Run `node scripts/pack-avatars.mjs` with FFmpeg installed to rebuild the 512-pixel texture editions served from `public/vrm`. Tests compare the non-image buffers, extensions, materials, meshes, color channels and skeletons against the originals. Saved custom avatars remain unchanged.
