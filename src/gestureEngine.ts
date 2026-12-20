@@ -64,7 +64,8 @@ export class GestureEngine {
   private previousDetectionMs = -Infinity;
   private style = FighterStyleId.BOXING;
   private useMarker = false;
-  private readonly tracker = new MarkerTracker();
+  private readonly leftMarkerTracker = new MarkerTracker();
+  private readonly rightMarkerTracker = new MarkerTracker();
   private detector?: MarkerDetector;
   private markerCtx?: CanvasRenderingContext2D | null;
   private lastMarkerTime = -Infinity;
@@ -73,12 +74,13 @@ export class GestureEngine {
     if (this.style === style && this.useMarker === swords) return;
     this.style = style;
     this.useMarker = swords;
-    this.tracker.reset();
+    this.leftMarkerTracker.reset();
+    this.rightMarkerTracker.reset();
     this.lastMarkerTime = -Infinity;
   }
 
-  private readMarker(): MarkerPoint | null {
-    if (!this.useMarker) return null;
+  private readMarkers(): MarkerPoint[] {
+    if (!this.useMarker) return [];
     if (!this.detector) {
       this.detector = new MarkerDetector();
       const canvas = document.createElement('canvas');
@@ -86,13 +88,13 @@ export class GestureEngine {
       canvas.height = this.detector.height;
       this.markerCtx = canvas.getContext('2d', { willReadFrequently: true });
     }
-    if (!this.markerCtx) return null;
+    if (!this.markerCtx) return [];
     const { width, height } = this.detector;
     try {
       this.markerCtx.drawImage(this.video, 0, 0, width, height);
-      return this.detector.detect(this.markerCtx.getImageData(0, 0, width, height).data);
+      return this.detector.detectAll(this.markerCtx.getImageData(0, 0, width, height).data, 2);
     } catch {
-      return null;
+      return [];
     }
   }
 
@@ -300,7 +302,8 @@ export class GestureEngine {
     this.stopStreamOnly();
     this.prevHands.clear();
     this.displayLandmarks.clear();
-    this.tracker.reset();
+    this.leftMarkerTracker.reset();
+    this.rightMarkerTracker.reset();
     this.setStatus('unavailable', 'Camera Disconnected');
   }
 
@@ -330,7 +333,8 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
-    this.tracker.reset();
+    this.leftMarkerTracker.reset();
+    this.rightMarkerTracker.reset();
     this.lastMarkerTime = -Infinity;
     this.lastPunchTime = -Infinity;
     this.leftArmed = this.rightArmed = true;
@@ -643,12 +647,19 @@ export class GestureEngine {
         )
       : 0;
 
-    const tag = this.useMarker && !inferred && (leftLm || rightLm) ? this.readMarker() : null;
-    const marker = this.tracker.update(tag,
-      leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence },
-      rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence }, now);
-    if (marker && (marker.confidence ?? 0) < 0.7) marker.weaponId = undefined;
-    if (tag) this.lastMarkerTime = now;
+    const tags = this.useMarker && !inferred && (leftLm || rightLm) ? this.readMarkers() : [];
+    const leftGrip = leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence };
+    const rightGrip = rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence };
+    const leftTag = tags.filter(tag => leftGrip && Math.hypot(tag.x-leftGrip.x, tag.y-leftGrip.y) <= 0.27)
+      .sort((a,b) => Math.hypot(a.x-leftGrip!.x,a.y-leftGrip!.y)-Math.hypot(b.x-leftGrip!.x,b.y-leftGrip!.y))[0] ?? null;
+    const rightCandidates = tags.filter(tag => tag !== leftTag && rightGrip && Math.hypot(tag.x-rightGrip.x, tag.y-rightGrip.y) <= 0.27);
+    const rightTag = rightCandidates.sort((a,b) => Math.hypot(a.x-rightGrip!.x,a.y-rightGrip!.y)-Math.hypot(b.x-rightGrip!.x,b.y-rightGrip!.y))[0] ?? null;
+    const leftMarker = this.leftMarkerTracker.update(leftTag, leftGrip, null, now);
+    const rightMarker = this.rightMarkerTracker.update(rightTag, null, rightGrip, now);
+    if (leftMarker && (leftMarker.confidence ?? 0) < 0.7) leftMarker.weaponId = undefined;
+    if (rightMarker && (rightMarker.confidence ?? 0) < 0.7) rightMarker.weaponId = undefined;
+    const marker = leftMarker?.swing ? leftMarker : rightMarker?.swing ? rightMarker : leftMarker ?? rightMarker;
+    if (tags.length) this.lastMarkerTime = now;
     const markerMode = now - this.lastMarkerTime < 220;
     if (marker?.side === 'left') leftPower = marker.speed / 0.84;
     if (marker?.side === 'right') rightPower = marker.speed / 0.84;
@@ -798,7 +809,7 @@ export class GestureEngine {
               velocity: leftVelocity,
               pose: leftPose,
               intent: leftIntent,
-              marker: marker?.side === 'left' ? marker : undefined,
+              marker: leftMarker ?? undefined,
               power: leftPower,
               confidence: leftConfidence,
               valid: leftConfidence >= 0.35,
@@ -814,7 +825,7 @@ export class GestureEngine {
               velocity: rightVelocity,
               pose: rightPose,
               intent: rightIntent,
-              marker: marker?.side === 'right' ? marker : undefined,
+              marker: rightMarker ?? undefined,
               power: rightPower,
               confidence: rightConfidence,
               valid: rightConfidence >= 0.35,

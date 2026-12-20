@@ -121,7 +121,7 @@ test('a marker slash uses the registered hand and cannot double-fire as a punch'
   for (const side of ['left', 'right'] as const) {
     const { frame, edges, engine } = gestures(FighterStyleId.BOXING, true);
     let point: {x: number; y: number; radius: number} | null = { x: 0.45, y: 0.45, radius: 0.05 };
-    engine['readMarker'] = () => point;
+    engine['readMarkers'] = () => point ? [point] : [];
     const label = side === 'left' ? 'Right' : 'Left';
     frame(0, [label, 0.44, 0.6, 0]);
     frame(110, [label, 0.44, 0.6, 0]);
@@ -132,6 +132,21 @@ test('a marker slash uses the registered hand and cannot double-fire as a punch'
     frame(200, [label, 0.43, 0.6, 0]);
     assert.deepEqual(edges, [side === 'left' ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH]);
   }
+});
+
+test('two marker identities attach to separate anatomical hands', () => {
+  const { frame, engine } = gestures(FighterStyleId.BOXING, true);
+  const tags = [
+    { x: 0.34, y: 0.6, radius: 0.05, weaponId: 'chevalier_sword' as const, confidence: 0.9, rotation: 0.2 },
+    { x: 0.66, y: 0.6, radius: 0.05, weaponId: 'soulsucker_sword' as const, confidence: 0.9, rotation: 1.1 },
+  ];
+  engine['readMarkers'] = () => tags;
+  let snap = frame(0, ['Right', 0.34, 0.6, 0], ['Left', 0.66, 0.6, 0]);
+  assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
+  assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
+  snap = frame(100, ['Left', 0.66, 0.6, 0], ['Right', 0.34, 0.6, 0]);
+  assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
+  assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
 });
 
 test('a missing frame cannot rearm a continuing punch on either side', () => {
