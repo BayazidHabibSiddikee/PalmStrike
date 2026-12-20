@@ -98,6 +98,12 @@ export function buildArenaEnvironment(
   unlockedArenas: ArenaId[],
 ): BuiltArena {
   const cfg = ARENAS[arenaId];
+  let scenerySeed = 0x811c9dc5;
+  for (const char of arenaId) scenerySeed = Math.imul(scenerySeed ^ char.charCodeAt(0), 0x01000193) >>> 0;
+  const random = (): number => {
+    scenerySeed = (Math.imul(scenerySeed, 1664525) + 1013904223) >>> 0;
+    return scenerySeed / 0x100000000;
+  };
   const group = new THREE.Group();
   let disposed = false;
   const importedAssets: THREE.Object3D[] = [];
@@ -448,11 +454,11 @@ export function buildArenaEnvironment(
     const peaks = new THREE.InstancedMesh(peakGeo, peakMat, peakCount);
     for (let i = 0; i < peakCount; i++) {
       const a = (i / peakCount) * Math.PI * 2;
-      const dist = 28 + Math.random() * 12;
-      const h = 0.7 + Math.random() * 0.95;
+      const dist = 28 + random() * 12;
+      const h = 0.7 + random() * 0.95;
       dummy.position.set(Math.cos(a) * dist, 7 * h, Math.sin(a) * dist);
-      dummy.rotation.set(0, Math.random() * Math.PI, 0);
-      dummy.scale.set(1 + Math.random() * 0.5, h, 1 + Math.random() * 0.5);
+      dummy.rotation.set(0, random() * Math.PI, 0);
+      dummy.scale.set(1 + random() * 0.5, h, 1 + random() * 0.5);
       dummy.updateMatrix();
       peaks.setMatrixAt(i, dummy.matrix);
     }
@@ -468,11 +474,11 @@ export function buildArenaEnvironment(
     ambientDrifter.frustumCulled = false;
     for (let i = 0; i < petalCount; i++) {
       drifterData.push({
-        x: (Math.random() - 0.5) * 18,
-        y: 0.8 + Math.random() * 7.5,
-        z: (Math.random() - 0.5) * 18,
-        spd: 0.45 + Math.random() * 0.65,
-        phase: Math.random() * Math.PI * 2,
+        x: (random() - 0.5) * 18,
+        y: 0.8 + random() * 7.5,
+        z: (random() - 0.5) * 18,
+        spd: 0.45 + random() * 0.65,
+        phase: random() * Math.PI * 2,
       });
     }
     group.add(ambientDrifter);
@@ -534,10 +540,10 @@ export function buildArenaEnvironment(
     const islands = new THREE.InstancedMesh(islGeo, islMat, islCount);
     for (let i = 0; i < islCount; i++) {
       const a = (i / islCount) * Math.PI * 2;
-      const dist = 20 + Math.random() * 14;
-      const s = 0.7 + Math.random() * 0.9;
-      dummy.position.set(Math.cos(a) * dist, 1.8 + Math.random() * 5.2, Math.sin(a) * dist);
-      dummy.rotation.set(Math.PI, Math.random() * Math.PI, 0);
+      const dist = 20 + random() * 14;
+      const s = 0.7 + random() * 0.9;
+      dummy.position.set(Math.cos(a) * dist, 1.8 + random() * 5.2, Math.sin(a) * dist);
+      dummy.rotation.set(Math.PI, random() * Math.PI, 0);
       dummy.scale.set(s, s * 0.7, s);
       dummy.updateMatrix();
       islands.setMatrixAt(i, dummy.matrix);
@@ -552,11 +558,11 @@ export function buildArenaEnvironment(
     ambientDrifter.frustumCulled = false;
     for (let i = 0; i < moteCount; i++) {
       drifterData.push({
-        x: (Math.random() - 0.5) * 18,
-        y: Math.random() * 7.2,
-        z: (Math.random() - 0.5) * 18,
-        spd: 0.55 + Math.random() * 0.75,
-        phase: Math.random() * Math.PI * 2,
+        x: (random() - 0.5) * 18,
+        y: random() * 7.2,
+        z: (random() - 0.5) * 18,
+        spd: 0.55 + random() * 0.75,
+        phase: random() * Math.PI * 2,
       });
     }
     group.add(ambientDrifter);
@@ -570,11 +576,11 @@ export function buildArenaEnvironment(
     const monos = new THREE.InstancedMesh(monoGeo, monoMat, monoCount);
     for (let i = 0; i < monoCount; i++) {
       const a = (i / monoCount) * Math.PI * 2;
-      const dist = 10.5 + Math.random() * 14;
-      const h = 0.75 + Math.random() * 1.15;
+      const dist = 10.5 + random() * 14;
+      const h = 0.75 + random() * 1.15;
       dummy.position.set(Math.cos(a) * dist, 3.0 * h, Math.sin(a) * dist);
-      dummy.rotation.set((Math.random() - 0.5) * 0.18, Math.random() * Math.PI, (Math.random() - 0.5) * 0.18);
-      dummy.scale.set(0.8 + Math.random() * 0.8, h, 0.8 + Math.random() * 0.8);
+      dummy.rotation.set((random() - 0.5) * 0.18, random() * Math.PI, (random() - 0.5) * 0.18);
+      dummy.scale.set(0.8 + random() * 0.8, h, 0.8 + random() * 0.8);
       dummy.updateMatrix();
       monos.setMatrixAt(i, dummy.matrix);
     }
@@ -609,11 +615,11 @@ export function buildArenaEnvironment(
     ambientDrifter.frustumCulled = false;
     for (let i = 0; i < emberCount; i++) {
       drifterData.push({
-        x: (Math.random() - 0.5) * 16,
-        y: Math.random() * 6.5,
-        z: (Math.random() - 0.5) * 16,
-        spd: 0.55 + Math.random() * 0.9,
-        phase: Math.random() * Math.PI * 2,
+        x: (random() - 0.5) * 16,
+        y: random() * 6.5,
+        z: (random() - 0.5) * 16,
+        spd: 0.55 + random() * 0.9,
+        phase: random() * Math.PI * 2,
       });
     }
     group.add(ambientDrifter);
