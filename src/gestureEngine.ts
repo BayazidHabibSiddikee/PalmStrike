@@ -942,8 +942,8 @@ export class GestureEngine {
     }
 
     const grips = this.lastSnapshot.trackedHands;
-    const marker = grips.left?.marker ?? grips.right?.marker;
-    if (marker) {
+    const markers = [grips.left?.marker, grips.right?.marker].filter((marker): marker is NonNullable<typeof marker> => !!marker);
+    for (const [index, marker] of markers.entries()) {
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -965,9 +965,12 @@ export class GestureEngine {
       const markerText = `${markerName} ${(100 * (marker.confidence ?? 0)).toFixed(0)}% · ${((marker.rotation ?? 0) * 180 / Math.PI).toFixed(0)}°`;
       ctx.font = 'bold 9px monospace';
       ctx.fillStyle = 'rgba(0,0,0,0.78)';
-      ctx.fillRect(4, h - 25, Math.min(w - 8, ctx.measureText(markerText).width + 8), 13);
+      const textWidth = Math.min(w - 8, ctx.measureText(markerText).width + 8);
+      const textX = Math.max(4, Math.min(w - textWidth - 4, marker.x * w - textWidth / 2));
+      const textY = h - 25 - index * 15;
+      ctx.fillRect(textX, textY, textWidth, 13);
       ctx.fillStyle = marker.weaponId ? '#ffd166' : '#f3a36b';
-      ctx.fillText(markerText, 8, h - 15, w - 16);
+      ctx.fillText(markerText, textX + 4, textY + 10, textWidth - 8);
     }
 
     ctx.font = 'bold 10px monospace';
