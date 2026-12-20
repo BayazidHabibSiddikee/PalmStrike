@@ -11,7 +11,8 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "test": "node --import tsx --test tests/*.test.ts",
-    "check:bundle": "node scripts/check-bundle-size.mjs"
+    "check:bundle": "node scripts/check-bundle-size.mjs",
+    "check:deployed-worker": "node scripts/check-deployed-worker.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-simd-compat": "^0.19.3",
