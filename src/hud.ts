@@ -26,7 +26,6 @@ import {
 
 import { AbilityDesignerModal } from './abilityDesignerModal.ts';
 import { FighterRosterModal } from './rosterModal.ts';
-import { VrmPresetId } from './vrmPresets.ts';
 import { VrmStudioModal } from './vrmStudioModal.ts';
 import { OnlineRoomModal } from './onlineRoomModal.ts';
 import { REPLAY_CAMERA_OPTIONS, ReplayCameraAngle } from './replay.ts';
@@ -72,10 +71,8 @@ export interface HudCallbacks {
   onSettingsVisibilityChange: (open: boolean) => void;
   onTestAudio: () => void;
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmPreset: (slot: 'p1' | 'p2', presetId: VrmPresetId) => Promise<void>;
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
-  onDownloadPresetVrm: (presetId: VrmPresetId) => Promise<void>;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onCreateOnlineRoom: () => Promise<string>;
   onJoinOnlineByCode: (roomCode: string) => Promise<boolean>;
@@ -501,7 +498,7 @@ export class GameHUD {
                 <span>SOLO &middot; LOCAL</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span class="ps-mode-icon" aria-hidden="true">01</span> Arcade Ladder</button>
+                <button class="ps-btn-secondary" id="ps-start-arcade" type="button" aria-label="Arcade Ladder, random combat style each stage" title="Random combat style each stage"><span class="ps-mode-icon" aria-hidden="true">01</span> Arcade Ladder · Random Loadout</button>
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
                   <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
               </div>
@@ -998,10 +995,8 @@ export class GameHUD {
     });
     this.vrmModal = new VrmStudioModal(this.root, {
       onLoadVrm: (slot, file) => this.callbacks.onLoadVrm(slot, file),
-      onLoadVrmPreset: (slot, presetId) => this.callbacks.onLoadVrmPreset(slot, presetId),
       onLoadVrmUrl: (slot, url) => this.callbacks.onLoadVrmUrl(slot, url),
       onToggleAutoAiVrm: (enabled) => this.callbacks.onToggleAutoAiVrm(enabled),
-      onDownloadPresetVrm: (presetId) => this.callbacks.onDownloadPresetVrm(presetId),
       onResetVrm: (slot) => this.callbacks.onResetVrm(slot),
       onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
     });
@@ -2036,10 +2031,10 @@ export class GameHUD {
     // Camera status buttons
     const camActive = snap.cameraStatus === 'active';
     const camLabel =
-      snap.cameraStatus === 'active'
-        ? 'Cam: On'
-        : snap.cameraStatus === 'loading'
-          ? 'Cam: Load'
+      snap.cameraStatus === 'loading'
+        ? 'Cancel Camera'
+        : snap.cameraStatus === 'active'
+          ? 'Cam: On'
           : snap.cameraStatus === 'denied'
             ? 'Cam: Denied'
             : snap.cameraStatus === 'unavailable'
@@ -2047,8 +2042,15 @@ export class GameHUD {
               : 'Cam: Off';
     this.dockCamBtn.textContent = camLabel;
     this.dockCamBtn.classList.toggle('cam-on', camActive);
+    this.dockCamBtn.setAttribute(
+      'aria-label',
+      snap.cameraStatus === 'loading'
+        ? 'Cancel camera startup'
+        : camActive ? 'Disable camera' : `Enable camera (${camLabel})`,
+    );
     this.titleCamBtn.textContent = camActive ? 'Camera Ready' : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
     this.titleCamBtn.classList.toggle('active', camActive);
+    this.titleCamBtn.setAttribute('aria-pressed', String(camActive));
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();
@@ -2068,6 +2070,15 @@ export class GameHUD {
           : 'Mute';
     this.voiceMicBtn.disabled = voice.status === 'connecting';
     this.voiceMicBtn.classList.toggle('active', voice.joined && !voice.muted);
+    this.voiceMicBtn.setAttribute('aria-pressed', String(voice.joined && !voice.muted));
+    this.voiceMicBtn.setAttribute(
+      'aria-label',
+      voice.status === 'connecting'
+        ? 'Connecting to room voice'
+        : !voice.joined
+          ? voice.status === 'error' ? `Retry room voice: ${voice.message}` : 'Join room voice and enable microphone'
+          : voice.muted ? 'Unmute microphone' : 'Mute microphone',
+    );
     this.voiceLeaveBtn.hidden = !voice.joined;
     this.voiceStatusEl.textContent = voice.joined
       ? 'VOICE LIVE · ' + voice.participants

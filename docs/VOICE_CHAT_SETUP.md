@@ -18,7 +18,16 @@ A Cloudflare **Realtime SFU** application has been created for PalmStrike produc
 - `REALTIME_SFU_APP_ID` — the Realtime SFU application's ID.
 - `REALTIME_SFU_BEARER_TOKEN` — the Realtime SFU application's App Secret.
 
-The App Secret is read only by the Worker. Neither secret value is committed to the repository, included in browser bundles, or sent to players.
+The app secret is read only by the Worker. Neither secret value is committed to the repository, included in browser bundles, or sent to players.
+
+For reliable connections across restrictive NATs and firewalls, configure a Cloudflare Realtime TURN key on the Worker as well:
+
+- `REALTIME_TURN_KEY_ID` — TURN key ID (`uid` from the Cloudflare Calls TURN key).
+- `REALTIME_TURN_KEY_SECRET` — that TURN key's secret.
+
+Create the TURN key with an account API token scoped to Realtime Admin, Realtime, or Calls Write. Store the resulting key secret as a Worker secret. PalmStrike requests one hour ICE credentials from the Worker only after a fighter joins voice; it never embeds the TURN key in the browser. If no TURN key is configured, the worker falls back to STUN, which can fail on restrictive networks.
+
+Set the two TURN secrets with `wrangler secret put REALTIME_TURN_KEY_ID` and `wrangler secret put REALTIME_TURN_KEY_SECRET`. `GET /api/health` reports `voice.sfuConfigured` and `voice.turnConfigured` booleans without exposing values.
 
 Cloudflare's Realtime SFU connection API uses `https://rtc.live.cloudflare.com/v1/apps/{appId}`; the Worker creates publisher and subscriber sessions and performs the track publication/subscription and renegotiation calls. Use a separate SFU app for a future staging environment.
 
@@ -31,10 +40,6 @@ Cloudflare's Realtime SFU connection API uses `https://rtc.live.cloudflare.com/v
 
 Audio is not saved by PalmStrike. Voice activity does not affect match results or leaderboard records.
 
-## Production release status
+## Release verification
 
-The voice-chat feature and combat physics/UI improvements are merged into `main`. The frontend is deployed at [palmstrike.vercel.app](https://palmstrike.vercel.app), and the `palmstrike-arena` Worker has the SFU secrets and production voice endpoints configured.
-
-The automated release checks passed, including TypeScript checks, Worker syntax validation, production build, bundle budget, and production-server smoke test. These checks do not replace hands-on testing of microphone permissions, two-device voice, several simultaneous speakers, mute/unmute, and disconnect cleanup.
-
-The eight additional VRM models are intentionally not part of this release; they can be added as a separate content update.
+Before releasing a fork, verify the deployed frontend and Worker point to the same room service and configure all four Worker secrets above. Automated build and syntax checks do not prove live microphone permissions, two-device voice, several simultaneous speakers, mute/unmute, or disconnect cleanup. Test those flows on separate devices and at least one network that restricts UDP.

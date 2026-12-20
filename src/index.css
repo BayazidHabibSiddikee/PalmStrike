@@ -3786,11 +3786,34 @@ canvas {
   letter-spacing: 0.06em;
   cursor: pointer;
   text-align: left;
+  min-height: 52px;
 }
 
 .ps-vrm-preset-btn:hover {
   border-color: var(--ps-gold);
   background: rgba(232, 194, 114, 0.14);
+}
+
+.ps-vrm-preset-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.ps-vrm-model-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.ps-vrm-model-copy strong {
+  font: inherit;
+  color: var(--ps-ink);
+}
+
+.ps-vrm-model-copy small {
+  color: var(--ps-muted);
+  font-size: 9px;
+  line-height: 1.35;
 }
 
 .ps-vrm-swatch {

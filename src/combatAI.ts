@@ -99,7 +99,7 @@ export class CombatAI {
     this.patternDecayTimer += dt;
     if (this.bossSpecialCooldown > 0) this.bossSpecialCooldown -= dt;
 
-    if (this.patternDecayTimer >= 1.2) {
+    if (this.patternDecayTimer >= 1.6) {
       this.patternDecayTimer = 0;
       this.leftBias = Math.max(0, this.leftBias - 0.5);
       this.rightBias = Math.max(0, this.rightBias - 0.5);
@@ -191,7 +191,9 @@ export class CombatAI {
           this.state = AIState.TELEGRAPH;
           const guardBreak =
             !isTrainingMode &&
-            (this.playerBlockTime > 1.05 || (this.phase === 2 && Math.random() < 0.45));
+            (this.playerBlockTime > 1.05 ||
+              (this.phase === 2 && Math.random() < 0.45) ||
+              (this.difficulty >= 1 && Math.random() < 0.1 + this.difficulty * 0.035));
           if (guardBreak) {
             this.currentMove = MoveType.HEAVY_STRIKE;
             this.stateDuration = Math.max(0.46, 0.64 / speedMult);

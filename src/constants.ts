@@ -43,9 +43,9 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   normal: {
     id: 'normal',
     label: 'Normal',
-    aiSpeedMult: 1.0,
+    aiSpeedMult: 1.06,
     aiDamageMult: 1.0,
-    aiAggression: 1.0,
+    aiAggression: 1.12,
     enemyHpMult: 1.0,
   },
   master: {

@@ -4,6 +4,13 @@ import { FighterPalette, MoveType } from './types.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { VrmAvatarController, VrmAvatarInfo } from './vrmAvatar.ts';
 
+function dampAngle(current: number, target: number, blend: number): number {
+  let delta = (target - current) % (Math.PI * 2);
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  return current + delta * blend;
+}
+
 export type FighterAnimState =
   | 'idle'
   | 'walk'
@@ -1154,20 +1161,30 @@ export class FighterRig {
       return;
     }
 
-    // Apply with gentle exponential feel
-    this.body.position.set(bodyX, bodyY, bodyZ);
-    this.body.rotation.set(bodyRotX, 0, 0);
+    // Ease all articulated joints through state changes so punches and guards
+    // do not teleport between procedural poses.
+    const poseBlend = 1 - Math.exp(-15 * Math.min(dt, 1 / 30));
+    this.body.position.x += (bodyX - this.body.position.x) * poseBlend;
+    this.body.position.y += (bodyY - this.body.position.y) * poseBlend;
+    this.body.position.z += (bodyZ - this.body.position.z) * poseBlend;
+    this.body.rotation.x = dampAngle(this.body.rotation.x, bodyRotX, poseBlend);
 
-    this.torso.position.y = torsoY;
-    this.torso.rotation.set(torsoRotX, torsoRotY, torsoRotZ);
+    this.torso.position.y += (torsoY - this.torso.position.y) * poseBlend;
+    this.torso.rotation.x = dampAngle(this.torso.rotation.x, torsoRotX, poseBlend);
+    this.torso.rotation.y = dampAngle(this.torso.rotation.y, torsoRotY, poseBlend);
+    this.torso.rotation.z = dampAngle(this.torso.rotation.z, torsoRotZ, poseBlend);
 
-    this.leftShoulder.rotation.set(lShX, lShY, lShZ);
-    this.leftElbow.rotation.x = lElX;
-    this.rightShoulder.rotation.set(rShX, rShY, rShZ);
-    this.rightElbow.rotation.x = rElX;
+    this.leftShoulder.rotation.x = dampAngle(this.leftShoulder.rotation.x, lShX, poseBlend);
+    this.leftShoulder.rotation.y = dampAngle(this.leftShoulder.rotation.y, lShY, poseBlend);
+    this.leftShoulder.rotation.z = dampAngle(this.leftShoulder.rotation.z, lShZ, poseBlend);
+    this.leftElbow.rotation.x = dampAngle(this.leftElbow.rotation.x, lElX, poseBlend);
+    this.rightShoulder.rotation.x = dampAngle(this.rightShoulder.rotation.x, rShX, poseBlend);
+    this.rightShoulder.rotation.y = dampAngle(this.rightShoulder.rotation.y, rShY, poseBlend);
+    this.rightShoulder.rotation.z = dampAngle(this.rightShoulder.rotation.z, rShZ, poseBlend);
+    this.rightElbow.rotation.x = dampAngle(this.rightElbow.rotation.x, rElX, poseBlend);
 
-    this.leftHip.rotation.x = lHipX;
-    this.rightHip.rotation.x = rHipX;
+    this.leftHip.rotation.x = dampAngle(this.leftHip.rotation.x, lHipX, poseBlend);
+    this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
 
     this.shieldMesh.visible = shieldVisible;
     if (shieldVisible) {

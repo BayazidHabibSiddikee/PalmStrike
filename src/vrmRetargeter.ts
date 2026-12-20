@@ -247,7 +247,10 @@ export class VrmSkeletalRetargeter {
     this.time += dt;
     const t = this.time;
     const p = Math.max(0, Math.min(1, progress));
-    const blend = 1 - Math.exp(-18 * dt);
+    // Keep a little more lead-in on pose changes. The previous near-instant
+    // response made fists snap between targets and exposed small IK differences
+    // between VRM rigs as visible elbow pops.
+    const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
 
     const spec = this.evaluatePose(animState, p, t, moveSpeed);
 
@@ -718,7 +721,10 @@ export class VrmSkeletalRetargeter {
 
     const a = this.upperArmLen[side];
     const b = this.lowerArmLen[side];
-    const reachMax = (a + b) * 0.985;
+    // Leave a small bend in the elbow at full extension. A nearly straight
+    // chain is ill-conditioned and can flip its bend plane when the target
+    // moves across the shoulder line.
+    const reachMax = (a + b) * 0.92;
     const reachMin = Math.max(0.08, Math.abs(a - b) + 0.04);
 
     this._vTmpB.subVectors(this._wristTarget, this._shoulderPos);

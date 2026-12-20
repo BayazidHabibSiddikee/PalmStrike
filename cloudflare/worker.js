@@ -108,6 +108,40 @@ async function callRealtimeSfu(env, path, method, body) {
   }
   return payload;
 }
+async function getRealtimeIceServers(env) {
+  const keyId = String(env.REALTIME_TURN_KEY_ID || "").trim();
+  const keySecret = String(env.REALTIME_TURN_KEY_SECRET || "").trim();
+  // Keep local and staging installs usable without TURN, but issue ephemeral
+  // relay credentials in production so voice can cross restrictive NATs.
+  if (!keyId || !keySecret) {
+    return { iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }], relayAvailable: false };
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  let response;
+  try {
+    response = await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/" +
+      encodeURIComponent(keyId) + "/credentials/generate-ice-servers", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + keySecret,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ ttl: 3600 }),
+        signal: controller.signal,
+      });
+  } finally {
+    clearTimeout(timeout);
+  }
+  let payload = {};
+  try { payload = await response.json(); } catch { /* handled below */ }
+  if (!response.ok || !Array.isArray(payload.iceServers) || payload.iceServers.length === 0) {
+    throw new Error(response.status >= 500
+      ? "Voice relay credentials are temporarily unavailable."
+      : "Voice relay credentials could not be created.");
+  }
+  return { iceServers: payload.iceServers, relayAvailable: true };
+}
 async function createRealtimeSession(env) {
   const result = await callRealtimeSfu(env, "/sessions/new", "POST");
   if (typeof result.sessionId !== "string" || !result.sessionId) {
@@ -799,6 +833,10 @@ export class RoomHub extends DurableObject {
 
       if (!conn.voice) return json({ error: "Join room voice before using this operation." }, 409);
 
+      if (action === "ice-servers") {
+        return json(await getRealtimeIceServers(this.env));
+      }
+
       if (action === "publish") {
         if (conn.voice.published) return json({ error: "Your microphone is already published." }, 409);
         const mid = typeof body.mid === "string" ? body.mid : "";
@@ -1318,7 +1356,15 @@ export default {
       const directory = env.ROOMS.getByName("__directory__");
       const response = await directory.fetch(new Request("https://internal/_directory/list"));
       const data = await response.json();
-      return addCors(request, json({ ok: true, backend: "cloudflare-durable-objects", rooms: data.rooms.length }));
+      return addCors(request, json({
+        ok: true,
+        backend: "cloudflare-durable-objects",
+        rooms: data.rooms.length,
+        voice: {
+          sfuConfigured: Boolean(env.REALTIME_SFU_APP_ID && env.REALTIME_SFU_BEARER_TOKEN),
+          turnConfigured: Boolean(env.REALTIME_TURN_KEY_ID && env.REALTIME_TURN_KEY_SECRET),
+        },
+      }));
     }
     if (url.pathname === "/api/rooms" && request.method === "GET") {
       const directory = env.ROOMS.getByName("__directory__");
@@ -1334,7 +1380,7 @@ export default {
       const parts = url.pathname.split("/");
       const code = (parts[3] || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
       const action = parts[4] || "";
-      if (!/^[A-Z0-9]{6}$/.test(code) || !/^(join|publish|participants|subscribe|unsubscribe|renegotiate|leave)$/.test(action)) {
+      if (!/^[A-Z0-9]{6}$/.test(code) || !/^(join|ice-servers|publish|participants|subscribe|unsubscribe|renegotiate|leave)$/.test(action)) {
         return addCors(request, json({ error: "Unknown voice room operation." }, 404));
       }
       const body = await request.text();

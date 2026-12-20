@@ -1,26 +1,25 @@
 import { CombatSnapshot } from './types.ts';
-import { VRM_PRESET_ORDER, VRM_PRESETS, VrmPresetId } from './vrmPresets.ts';
+import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
 
 export interface VrmStudioCallbacks {
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmPreset: (slot: 'p1' | 'p2', presetId: VrmPresetId) => Promise<void>;
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
-  onDownloadPresetVrm: (presetId: VrmPresetId) => Promise<void>;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onVisibilityChange: (open: boolean) => void;
 }
 
 /**
  * Character Studio modal allowing players to import .vrm 0.x / 1.0 avatars
- * via file picker, drag-and-drop, URL, or built-in VRM 1.0 starter presets
- * with full skeletal retargeting for both the player and AI fighters.
+ * via file picker, drag-and-drop, URL, or bundled community VRM files, with
+ * full skeletal retargeting for both the player and AI fighters.
  */
 export class VrmStudioModal {
   private readonly el: HTMLDivElement;
   private readonly callbacks: VrmStudioCallbacks;
   private open = false;
   private loadingSlot: 'p1' | 'p2' | null = null;
+  private latestSnapshot: CombatSnapshot | null = null;
   private errorMsg = '';
 
   private p1NameEl!: HTMLDivElement;
@@ -45,15 +44,13 @@ export class VrmStudioModal {
     this.el = document.createElement('div');
     this.el.className = 'ps-studio-overlay hidden';
 
-    const buildPresetButtons = (slot: 'p1' | 'p2') =>
-      VRM_PRESET_ORDER.map((id) => {
-        const def = VRM_PRESETS[id];
-        const accentHex = `#${def.accentColor.toString(16).padStart(6, '0')}`;
-        return `<button class="ps-vrm-preset-btn" data-slot="${slot}" data-preset="${id}" title="${def.subtitle}">
-          <span class="ps-vrm-swatch" style="background:${accentHex};"></span>
-          <span>${def.name}</span>
-        </button>`;
-      }).join('');
+    const buildModelButtons = (slot: 'p1' | 'p2') =>
+      BUNDLED_VRM_MODELS.map((model) => `
+        <button class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" title="${model.name} · ${model.size} · by ${model.creator}">
+          <span class="ps-vrm-swatch" style="background:${model.accent};" aria-hidden="true"></span>
+          <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${model.size} · ${model.creator}</small></span>
+        </button>
+      `).join('');
 
     this.el.innerHTML = `
       <div class="ps-studio-card" role="dialog" aria-label="VRM Character Studio">
@@ -68,8 +65,8 @@ export class VrmStudioModal {
         <label class="ps-vrm-toggle-row">
           <input type="checkbox" id="ps-vrm-auto-ai" />
           <div>
-            <span class="ps-vrm-slot-lbl">Auto-Retarget Arena AI Fighters to VRM Presets</span>
-            <span class="ps-vrm-meta" style="display:block;">Assigns a distinct VRM 1.0 opponent per arena automatically when P2 slot has no pinned custom file.</span>
+            <span class="ps-vrm-slot-lbl">Auto-assign included VRM rivals</span>
+            <span class="ps-vrm-meta" style="display:block;">Loads one real VRM opponent for each arena. Models download when selected.</span>
           </div>
         </label>
 
@@ -77,7 +74,7 @@ export class VrmStudioModal {
           <div class="ps-vrm-slot" id="ps-vrm-p1-slot">
             <span class="ps-vrm-slot-lbl">Player 1 &middot; Your Fighter</span>
             <div class="ps-vrm-slot-name" id="ps-vrm-p1-name">Built-in Martial Artist</div>
-            <div class="ps-vrm-meta" id="ps-vrm-p1-meta">Stylized rig &middot; Procedural PBR</div>
+            <div class="ps-vrm-meta" id="ps-vrm-p1-meta">Choose an included VRM model or upload your own.</div>
             <div class="ps-vrm-warn hidden" id="ps-vrm-p1-warn"></div>
 
             <div class="ps-vrm-actions">
@@ -93,16 +90,16 @@ export class VrmStudioModal {
               <button class="ps-btn-secondary" id="ps-vrm-p1-url-btn">Load URL</button>
             </div>
 
-            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">Starter VRM 1.0 Presets</span>
+            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">Included fighters · downloaded on selection</span>
             <div class="ps-vrm-presets">
-              ${buildPresetButtons('p1')}
+              ${buildModelButtons('p1')}
             </div>
           </div>
 
           <div class="ps-vrm-slot" id="ps-vrm-p2-slot">
             <span class="ps-vrm-slot-lbl">AI Fighter / P2 Slot</span>
             <div class="ps-vrm-slot-name" id="ps-vrm-p2-name">Arena Champion</div>
-            <div class="ps-vrm-meta" id="ps-vrm-p2-meta">Default opponent rig</div>
+            <div class="ps-vrm-meta" id="ps-vrm-p2-meta">Choose a real VRM rival or use the arena default.</div>
             <div class="ps-vrm-warn hidden" id="ps-vrm-p2-warn"></div>
 
             <div class="ps-vrm-actions">
@@ -118,16 +115,11 @@ export class VrmStudioModal {
               <button class="ps-btn-secondary" id="ps-vrm-p2-url-btn">Load URL</button>
             </div>
 
-            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">AI Rival VRM Presets</span>
+            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">Included rivals · downloaded on selection</span>
             <div class="ps-vrm-presets">
-              ${buildPresetButtons('p2')}
+              ${buildModelButtons('p2')}
             </div>
           </div>
-        </div>
-
-        <div class="ps-vrm-export-bar">
-          <span class="ps-vrm-meta">Need a starter .vrm file? Export a VRM 1.0 preset:</span>
-          <button class="ps-btn-secondary" id="ps-vrm-dl-ronin">Download Ronin.vrm</button>
         </div>
 
         <div class="ps-studio-err hidden" id="ps-vrm-err"></div>
@@ -165,10 +157,12 @@ export class VrmStudioModal {
     });
 
     const runLoad = async (slot: 'p1' | 'p2', task: () => Promise<void>) => {
+      if (this.loadingSlot) return;
       this.loadingSlot = slot;
       this.errorMsg = '';
       this.errEl.classList.add('hidden');
       this.updateLoadingText(slot);
+      this.setModelActionsDisabled(true);
       try {
         await task();
       } catch (err) {
@@ -177,6 +171,8 @@ export class VrmStudioModal {
         this.errEl.classList.remove('hidden');
       } finally {
         this.loadingSlot = null;
+        this.setModelActionsDisabled(false);
+        if (this.latestSnapshot) this.render(this.latestSnapshot);
       }
     };
 
@@ -224,13 +220,11 @@ export class VrmStudioModal {
     this.el.querySelectorAll<HTMLButtonElement>('.ps-vrm-preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const slot = btn.dataset.slot as 'p1' | 'p2';
-        const presetId = btn.dataset.preset as VrmPresetId;
-        void runLoad(slot, () => this.callbacks.onLoadVrmPreset(slot, presetId));
+        const model = BUNDLED_VRM_MODELS.find((entry) => entry.id === btn.dataset.vrm);
+        if (!model) return;
+        const url = new URL(model.url, window.location.href).toString();
+        void runLoad(slot, () => this.callbacks.onLoadVrmUrl(slot, url));
       });
-    });
-
-    this.el.querySelector('#ps-vrm-dl-ronin')!.addEventListener('click', () => {
-      void this.callbacks.onDownloadPresetVrm('ronin_zero');
     });
 
     this.p1ResetBtn.addEventListener('click', () => this.callbacks.onResetVrm('p1'));
@@ -238,8 +232,18 @@ export class VrmStudioModal {
   }
 
   private updateLoadingText(slot: 'p1' | 'p2'): void {
-    if (slot === 'p1') this.p1NameEl.textContent = 'Loading VRM...';
-    else this.p2NameEl.textContent = 'Loading VRM...';
+    if (slot === 'p1') this.p1NameEl.textContent = 'Downloading and loading VRM…';
+    else this.p2NameEl.textContent = 'Downloading and loading VRM…';
+  }
+
+  private setModelActionsDisabled(disabled: boolean): void {
+    this.el
+      .querySelectorAll<HTMLButtonElement>(
+        '.ps-vrm-preset-btn, .ps-vrm-url-row button',
+      )
+      .forEach((button) => {
+        button.disabled = disabled;
+      });
   }
 
   public isOpen(): boolean {
@@ -260,21 +264,22 @@ export class VrmStudioModal {
   }
 
   public render(snap: CombatSnapshot): void {
+    this.latestSnapshot = snap;
     if (!this.open) return;
     this.autoAiToggle.checked = snap.vrmAutoAi;
 
     const p1Custom = !!snap.vrmP1Name;
     this.p1NameEl.textContent =
-      this.loadingSlot === 'p1' ? 'Loading VRM...' : snap.vrmP1Name || 'Built-in Martial Artist';
-    this.p1MetaEl.textContent = snap.vrmP1Meta || 'Stylized rig · Procedural PBR';
+      this.loadingSlot === 'p1' ? 'Downloading and loading VRM…' : snap.vrmP1Name || 'Built-in Martial Artist';
+    this.p1MetaEl.textContent = snap.vrmP1Meta || 'Choose an included VRM model or upload your own.';
     this.p1WarnEl.textContent = snap.vrmP1Warning;
     this.p1WarnEl.classList.toggle('hidden', !snap.vrmP1Warning);
     this.p1ResetBtn.classList.toggle('hidden', !p1Custom);
 
     const p2Custom = !!snap.vrmP2Name;
     this.p2NameEl.textContent =
-      this.loadingSlot === 'p2' ? 'Loading VRM...' : snap.vrmP2Name || 'Arena Champion';
-    this.p2MetaEl.textContent = snap.vrmP2Meta || 'Default opponent rig';
+      this.loadingSlot === 'p2' ? 'Downloading and loading VRM…' : snap.vrmP2Name || 'Arena Champion';
+    this.p2MetaEl.textContent = snap.vrmP2Meta || 'Choose a real VRM rival or use the arena default.';
     this.p2WarnEl.textContent = snap.vrmP2Warning;
     this.p2WarnEl.classList.toggle('hidden', !snap.vrmP2Warning);
     this.p2ResetBtn.classList.toggle('hidden', !p2Custom);

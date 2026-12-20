@@ -80,8 +80,9 @@ import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
-import type { VrmPresetId } from './vrmPresets.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
+import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
+import type { BundledVrmModel } from './vrmLibrary.ts';
 
 /** Interpolate angles along the shortest arc so rotation never spins the long way round. */
 function lerpAngle(from: number, to: number, t: number): number {
@@ -169,6 +170,7 @@ class PalmStrikeScript extends xb.Script {
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
+  private cameraRequestGeneration = 0;
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
   private vrmStore = new VrmPersistenceStore();
@@ -433,9 +435,10 @@ class PalmStrikeScript extends xb.Script {
         this.mode = 'arcade';
         this.arcadeStage = 1;
         this.score = 0;
+        this.setGamePack(this.randomArcadeGamePack());
         this.loadArena(ARENA_ORDER[0]);
         this.startMatch(GamePhase.PLAYING);
-        this.triggerCallout('ARCADE · STAGE 1');
+        this.triggerCallout(`STAGE 1 · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`);
       },
       onStartTraining: () => {
         this.sound.unlock();
@@ -457,10 +460,7 @@ class PalmStrikeScript extends xb.Script {
       },
       onSelectGamePack: (pack) => {
         this.sound.unlock();
-        this.gamePack = pack;
-        this.playerRig?.setGamePack(pack);
-        this.enemyRig?.setGamePack(pack);
-        for (const r of this.remoteRigs.values()) r.setGamePack(pack);
+        this.setGamePack(pack);
         this.triggerCallout(`${GAME_PACKS[pack].name.toUpperCase()} PACK`);
         this.pushHud();
       },
@@ -609,10 +609,11 @@ class PalmStrikeScript extends xb.Script {
         if (this.mode === 'arcade') {
           const prevScore = this.score;
           this.arcadeStage = Math.min(ARENA_ORDER.length, idx + 2);
+          this.setGamePack(this.randomArcadeGamePack(this.gamePack));
           this.loadArena(next);
           this.startMatch(GamePhase.PLAYING);
           this.score = prevScore;
-          this.triggerCallout(`ARCADE · STAGE ${this.arcadeStage}`);
+          this.triggerCallout(`STAGE ${this.arcadeStage} · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`);
           this.pushHud();
         } else if (this.save.unlockedArenas.includes(next)) {
           this.loadArena(next);
@@ -677,20 +678,6 @@ class PalmStrikeScript extends xb.Script {
         this.sound.playUiConfirm();
         this.pushHud();
       },
-      onLoadVrmPreset: async (slot, presetId) => {
-        const { VrmAvatarController } = await import('./vrmAvatar.ts');
-        const controller = await VrmAvatarController.loadPreset(presetId);
-        this.attachLoadedVrm(slot, controller);
-        await this.vrmStore.saveSlot({
-          slot,
-          kind: 'preset',
-          fileName: `${presetId}.vrm`,
-          presetId,
-          savedAt: Date.now(),
-        });
-        this.sound.playUiConfirm();
-        this.pushHud();
-      },
       onLoadVrmUrl: async (slot, url) => {
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const { controller, buffer } = await VrmAvatarController.loadFromUrl(url);
@@ -720,20 +707,6 @@ class PalmStrikeScript extends xb.Script {
         } else {
           this.pushHud();
         }
-      },
-      onDownloadPresetVrm: async (presetId) => {
-        const { createPresetVrmBuffer } = await import('./vrmPresets.ts');
-        const buf = await createPresetVrmBuffer(presetId);
-        const blob = new Blob([buf], { type: 'model/gltf-binary' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${presetId}.vrm`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        this.sound.playUiConfirm();
       },
       onResetVrm: (slot) => {
         if (slot === 'p1') {
@@ -1088,11 +1061,26 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async toggleCamera(): Promise<void> {
-    if (this.cameraStatus === 'loading') return;
+    if (this.cameraStatus === 'loading') {
+      // A browser permission prompt cannot be dismissed by the page, but the
+      // user can cancel the pending start. If permission is granted later, the
+      // returned stream is stopped immediately instead of silently activating.
+      this.cameraRequestGeneration++;
+      this.pendingCameraAction = null;
+      this.gesture?.stop();
+      this.cameraStatus = 'off';
+      this.gestureLabel = 'Camera Off';
+      this.pushHud();
+      return;
+    }
     if (this.cameraStatus === 'active') {
+      this.cameraRequestGeneration++;
+      this.pendingCameraAction = null;
       this.gesture?.stop();
       return;
     }
+
+    const requestGeneration = ++this.cameraRequestGeneration;
 
     // Start getUserMedia synchronously in the click's activation window. Loading
     // MediaPipe first can outlive that window and suppress the browser permission prompt.
@@ -1124,11 +1112,17 @@ class PalmStrikeScript extends xb.Script {
       const engine = await this.ensureGestureEngine();
       if (cameraRequest) {
         const stream = await cameraRequest;
+        if (requestGeneration !== this.cameraRequestGeneration) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         await engine.start(stream);
       } else {
+        if (requestGeneration !== this.cameraRequestGeneration) return;
         await engine.toggle();
       }
     } catch (error) {
+      if (requestGeneration !== this.cameraRequestGeneration) return;
       this.pendingCameraAction = null;
       const name = error instanceof DOMException ? error.name : '';
       this.cameraStatus =
@@ -1175,27 +1169,29 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private getArenaPresetVrm(id: ArenaId): VrmPresetId {
+  private getArenaBuiltinVrm(id: ArenaId): BundledVrmModel {
     switch (id) {
       case ArenaId.TRAINING_VILLAGE:
-        return 'ronin_zero';
+        return BUNDLED_VRM_MODELS[0];
       case ArenaId.MOUNTAIN_DOJO:
-        return 'valkyrie_nova';
+        return BUNDLED_VRM_MODELS[1];
       case ArenaId.SKY_SHRINE:
-        return 'arcane_shade';
+        return BUNDLED_VRM_MODELS[2];
       case ArenaId.DARK_ARENA:
       default:
-        return 'iron_titan';
+        return BUNDLED_VRM_MODELS[3];
     }
   }
 
   private async syncArenaAiVrm(id: ArenaId): Promise<void> {
     if (this.p2PinnedCustomVrm || !this.autoAiVrm) return;
     const seq = ++this.aiVrmLoadSeq;
-    const presetId = this.getArenaPresetVrm(id);
+    const model = this.getArenaBuiltinVrm(id);
     try {
       const { VrmAvatarController } = await import('./vrmAvatar.ts');
-      const avatar = await VrmAvatarController.loadPreset(presetId);
+      const avatar = await VrmAvatarController.loadFromUrl(
+        new URL(model.url, window.location.href).toString(),
+      ).then(({ controller }) => controller);
       if (seq !== this.aiVrmLoadSeq || this.p2PinnedCustomVrm || !this.autoAiVrm) {
         avatar.dispose();
         return;
@@ -1259,6 +1255,18 @@ class PalmStrikeScript extends xb.Script {
       style.auraColor,
     );
     this.net?.setLocalProfile(prof.name, this.styleId);
+  }
+
+  private setGamePack(pack: GamePackId): void {
+    this.gamePack = pack;
+    this.playerRig?.setGamePack(pack);
+    this.enemyRig?.setGamePack(pack);
+    for (const rig of this.remoteRigs.values()) rig.setGamePack(pack);
+  }
+
+  private randomArcadeGamePack(exclude?: GamePackId): GamePackId {
+    const options = (Object.keys(GAME_PACKS) as GamePackId[]).filter((id) => id !== exclude);
+    return options[Math.floor(Math.random() * options.length)] ?? 'hand_combat';
   }
 
   private getPlayerStatMultipliers() {
@@ -4228,6 +4236,10 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private pushHud(): void {
+    // Multiplayer profile setup can synchronously emit a status update before
+    // the HUD is constructed. Ignore that early notification; init() sends a
+    // complete snapshot once the UI is ready.
+    if (!this.hud) return;
     const gSnap = this.gesture?.getSnapshot();
     const isRep = this.phase === GamePhase.REPLAY && !!this.activeReplay;
     const snapshot: CombatSnapshot = {

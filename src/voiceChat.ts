@@ -120,14 +120,18 @@ export class RoomVoiceChat {
       const sessions = await this.request('join');
       this.publisherSessionId = this.requiredString(sessions.publisherSessionId, 'publisher session');
       this.subscriberSessionId = this.requiredString(sessions.subscriberSessionId, 'subscriber session');
+      const iceConfig = await this.request('ice-servers');
+      const iceServers = Array.isArray(iceConfig.iceServers)
+        ? (iceConfig.iceServers as RTCIceServer[])
+        : ICE_SERVERS;
 
       this.publisher = new RTCPeerConnection({
         bundlePolicy: 'max-bundle',
-        iceServers: ICE_SERVERS,
+        iceServers,
       });
       this.subscriber = new RTCPeerConnection({
         bundlePolicy: 'max-bundle',
-        iceServers: ICE_SERVERS,
+        iceServers,
       });
       this.subscriber.addEventListener('track', (event) => this.handleRemoteTrack(event));
       this.publisher.addEventListener('connectionstatechange', () => {
