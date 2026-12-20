@@ -57,7 +57,7 @@ export const GAME_PACKS: Record<GamePackId, GamePackDef> = {
     name: 'Sword Duel',
     badge: 'BLADE',
     tagline: 'Extended blade reach, sweeping crescent slashes, and steel deflections.',
-    weaponLabel: 'Dual Katana & Wakizashi',
+    weaponLabel: 'Stage-selected swords',
     signatureMechanic: 'Wide 3D crescent slash arcs + 28% longer blade reach',
     projectileMode: false,
     slamShockwave: false,

@@ -79,7 +79,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
-import { stableRunSeed, WEAPONS } from './platform/weaponRegistry.ts';
+import { stableRunSeed, weaponStatAdjustment, WEAPONS } from './platform/weaponRegistry.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
@@ -1761,7 +1761,10 @@ class PalmStrikeScript extends xb.Script {
     this.enemyMoveTimer = 0;
     this.enemyMoveHitDone = false;
     this.enemyMoveIsFinisher = false;
-    this.enemyMoveDuration = data.windup + data.active + data.recover;
+    const weaponSpeed = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.enemyRig.getWeaponId(), 'attackSpeedMultiplier')
+      : 1;
+    this.enemyMoveDuration = (data.windup + data.active + data.recover) / weaponSpeed;
 
     if (move === MoveType.DODGE_LEFT || move === MoveType.DODGE_RIGHT) {
       this.p2DodgeTimer = DODGE_DURATION_SEC;
@@ -1807,9 +1810,12 @@ class PalmStrikeScript extends xb.Script {
     this.playerMoveHitDone = false;
     this.p1MoveIsFinisher = false;
     this.p1MoveBranch = 'none';
+    const weaponSpeed = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'attackSpeedMultiplier')
+      : 1;
     this.playerMoveDuration =
       (data.windup + data.active + data.recover) /
-      (style.speedMult * statBoost.spdMult * pack.speedMult);
+      (style.speedMult * statBoost.spdMult * pack.speedMult * weaponSpeed);
 
     if (move === MoveType.DODGE_LEFT || move === MoveType.DODGE_RIGHT) {
       this.p1DodgeTimer = DODGE_DURATION_SEC;
@@ -2128,7 +2134,10 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const dist = this.playerPos.distanceTo(this.enemyPos);
-    if (dist > data.range * pack.rangeMult + 0.35) return;
+    const weaponReach = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'reachMultiplier')
+      : 1;
+    if (dist > data.range * pack.rangeMult * weaponReach + 0.35) return;
     this.resolvePlayerStrikeImpact(move, isFinisher, undefined, branch);
   }
 
@@ -2142,6 +2151,9 @@ class PalmStrikeScript extends xb.Script {
     const data = MOVE_DATA[strikeMove];
     const pack = GAME_PACKS[this.gamePack];
     const style = STYLES[this.styleId];
+    const weaponDamage = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'damageMultiplier')
+      : 1;
     const impactPos = impactOverride
       ? this._scratchA.copy(impactOverride)
       : this._scratchA.copy(this.enemyPos).lerp(this.playerPos, 0.32).setY(1.28);
@@ -2205,7 +2217,7 @@ class PalmStrikeScript extends xb.Script {
         this.p1FinisherWindowTimer = 0;
       }
       const red = this.mode === 'versus' ? (isStrongBlock ? 0.86 : 0.7) : this.ai.getDefenseReduction();
-      const chip = Math.max(1, Math.round(data.damage * (1 - red) * 0.6));
+      const chip = Math.max(1, Math.round(data.damage * weaponDamage * (1 - red) * 0.6));
       this.enemyGuard = Math.min(MAX_GUARD, this.enemyGuard + (strikeMove === MoveType.HEAVY_STRIKE ? 34 : 16));
       if (this.enemyGuard >= MAX_GUARD) {
         this.enemyGuard = 0;
@@ -2259,7 +2271,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const statBoost = this.getPlayerStatMultipliers();
-    let dmg = data.damage * style.damageMult * statBoost.dmgMult * pack.damageMult;
+    let dmg = data.damage * style.damageMult * statBoost.dmgMult * pack.damageMult * weaponDamage;
     const isCrit = this.enemyCounterVulnTimer > 0;
     const activeBranch: FinisherBranchId = isFinisher ? (branch !== 'none' ? branch : 'solar') : 'none';
     const branchLabel =
@@ -2489,7 +2501,14 @@ class PalmStrikeScript extends xb.Script {
     if (this.mode === 'online' && this.net.role === 'guest') return;
     const dist = this.playerPos.distanceTo(this.enemyPos);
     const data = MOVE_DATA[move];
-    if (dist > data.range + 0.4) return;
+    const pack = GAME_PACKS[this.gamePack];
+    const weaponDamage = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.enemyRig.getWeaponId(), 'damageMultiplier')
+      : 1;
+    const weaponReach = this.gamePack === 'sword_duel'
+      ? weaponStatAdjustment(this.enemyRig.getWeaponId(), 'reachMultiplier')
+      : 1;
+    if (dist > data.range * pack.rangeMult * weaponReach + 0.4) return;
 
     const style = STYLES[this.styleId];
     const impactPos = this._scratchA
@@ -2559,7 +2578,7 @@ class PalmStrikeScript extends xb.Script {
       const statBoost = this.getPlayerStatMultipliers();
       const baseRed = Math.min(0.92, style.guardReduction + statBoost.guardBonus);
       const red = isStrong ? Math.min(0.95, baseRed + 0.14) : baseRed;
-      const chip = Math.max(0, Math.round(data.damage * (1 - red) * 0.5));
+      const chip = Math.max(0, Math.round(data.damage * weaponDamage * (1 - red) * 0.5));
       const postureAdd = (move === MoveType.HEAVY_STRIKE ? 32 : 14) * statBoost.guardPostureResist;
       this.playerGuard = Math.min(MAX_GUARD, this.playerGuard + postureAdd);
       if (this.playerGuard >= MAX_GUARD && this.phase === GamePhase.PLAYING) {
@@ -2606,7 +2625,7 @@ class PalmStrikeScript extends xb.Script {
 
     const diffMult = this.mode === 'versus' ? 1.0 : DIFFICULTIES[this.difficulty].aiDamageMult;
     const arenaScale = this.mode === 'versus' ? 1.0 : 0.8 + ARENAS[this.arenaId].difficulty * 0.14;
-    let dmg = this.phase === GamePhase.TRAINING ? 0 : Math.round(data.damage * arenaScale * diffMult);
+    let dmg = this.phase === GamePhase.TRAINING ? 0 : Math.round(data.damage * arenaScale * diffMult * weaponDamage);
     if (isP2Finisher) dmg = Math.round(dmg * FINISHER_DAMAGE_MULT);
     const isCrit = this.p1CounterVulnTimer > 0;
     if (isCrit) {

@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
 import { swordAttackMotionForState } from '../src/vrmAvatar.ts';
 import { AIState, MoveType } from '../src/types.ts';
+import { GAME_PACKS } from '../src/platform/gamePack.ts';
 import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVrmTarget } from '../src/input/handMapping.ts';
-import { chooseStageWeapon, nextWeaponId, stableRunSeed, WEAPONS } from '../src/platform/weaponRegistry.ts';
+import { chooseStageWeapon, nextWeaponId, stableRunSeed, weaponStatAdjustment, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
 test('unmirrored webcam labels map to stable anatomical sides', () => {
   assert.equal(anatomicalSideFromMediaPipe('Left'), 'right');
@@ -100,7 +101,11 @@ test('stage weapon selection is reproducible and supplied models retain CC-BY me
   assert.notEqual(chooseStageWeapon('training_village', seed, 0), chooseStageWeapon('training_village', seed, 1));
   assert.notEqual(nextWeaponId('chevalier_sword'), 'chevalier_sword');
   assert.equal(nextWeaponId(nextWeaponId('chevalier_sword')), 'chevalier_sword');
-  assert.ok(Object.values(WEAPONS).every((weapon) => weapon.damageMultiplier === 1.12 && weapon.reachMultiplier === 1.28));
+  assert.equal(weaponStatAdjustment('chevalier_sword', 'damageMultiplier'), 1);
+  assert.ok(weaponStatAdjustment('soulsucker_sword', 'damageMultiplier') > 1);
+  assert.ok(weaponStatAdjustment('soulsucker_sword', 'reachMultiplier') > 1);
+  assert.ok(weaponStatAdjustment('soulsucker_sword', 'attackSpeedMultiplier') < 1);
+  assert.equal(GAME_PACKS.sword_duel.weaponLabel, 'Stage-selected swords');
   for (const weapon of Object.values(WEAPONS)) {
     const glb = readFileSync(new URL(`../public${weapon.modelPath}`, import.meta.url));
     const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { asset?: { extras?: { license?: string } } };

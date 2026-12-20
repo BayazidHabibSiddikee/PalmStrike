@@ -19,6 +19,8 @@ export interface WeaponDefinition {
   sourceCredit: string;
 }
 
+export type WeaponCombatStat = 'damageMultiplier' | 'reachMultiplier' | 'attackSpeedMultiplier';
+
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   chevalier_sword: {
     id: 'chevalier_sword',
@@ -44,13 +46,19 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     gripPosition: [0, -0.38, 0.06],
     gripRotation: [Math.PI * 0.42, 0, 0],
     modelScale: 0.035,
-    damageMultiplier: 1.12,
-    reachMultiplier: 1.28,
-    attackSpeedMultiplier: 0.96,
+    damageMultiplier: 1.2,
+    reachMultiplier: 1.35,
+    attackSpeedMultiplier: 0.9,
     specialAttack: 'Tempest Cut',
     sourceCredit: 'Soulsucker – Weaponcraft by tuomaspaul, CC BY 4.0',
   },
 };
+
+/** Relative to the existing Sword Duel pack tuning, so its established balance remains intact. */
+export function weaponStatAdjustment(weaponId: WeaponId, stat: WeaponCombatStat): number {
+  const baseline = WEAPONS.chevalier_sword[stat];
+  return WEAPONS[weaponId][stat] / baseline;
+}
 
 /** Stable per-stage equipment choice: same run seed and stage always reproduce it. */
 export function chooseStageWeapon(
