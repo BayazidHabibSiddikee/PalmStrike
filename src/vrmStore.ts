@@ -87,7 +87,8 @@ export class VrmPersistenceStore {
 
   public getAutoAiEnabled(): boolean {
     try {
-      return window.localStorage.getItem(AUTO_AI_KEY) === '1';
+      // Real VRM rivals are enabled for first-time players; a stored '0' is an explicit opt-out.
+      return window.localStorage.getItem(AUTO_AI_KEY) !== '0';
     } catch {
       return false;
     }
