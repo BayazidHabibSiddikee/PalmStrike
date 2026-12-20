@@ -70,6 +70,31 @@ function waitForRoomState(socket: WebSocket, predicate: (state: Record<string, u
   });
 }
 
+function waitForRoomStateLong(socket: WebSocket, predicate: (state: Record<string, unknown>) => boolean, timeoutMs: number): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let lastState: Record<string, unknown> | undefined;
+    const onMessage = (data: WebSocket.RawData) => {
+      let message: Record<string, unknown>;
+      try {
+        message = JSON.parse(data.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (message.type !== 'room_state') return;
+      lastState = message;
+      if (!predicate(message)) return;
+      clearTimeout(timer);
+      socket.off('message', onMessage);
+      resolve(message);
+    };
+    const timer = setTimeout(() => {
+      socket.off('message', onMessage);
+      reject(new Error(`Timed out waiting for the expected match result. Last state: ${JSON.stringify(lastState)}`));
+    }, timeoutMs);
+    socket.on('message', onMessage);
+  });
+}
+
 after(() => {
   for (const socket of sockets) socket.terminate();
   if (serverProcess && serverProcess.exitCode === null) serverProcess.kill('SIGTERM');
@@ -135,4 +160,62 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   const rival = (afterHit.fighters as Array<{ id: string; hp: number }>).find((fighter) => fighter.id !== started.hostId);
   assert.ok(rival && rival.hp < 100, 'the server should apply damage after resolving the attack');
   assert.equal((afterHit.events as Array<{ kind: string }>).some((event) => event.kind === 'hit'), true);
+});
+
+test('1v1 duel completes best-of-three rounds and ends after two round wins', async () => {
+  await startServer();
+  const [host, guest] = await Promise.all([openSocket(), openSocket()]);
+  const created = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
+  host.send(JSON.stringify({ type: 'create_room', mode: '1v1', name: 'Round Host' }));
+  const lobby = await created;
+  const roomCode = lobby.roomCode;
+  const joined = waitForRoomState(host, (state) => Array.isArray(state.fighters) && state.fighters.length === 2);
+  const guestJoined = waitForRoomState(guest, (state) => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === 2);
+  guest.send(JSON.stringify({ type: 'join_room', roomCode, name: 'Round Guest' }));
+  await Promise.all([joined, guestJoined]);
+
+  const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  host.send(JSON.stringify({ type: 'start_match' }));
+  const started = await live;
+  const hostId = started.hostId;
+  let previousScore = (started.redScore as number) + (started.blueScore as number);
+  let current = started;
+  for (let round = 1; round <= 2; round++) {
+    for (let strike = 0; strike < 16; strike++) {
+      const self = (current.fighters as Array<{ id: string; move: string }>).find((fighter) => fighter.id === hostId);
+      if (self?.move !== 'none') {
+        current = await waitForRoomState(host, (state) =>
+          (state.fighters as Array<{ id: string; move: string }>).find((fighter) => fighter.id === hostId)?.move === 'none',
+        );
+      }
+      const rival = (current.fighters as Array<{ id: string; hp: number }>).find((fighter) => fighter.id !== hostId);
+      assert.ok(rival);
+      const previousHp = rival.hp;
+      const hitOrScore = waitForRoomStateLong(host, (state) => {
+        const score = (state.redScore as number) + (state.blueScore as number);
+        const target = (state.fighters as Array<{ id: string; hp: number }>).find((fighter) => fighter.id !== hostId);
+        return state.phase === 'ended' || score > previousScore || (target?.hp ?? 100) < previousHp;
+      }, 2_500);
+      host.send(JSON.stringify({
+        type: 'input', moveX: 0, moveZ: 1, action: 'right_punch', pressed: true,
+        blocking: false, strongGuard: false,
+      }));
+      current = await hitOrScore;
+      if (current.phase === 'ended' || (current.redScore as number) + (current.blueScore as number) > previousScore) break;
+    }
+    const scored = current;
+    assert.ok((scored.redScore as number) + (scored.blueScore as number) > previousScore, `round ${round} should finish with a score`);
+    assert.equal(scored.redScore as number, round, `red should win round ${round}`);
+    if (round === 1) {
+      assert.equal(scored.phase, 'fighting');
+      const nextRound = await waitForRoomStateLong(host, (state) => state.roundNumber === 2 && state.phase === 'fighting', 5_000);
+      current = nextRound;
+      assert.equal(nextRound.redScore, 1);
+    } else {
+      const finished = await waitForRoomStateLong(host, (state) => state.phase === 'ended', 5_000);
+      current = finished;
+      assert.match(String(finished.winnerText), /PLAYER RED WINS THE DUEL/);
+    }
+    previousScore = (scored.redScore as number) + (scored.blueScore as number);
+  }
 });

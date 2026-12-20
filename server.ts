@@ -911,8 +911,9 @@ async function main(): Promise<void> {
   // 20 Hz Authoritative Simulation Tick across all independent rooms
   setInterval(() => {
     for (const room of rooms.values()) {
+      const previousPhase = room.phase;
       stepRoom(room, 0.05);
-      if (room.phase === 'fighting') {
+      if (room.phase === 'fighting' || room.phase !== previousPhase) {
         broadcastRoom(room);
       }
     }
