@@ -218,6 +218,24 @@ test('seeded AI decisions are replayable for the same observed player pattern', 
   }
 });
 
+test('arena personalities create distinct but deterministic combat choices', () => {
+  const defendFrames = (personality: 'measured' | 'counter' | 'pressure' | 'adaptive') => {
+    const ai = new CombatAI();
+    ai.reset(3, false, personality);
+    ai.setSeed(0x1a2b3c4d);
+    for (let index = 0; index < 8; index++) ai.recordPlayerMove(MoveType.LEFT_PUNCH);
+    let count = 0;
+    for (let frame = 0; frame < 1200; frame++) {
+      if (ai.update(1 / 60, 2.1, 0.72, false, false).state === AIState.DEFEND) count++;
+    }
+    return count;
+  };
+
+  const counterFrames = defendFrames('counter');
+  const pressureFrames = defendFrames('pressure');
+  assert.ok(counterFrames > pressureFrames, `counter defended ${counterFrames} frames; pressure defended ${pressureFrames}`);
+});
+
 test('AI adapts defense to repeated punch sides and breaks sustained blocking', () => {
   const guardChoice = (moves: MoveType[]) => {
     const ai = new CombatAI();

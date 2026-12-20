@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
 import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
 import { SoundEngine } from './audio.ts';
-import { CombatAI } from './combatAI.ts';
+import { CombatAI, type CombatPersonality } from './combatAI.ts';
 import {
   ARENA_ORDER,
   ARENAS,
@@ -92,6 +92,15 @@ function lerpAngle(from: number, to: number, t: number): number {
   if (delta > Math.PI) delta -= TAU;
   else if (delta < -Math.PI) delta += TAU;
   return from + delta * t;
+}
+
+function arenaCombatPersonality(id: ArenaId): CombatPersonality {
+  switch (id) {
+    case ArenaId.MOUNTAIN_DOJO: return 'counter';
+    case ArenaId.SKY_SHRINE: return 'pressure';
+    case ArenaId.DARK_ARENA: return 'adaptive';
+    default: return 'measured';
+  }
 }
 
 class PalmStrikeScript extends xb.Script {
@@ -970,7 +979,7 @@ class PalmStrikeScript extends xb.Script {
         : Math.round(baseHp * DIFFICULTIES[this.difficulty].enemyHpMult);
     this.enemyHp = this.enemyMaxHp;
     this.ai.setSeed(stableRunSeed(`${this.save.fighterProfile.name || 'PalmStrike'}:${id}:${this.arcadeStage}`));
-    this.ai.reset(cfg.difficulty);
+    this.ai.reset(cfg.difficulty, false, arenaCombatPersonality(id));
     this.resetPositions();
   }
 
@@ -1391,7 +1400,7 @@ class PalmStrikeScript extends xb.Script {
     this.customProgressSnap = null;
     this.customSeqTimeoutTimer = 0;
     this.packVfx?.clear();
-    this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead);
+    this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead, arenaCombatPersonality(this.arenaId));
     this.resetPositions();
   }
 

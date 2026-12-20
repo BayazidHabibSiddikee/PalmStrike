@@ -11,12 +11,28 @@ export interface AIDecision {
   bossPhase2Triggered?: boolean;
 }
 
+export type CombatPersonality = 'measured' | 'counter' | 'pressure' | 'adaptive';
+
+const PERSONALITY_TUNING: Record<CombatPersonality, {
+  attack: number;
+  defend: number;
+  heavy: number;
+  strongGuard: number;
+  observe: number;
+}> = {
+  measured: { attack: 0.9, defend: 1.0, heavy: 0.85, strongGuard: 0.9, observe: 1.15 },
+  counter: { attack: 0.88, defend: 1.5, heavy: 1.08, strongGuard: 1.25, observe: 1.18 },
+  pressure: { attack: 1.22, defend: 0.72, heavy: 0.82, strongGuard: 0.8, observe: 0.72 },
+  adaptive: { attack: 1.0, defend: 1.0, heavy: 1.0, strongGuard: 1.0, observe: 1.0 },
+};
+
 export class CombatAI {
   private state: AIState = AIState.OBSERVE;
   private stateTimer = 0;
   private stateDuration = 0.8;
   private currentMove: MoveType = MoveType.NONE;
   private difficulty = 1;
+  private personality: CombatPersonality = 'measured';
   private attackExecuted = false;
 
   // Player pattern memory (sliding stats)
@@ -47,8 +63,13 @@ export class CombatAI {
     return this.randomState / 0x1_0000_0000;
   }
 
-  public reset(difficulty: number, preservePlayerRead = false): void {
+  public reset(
+    difficulty: number,
+    preservePlayerRead = false,
+    personality: CombatPersonality = 'measured',
+  ): void {
     this.difficulty = difficulty;
+    this.personality = personality;
     this.state = AIState.IDLE;
     this.stateTimer = 0;
     this.stateDuration = 0.65;
@@ -73,6 +94,10 @@ export class CombatAI {
 
   public getPhase(): number {
     return this.phase;
+  }
+
+  public getPersonality(): CombatPersonality {
+    return this.personality;
   }
 
   public getCurrentMove(): MoveType {
@@ -158,6 +183,7 @@ export class CombatAI {
     const speedFactor = isTrainingMode
       ? 0.55
       : (0.85 + this.difficulty * 0.22 + (this.phase === 2 ? 0.22 : 0)) * speedMult;
+    const personality = PERSONALITY_TUNING[this.personality];
 
     if (this.state === AIState.ATTACK && !this.attackExecuted && this.stateTimer >= this.stateDuration * 0.42) {
       this.attackExecuted = true;
@@ -207,24 +233,24 @@ export class CombatAI {
           triggerTelegraphAudio = true;
         } else if (
           this.recentAttacks >= 2.2 &&
-          this.random() < (0.22 + this.difficulty * 0.14) * aggressionMult
+          this.random() < (0.22 + this.difficulty * 0.14) * aggressionMult * personality.defend
         ) {
           // Adapt: defend against rapid combo spam!
           this.state = AIState.DEFEND;
           const strongBias = this.sameSidePressure >= 1.35 || Math.abs(this.leftBias - this.rightBias) > 1.8;
           this.currentMove =
-            strongBias && this.difficulty >= 2
+            strongBias && this.difficulty >= 2 && this.random() < personality.strongGuard
               ? MoveType.STRONG_GUARD
               : MoveType.BLOCK;
           this.stateDuration = 0.55 + this.random() * 0.3;
-        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + this.difficulty * 0.12) * aggressionMult)) {
+        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + this.difficulty * 0.12) * aggressionMult * personality.attack)) {
           // Telegraph an attack; use heavy guard-break if player turtles too long
           this.state = AIState.TELEGRAPH;
           const guardBreak =
             !isTrainingMode &&
             (this.playerBlockTime > 1.05 ||
               (this.phase === 2 && this.random() < 0.45) ||
-              (this.difficulty >= 1 && this.random() < 0.1 + this.difficulty * 0.035));
+              (this.difficulty >= 1 && this.random() < (0.1 + this.difficulty * 0.035) * personality.heavy));
           if (guardBreak) {
             this.currentMove = MoveType.HEAVY_STRIKE;
             this.stateDuration = Math.max(0.46, 0.64 / speedMult);
@@ -239,7 +265,7 @@ export class CombatAI {
         } else {
           this.state = AIState.OBSERVE;
           this.currentMove = MoveType.NONE;
-          this.stateDuration = isTrainingMode ? 0.85 : Math.max(0.24, (0.62 - this.difficulty * 0.1) / speedMult);
+          this.stateDuration = isTrainingMode ? 0.85 : Math.max(0.24, (0.62 - this.difficulty * 0.1) * personality.observe / speedMult);
         }
       }
     }
