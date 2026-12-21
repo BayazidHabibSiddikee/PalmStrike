@@ -46,6 +46,7 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
+    await page.waitForFunction(() => { const p=JSON.parse(document.querySelector('#metrics').textContent || '{}').smoothedSquarePose;return p && p.held===false && p.threePosition[2]<0; });
     await page.uncheck('#square-marker');
     await page.click('#freeze');
     async function exportMetrics(name) {

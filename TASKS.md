@@ -36,6 +36,8 @@
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
+- [x] Add quaternion pose smoothing, explicit short-loss hold and camera-to-Three.js coordinate conversion to experimental workbench output.
+- [ ] Validate quaternion pose, smoothing latency and tracking loss against physical recordings before connecting it to weapon rendering.
 - [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity, validate with physical cameras and integrate with gameplay. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
