@@ -3,7 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
-- [x] Add an offline browser-backed PNG/JPEG/WebP dataset decode gate with compressed/decoded size bounds and a CI fixture that rejects truncated image data without adding a runtime decoder dependency.
+- [x] Add an offline browser-backed PNG/JPEG/WebP dataset decode gate with compressed/decoded size bounds and heuristic dHash duplicate candidates; CI verifies decode failure and re-encoded cross-split detection without a runtime decoder dependency.
 - [x] Surface held-out source-frame overlap verification in the workbench report viewer and retain an explicit unverified state for legacy profiles.
 - [x] Record SHA-256 hashes of accepted calibration source images and reject reused source frames in held-out evaluation; keep paths and image data out of calibration metadata and label legacy profiles as unverifiable for overlap.
 - [x] Make the offline OpenCV calibration report warn independently on insufficient horizontal and vertical board-center coverage; add regressions for both one-axis-only cases.
