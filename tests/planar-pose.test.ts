@@ -22,3 +22,19 @@ test('rejects collinear marker correspondences',()=>{
   const points=[0,1,2,3].map(x=>({objectX:x,objectY:0,pixelX:320+x*10,pixelY:240}));
   assert.equal(estimatePlanarPose(c,points),null);
 });
+
+test('bounded consensus recovers one bad correspondence and rejects excessive corruption',()=>{
+  const points=[[-0.06,-0.06],[0,-0.06],[0.06,-0.06],[-0.06,0.06],[0,0.06],[0.06,0.06],[0,0]].map(([x,y])=>{
+    const p=projectCameraPoint(c,0.08+Math.cos(0.3)*x,-0.02+y,0.8-Math.sin(0.3)*x)!;
+    return {objectX:x,objectY:y,pixelX:p.x,pixelY:p.y};
+  });
+  points[2].pixelX+=45;
+  const result=estimatePlanarPose(c,points);
+  assert.ok(result);
+  assert.equal(result.inlierCount,6); assert.equal(result.totalCount,7);
+  assert.ok(Math.abs(result.translation[2]-0.8)<0.001);
+  assert.equal(estimatePlanarPose(c,[...points.slice(0,6),points[0]]),null);
+  points[4].pixelY+=40;
+  assert.equal(estimatePlanarPose(c,points),null);
+  assert.equal(estimatePlanarPose(c,[...points,...points]),null);
+});

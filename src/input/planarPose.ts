@@ -3,16 +3,15 @@ import { cameraRay, projectCameraPoint, type CameraCalibration } from './cameraC
 /** Object coordinates are metres on the marker plane; pixels use the unmirrored camera frame. */
 export interface PlanarCorrespondence { objectX: number; objectY: number; pixelX: number; pixelY: number }
 type Vec3 = [number, number, number];
-export interface PlanarPose { translation: Vec3; rotationColumns: [Vec3, Vec3, Vec3]; reprojectionErrorPx: number }
+export interface PlanarPose { translation: Vec3; rotationColumns: [Vec3, Vec3, Vec3]; reprojectionErrorPx: number; inlierCount: number; totalCount: number }
 
 const dot = (a: Vec3, b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const norm = (a: Vec3) => Math.hypot(...a);
 const scale = (a: Vec3, s: number): Vec3 => [a[0]*s,a[1]*s,a[2]*s];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 
-/** Fit a calibrated homography to measured points and reject degenerate or poorly fitted poses.
- * This is an initial estimate, not an ambiguity-resolving or robust outlier solver. */
-export function estimatePlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx = 3): PlanarPose | null {
+/** Fit a calibrated homography to measured points and reject degenerate or poorly fitted poses. */
+function fitPlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx: number): PlanarPose | null {
   if (points.length < 4 || !Number.isFinite(maxErrorPx) || maxErrorPx <= 0) return null;
   const rows: number[][] = [];
   for (const p of points) {
@@ -48,5 +47,39 @@ export function estimatePlanarPose(c: CameraCalibration, points: readonly Planar
     squared+=(q.x-p.pixelX)**2+(q.y-p.pixelY)**2;
   }
   const error=Math.sqrt(squared/points.length);
-  return Number.isFinite(error) && error<=maxErrorPx ? {translation:t,rotationColumns:[r1,r2,r3],reprojectionErrorPx:error} : null;
+  return Number.isFinite(error) && error<=maxErrorPx ? {translation:t,rotationColumns:[r1,r2,r3],reprojectionErrorPx:error,inlierCount:points.length,totalCount:points.length} : null;
+}
+
+function pointError(c: CameraCalibration, pose: PlanarPose, p: PlanarCorrespondence): number {
+  const [r1,r2]=pose.rotationColumns, t=pose.translation;
+  const q=projectCameraPoint(c,t[0]+r1[0]*p.objectX+r2[0]*p.objectY,t[1]+r1[1]*p.objectX+r2[1]*p.objectY,t[2]+r1[2]*p.objectX+r2[2]*p.objectY);
+  return q ? Math.hypot(q.x-p.pixelX,q.y-p.pixelY) : Infinity;
+}
+
+/** Deterministic bounded consensus for six to twelve correspondences. Four or five points
+ * retain strict all-point fitting. Planar pose ambiguity remains unresolved. */
+export function estimatePlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx = 3): PlanarPose | null {
+  if(points.length<4 || points.length>12 || !Number.isFinite(maxErrorPx) || maxErrorPx<=0 ||
+    points.some(p=>![p.objectX,p.objectY,p.pixelX,p.pixelY].every(Number.isFinite))) return null;
+  for(let i=0;i<points.length;i++) for(let j=0;j<i;j++) {
+    if ((points[i].objectX===points[j].objectX && points[i].objectY===points[j].objectY) ||
+        (points[i].pixelX===points[j].pixelX && points[i].pixelY===points[j].pixelY)) return null;
+  }
+  if(points.length<6) return fitPlanarPose(c,points,maxErrorPx);
+  const required=Math.max(5,Math.ceil(points.length*0.8));
+  let best: PlanarCorrespondence[]=[];
+  let bestError=Infinity;
+  for(let a=0;a<points.length-3;a++) for(let b=a+1;b<points.length-2;b++)
+    for(let d=b+1;d<points.length-1;d++) for(let e=d+1;e<points.length;e++) {
+      const candidate=fitPlanarPose(c,[points[a],points[b],points[d],points[e]],maxErrorPx);
+      if(!candidate)continue;
+      const inliers=points.filter(p=>pointError(c,candidate,p)<=maxErrorPx);
+      if(inliers.length<required)continue;
+      const error=inliers.reduce((sum,p)=>sum+pointError(c,candidate,p)**2,0);
+      if(inliers.length>best.length || (inliers.length===best.length && error<bestError)){best=inliers;bestError=error;}
+    }
+  if(best.length<required)return null;
+  const refined=fitPlanarPose(c,best,maxErrorPx);
+  if(!refined || best.some(p=>pointError(c,refined,p)>maxErrorPx))return null;
+  return {...refined,inlierCount:best.length,totalCount:points.length};
 }

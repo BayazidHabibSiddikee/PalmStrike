@@ -28,7 +28,8 @@
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
 - [ ] Extend workbench with calibrated pose and reprojection error, frame-drop and identity-switch metrics, repeatable labelled fixtures and real-camera measurements.
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
-- [ ] Add robust correspondence detection, numerical conditioning, pose ambiguity handling, real-camera validation and live integration; the initial estimator alone is not production 6DoF tracking.
+- [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
+- [ ] Add automatic correspondence detection, improved numerical conditioning, pose ambiguity handling, real-camera validation and live integration; the estimator alone is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
 - [ ] Implement camera calibration collection and wizard; the diagnostic currently requires external calibration and manual point selection.
