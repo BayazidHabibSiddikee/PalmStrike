@@ -1465,6 +1465,49 @@ function addCors(request, response) {
   return new Response(response.body, { status: response.status, headers });
 }
 
+// Best-effort protection for installations without both Cloudflare bindings.
+// Keep at most one minute of counters per isolate and bound memory usage.
+let minute = -1;
+const attempts = new Map();
+function localAdmission(key, creating) {
+  const now = Math.floor(Date.now() / 60000);
+  if (minute !== now) {
+    attempts.clear();
+    minute = now;
+  }
+  let counts = attempts.get(key);
+  if (!counts) {
+    if (attempts.size >= 4096) return false;
+    counts = { connections: 0, creates: 0 };
+    attempts.set(key, counts);
+  }
+  if (++counts.connections > 60) return false;
+  return !creating || ++counts.creates <= 12;
+}
+
+function hasArenaLimits(env) {
+  return Boolean(env.ARENA_CONNECTIONS && env.ARENA_CREATES);
+}
+
+async function arenaAdmission(request, env, creating) {
+  // Only use the edge-provided address. Never trust client query parameters.
+  const key = request.headers.get("CF-Connecting-IP") || "unknown";
+  try {
+    if (hasArenaLimits(env)) {
+      const connection = await env.ARENA_CONNECTIONS.limit({ key });
+      if (connection.success && (!creating || (await env.ARENA_CREATES.limit({ key })).success)) return null;
+    } else if (localAdmission(key, creating)) {
+      return null;
+    }
+  } catch {
+    return json({ error: "Arena admission temporarily unavailable." }, 503);
+  }
+  const response = json({ error: "Too many arena attempts. Try again in a minute." }, 429);
+  response.headers.set("Retry-After", "60");
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1487,6 +1530,7 @@ export default {
         ok: true,
         backend: "cloudflare-durable-objects",
         rooms: data.rooms.length,
+        arenaRateLimits: hasArenaLimits(env) ? "bindings" : "isolate",
         voice: {
           sfuConfigured: Boolean(env.REALTIME_SFU_APP_ID && env.REALTIME_SFU_BEARER_TOKEN),
           turnConfigured: Boolean(env.REALTIME_TURN_KEY_ID && env.REALTIME_TURN_KEY_SECRET),
@@ -1519,16 +1563,17 @@ export default {
       return addCors(request, await env.ROOMS.getByName(code).fetch(target));
     }
     if (url.pathname === "/ws/arena" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
-      let action = url.searchParams.get("action");
+      const action = url.searchParams.get("action");
       let code = "";
-      if (action === "create") {
-        code = makeCode();
-      } else if (action === "join") {
+      if (action === "join") {
         code = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-      } else {
+      } else if (action !== "create") {
         return json({ error: "Invalid room action." }, 400);
       }
       if (action === "join" && !/^[A-Z0-9]{6}$/.test(code)) return json({ error: "Enter a valid six-character room code." }, 400);
+      const rejection = await arenaAdmission(request, env, action === "create");
+      if (rejection) return rejection;
+      if (action === "create") code = makeCode();
       url.searchParams.set("room", code);
       const target = new Request(url.toString(), request);
       return env.ROOMS.getByName(code).fetch(target);
