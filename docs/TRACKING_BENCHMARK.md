@@ -1,6 +1,6 @@
 # Annotated replay tracking benchmark
 
-Use the offline evaluator to compare detector output with a locally annotated replay. It reads only the supplied JSON and prints an aggregate report; it does not open a camera, read a video, upload data, or train a model.
+Use the offline evaluator or the camera workbench's **Annotated replay benchmark** panel to compare detector output with a locally annotated replay. Both read only the supplied JSON; the workbench can export the resulting aggregate report. Neither opens a camera for this operation, uploads data, or trains a model.
 
 ```sh
 npm run benchmark:tracking -- camera-tracking-fixture.json --match-radius 0.08

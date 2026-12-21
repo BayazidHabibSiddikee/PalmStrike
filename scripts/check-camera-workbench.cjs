@@ -67,6 +67,18 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.locator('#tracking-benchmark summary').click();
+    const trackingFixture={name:'tracking-fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:1,frames:[
+      {timestampMs:0,sourceFrameIndex:1,expected:[{id:'left-marker',x:0.2,y:0.5}],detections:[{trackId:2,x:0.2,y:0.5}],processingMs:4},
+      {timestampMs:33,sourceFrameIndex:3,expected:[{id:'left-marker',x:0.22,y:0.5}],detections:[{trackId:5,x:0.22,y:0.5}],processingMs:5},
+    ]}))};
+    await page.setInputFiles('#tracking-benchmark-file',trackingFixture);
+    await page.click('#tracking-benchmark-run');
+    await page.waitForFunction(()=>document.querySelector('#tracking-benchmark-status').textContent.includes('track-ID switches 1') && document.querySelector('#tracking-benchmark-status').textContent.includes('source-index gaps 1'));
+    const trackingDownload=page.waitForEvent('download');await page.click('#tracking-benchmark-export');
+    const trackingPath=join(directory,'tracking-benchmark.json');await (await trackingDownload).saveAs(trackingPath);
+    const trackingResult=JSON.parse(await readFile(trackingPath,'utf8'));
+    if(trackingResult.identitySwitches!==1||trackingResult.sourceFrameGaps!==1)throw new Error('Annotated replay benchmark export was incorrect');
     await page.locator('summary').filter({hasText:'Manual calibrated pose diagnostic'}).click();
     await page.locator('#calibration-wizard summary').click();
     const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };

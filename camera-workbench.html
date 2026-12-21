@@ -19,6 +19,12 @@
 <h2>Detection latency (workbench stages)</h2><p>Marker and square scans run on the main thread; checkerboard detection runs in a worker. Lines use a fixed 0–40 ms scale.</p><canvas id="latency-chart" width="720" height="192" aria-label="Recent marker detector, square marker detector, and checkerboard worker latency"></canvas>
 <h2>Workbench frame rates</h2><p>These are the diagnostic page's processed frames, display callbacks, and browser-reported video callbacks; they are not game render FPS or confirmed camera sensor FPS.</p><canvas id="fps-chart" width="720" height="192" aria-label="Recent processed frame, workbench display callback, and observed video callback rates"></canvas>
 </details>
+<details id="tracking-benchmark"><summary>Annotated replay benchmark</summary>
+<p>Load a local version-1 annotated replay JSON to compare expected visible targets with detector track IDs. This evaluates the supplied annotations only; source-frame index gaps are not confirmed camera sensor drops. No video or benchmark file is uploaded.</p>
+<label>Annotated replay JSON <input id="tracking-benchmark-file" type="file" accept="application/json,.json"></label>
+<label>Normalized match radius <input id="tracking-benchmark-radius" type="number" min="0.001" max="1" step="0.005" value="0.08"></label>
+<button id="tracking-benchmark-run" type="button" disabled>Evaluate replay</button><button id="tracking-benchmark-export" type="button" disabled>Export benchmark JSON</button>
+<p id="tracking-benchmark-status" role="status">Choose an annotated replay file to begin.</p><pre id="tracking-benchmark-report" aria-live="polite"></pre></details>
 <details><summary>Manual calibrated pose diagnostic</summary><p>Load calibration JSON for the source camera and resolution. Freeze a frame containing a measured square and select its top-left, top-right, bottom-right and bottom-left corners in marker order. The estimate uses camera coordinates and is experimental; it is not automatic tracking.</p>
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>
 <button id="save-calibration">Save for this camera</button><button id="reset-calibration">Reset camera calibration</button>

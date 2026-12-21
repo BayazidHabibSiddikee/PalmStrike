@@ -15,6 +15,7 @@ import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, assessCalibratio
 import { readCalibrationErrorReport } from './input/calibrationReport.ts';
 import { PoseDiagnosticHistory, poseDiagnosticSample } from './input/poseDiagnostics.ts';
 import { WorkbenchPerformanceHistory, type WorkbenchPerformanceSample } from './input/workbenchPerformance.ts';
+import { evaluateTrackingFixture, type TrackingBenchmarkReport } from './input/trackingBenchmark.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -24,6 +25,10 @@ const record=el<HTMLButtonElement>('record'), endRecord=el<HTMLButtonElement>('e
 const replayControls=el<HTMLFieldSetElement>('replay-controls'), replayPlay=el<HTMLButtonElement>('replay-play');
 const replayTimeline=el<HTMLInputElement>('replay-timeline'), replaySpeed=el<HTMLSelectElement>('replay-speed'), replayTime=el<HTMLOutputElement>('replay-time');
 const download=el<HTMLAnchorElement>('download'), file=el<HTMLInputElement>('file');
+const trackingFixtureFile=el<HTMLInputElement>('tracking-benchmark-file'),trackingRadius=el<HTMLInputElement>('tracking-benchmark-radius');
+const trackingRun=el<HTMLButtonElement>('tracking-benchmark-run'),trackingExport=el<HTMLButtonElement>('tracking-benchmark-export');
+const trackingStatus=el<HTMLElement>('tracking-benchmark-status'),trackingReportEl=el<HTMLElement>('tracking-benchmark-report');
+let trackingReport:TrackingBenchmarkReport|undefined;
 const detector=new MarkerDetector(320,240);
 const squareDetector=new SquareMarkerDetector(320,240),squareTracker=new SquareMarkerTracker(2,180,420),squareToggle=el<HTMLInputElement>('square-marker');
 let squareMarker:SquareMarker | null=null, squarePose:PlanarPose | null=null, lastSquareMs=-Infinity, squareDetectionMs:number | null=null;
@@ -627,4 +632,17 @@ record.onclick=()=>{
 };
 endRecord.onclick=()=>{if(recorder?.state==='recording')recorder.stop();};
 el<HTMLButtonElement>('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(metrics(true),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='palmstrike-camera-metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+trackingFixtureFile.onchange=()=>{trackingReport=undefined;trackingReportEl.textContent='';trackingExport.disabled=true;trackingRun.disabled=!trackingFixtureFile.files?.[0];trackingStatus.textContent=trackingFixtureFile.files?.[0]?'Ready to evaluate the local annotation fixture.':'Choose an annotated replay file to begin.';};
+trackingRun.onclick=async()=>{
+  const selected=trackingFixtureFile.files?.[0];if(!selected)return;
+  trackingRun.disabled=true;
+  try{
+    if(selected.size>64*1024*1024)throw new Error('Fixture exceeds the 64 MiB local size limit.');
+    const radius=Number(trackingRadius.value),result=evaluateTrackingFixture(JSON.parse(await selected.text()),radius);
+    trackingReport=result;trackingReportEl.textContent=JSON.stringify(result,null,2);trackingExport.disabled=false;
+    trackingStatus.textContent=`Evaluated ${result.frames} frames · recall ${result.recall===null?'n/a':`${(result.recall*100).toFixed(1)}%`} · false positives ${result.falsePositive} · track-ID switches ${result.identitySwitches} · reacquisitions ${result.reacquisitions} · source-index gaps ${result.sourceFrameGaps}.`;
+  }catch(error){trackingReport=undefined;trackingReportEl.textContent='';trackingExport.disabled=true;trackingStatus.textContent=`Replay evaluation failed: ${error instanceof Error?error.message:String(error)}`;}
+  finally{trackingRun.disabled=false;}
+};
+trackingExport.onclick=()=>{if(!trackingReport)return;const url=URL.createObjectURL(new Blob([JSON.stringify(trackingReport,null,2)],{type:'application/json'}));const anchor=document.createElement('a');anchor.href=url;anchor.download='palmstrike-tracking-benchmark.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 window.addEventListener('pagehide',()=>{stop();handGeneration++;handModel?.close();handModel=undefined;if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
