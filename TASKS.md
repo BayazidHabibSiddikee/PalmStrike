@@ -24,6 +24,8 @@
 - [x] Implement edge admission limits for room creation and connections, including bounded isolate fallback and local tests.
 - [ ] Configure and validate both Cloudflare rate-limit bindings in staging, including shared NAT and reconnect storms; the isolate fallback is not a global limit.
 - [ ] Connect tested camera projection/distortion primitives to calibrated marker correspondences and a pose solver; implement calibration collection, persistence, wizard and replay workbench.
+- [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
+- [ ] Extend workbench with hand skeletons, calibrated pose and reprojection error, frame-drop and identity-switch metrics, repeatable labelled fixtures and real-camera measurements.
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [ ] Add robust correspondence detection, numerical conditioning, pose ambiguity handling, real-camera validation and live integration; the initial estimator alone is not production 6DoF tracking.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.

@@ -7,6 +7,7 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1000,
     rolldownOptions: {
+      input: { index: 'index.html', cameraWorkbench: 'camera-workbench.html' },
       output: {
         codeSplitting: {
         groups: [
