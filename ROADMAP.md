@@ -18,7 +18,7 @@ The workbench detects two separated square identities with independent smoothing
 Calibrated experimental poses can be inspected as projected marker axes in the workbench; validate alignment on physical camera recordings before use in gameplay.
 Imported calibration can be saved and reset locally per camera and capture resolution; recorded video requires an explicit calibration import.
 
-A separate local camera workbench supports explicit recording, timeline scrubbing, play/pause, approximate frame stepping and adjustable replay speed. Rich tracking graphs and side-by-side raw/filtered visualizations remain open.
+A separate local camera workbench supports explicit recording, timeline scrubbing, play/pause, frame stepping, adjustable replay speed, side-by-side raw/filtered poses, confidence, reprojection and pose-residual graphs. Confirmed sensor-drop and identity-switch metrics plus physical-camera validation remain open.
 The workbench can optionally load the bundled hand model and overlay anatomical hand skeletons; it samples hand inference at most ten times per second.
 Marker scans reuse their masking buffer; end-to-end camera and device performance still requires measurement.
 The markerless dataset workflow includes a local manifest gate; rights review, actual capture, training and held-out device evaluation remain open.

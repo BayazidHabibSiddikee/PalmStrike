@@ -95,6 +95,7 @@ async function check() {
     await page.evaluate(() => window.__setPoseMarker('both'));
     await page.check('#square-marker');
     await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.smoothedSquarePoses?.chevalier_sword && m.smoothedSquarePoses?.soulsucker_sword && m.squareAxes?.chevalier_sword && m.squareAxes?.soulsucker_sword;});
+    await page.waitForFunction(()=>document.querySelector('[data-pose-id="chevalier_sword"] [data-field="rawPosition"]').textContent!=='—' && document.querySelector('[data-pose-id="soulsucker_sword"] [data-field="filteredOrientation"]').textContent!=='—');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
     await page.waitForFunction(() => { const p=JSON.parse(document.querySelector('#metrics').textContent || '{}').smoothedSquarePose;return p && p.held===false && p.threePosition[2]<0; });
     await page.evaluate(() => window.__setPoseMarker('duplicates'));
@@ -108,6 +109,8 @@ async function check() {
     const frozenMetrics=await exportMetrics('before.json');await page.waitForTimeout(300);
     const laterMetrics=await exportMetrics('after.json');
     if(frozenMetrics.activeSeconds!==laterMetrics.activeSeconds)throw new Error('Frozen time changed active metrics');
+    if(!frozenMetrics.poseHistory?.chevalier_sword?.some(sample=>sample.detected&&sample.reprojectionRmsPx!==null) ||
+      !frozenMetrics.poseHistory?.soulsucker_sword?.some(sample=>sample.detected&&sample.filteredPosition))throw new Error('Metric export omitted per-marker raw/filtered pose history');
     await page.locator('#view').scrollIntoViewIfNeeded();
     for (const [x,y] of [[140,100],[180,100],[180,140],[140,140]]) {
       const box=await page.locator('#view').boundingBox();

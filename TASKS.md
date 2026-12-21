@@ -35,7 +35,8 @@ Latest verified milestone: calibrated square-marker poses now drive local Sword 
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
 - [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
-- [ ] Extend workbench with calibrated pose and reprojection error, frame-drop and identity-switch metrics, repeatable labelled fixtures and real-camera measurements.
+- [x] Show bounded local per-marker raw and filtered position/orientation, heuristic detector-confidence plots, reprojection RMS, and raw-to-filter residual graphs; include pose samples in explicit JSON export.
+- [ ] Extend workbench with confirmed capture-loss and identity-switch metrics, repeatable labelled fixtures, and physical-camera measurements.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.
 - [ ] Measure true capture loss, game render FPS, identity switches and end-to-end latency on representative devices.
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.

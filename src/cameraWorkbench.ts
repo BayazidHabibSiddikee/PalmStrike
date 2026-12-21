@@ -11,6 +11,7 @@ import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 import { analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality } from './input/calibrationWizard.ts';
+import { PoseDiagnosticHistory, poseDiagnosticSample } from './input/poseDiagnostics.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -28,7 +29,59 @@ const squarePoseFilters:Record<MarkerWeaponId,PoseFilter>={chevalier_sword:new P
 let squareObservations:Array<{marker:SquareMarker;pose:PlanarPose | null}>=[];
 let smoothedSquarePoses:Partial<Record<MarkerWeaponId,FilteredPose>>={};let smoothedSquarePose:FilteredPose | null=null;
 let squareAxes:Partial<Record<MarkerWeaponId,ProjectedPoseAxes>>={};
-function resetSquareFilters():void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;squareAxes={};}
+const poseHistory=new PoseDiagnosticHistory(180);
+const confidenceChart=el<HTMLCanvasElement>('confidence-chart'),qualityChart=el<HTMLCanvasElement>('pose-quality-chart');
+const confidenceChartCtx=confidenceChart.getContext('2d'),qualityChartCtx=qualityChart.getContext('2d');
+const poseCompareBody=el<HTMLTableSectionElement>('pose-comparison-body');
+const compareRows:Record<MarkerWeaponId,HTMLTableRowElement>={
+  chevalier_sword:poseCompareBody.querySelector('[data-pose-id="chevalier_sword"]')!,
+  soulsucker_sword:poseCompareBody.querySelector('[data-pose-id="soulsucker_sword"]')!,
+};
+const poseColors:Record<MarkerWeaponId,string>={chevalier_sword:'#ffbd69',soulsucker_sword:'#86c8ff'};
+const tupleText=(value:readonly number[]|null,digits=3)=>value?value.map(part=>part.toFixed(digits)).join(', '):'—';
+function plotBase(canvas:HTMLCanvasElement,context:CanvasRenderingContext2D|null,height:number):{width:number;height:number}|null {
+  if(!context)return null;
+  const cssWidth=Math.max(320,canvas.clientWidth),dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=Math.round(cssWidth*dpr);canvas.height=Math.round(height*dpr);canvas.style.height=`${height}px`;
+  context.setTransform(dpr,0,0,dpr,0,0);context.fillStyle='#0d151d';context.fillRect(0,0,cssWidth,height);
+  return {width:cssWidth,height};
+}
+function drawConfidenceHistory():void {
+  const dimensions=plotBase(confidenceChart,confidenceChartCtx,150);if(!dimensions||!confidenceChartCtx)return;
+  const {width,height}=dimensions,ctx=confidenceChartCtx,left=42,right=12,top=12,bottom=26,plotW=width-left-right,plotH=height-top-bottom;
+  ctx.font='11px system-ui';ctx.strokeStyle='#32414d';ctx.fillStyle='#9eacb7';ctx.lineWidth=1;
+  for(let mark=0;mark<=4;mark++){const y=top+plotH*mark/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText((1-mark/4).toFixed(mark===4?0:2),5,y+4);}
+  for(const id of squareIds){const samples=poseHistory.get(id);if(!samples.length)continue;ctx.strokeStyle=poseColors[id];ctx.lineWidth=2;ctx.beginPath();
+    samples.forEach((sample,index)=>{const x=left+plotW*index/Math.max(1,samples.length-1),y=top+plotH*(1-sample.confidence);if(index===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();}
+  ctx.fillStyle=poseColors.chevalier_sword;ctx.fillText('Chevalier',left, height-7);ctx.fillStyle=poseColors.soulsucker_sword;ctx.fillText('Soulsucker',left+92,height-7);
+}
+function drawPoseQualityHistory():void {
+  const dimensions=plotBase(qualityChart,qualityChartCtx,220);if(!dimensions||!qualityChartCtx)return;
+  const {width}=dimensions,ctx=qualityChartCtx,left=150,right=12,top=8,bottom=8,plotW=width-left-right,laneH=64;
+  const lanes:[string,number,(sample:ReturnType<typeof poseDiagnosticSample>)=>number|null][]=[
+    ['Reprojection RMS (px)',5,sample=>sample.reprojectionRmsPx],
+    ['Raw ↔ filtered Δ position (m)',0.25,sample=>sample.translationResidualM],
+    ['Raw ↔ filtered Δ rotation (°)',45,sample=>sample.rotationResidualDegrees],
+  ];
+  ctx.font='11px system-ui';
+  lanes.forEach(([label,maxValue,getValue],lane)=>{
+    const y0=top+lane*laneH;ctx.fillStyle='#c1ccd5';ctx.fillText(label,8,y0+13);ctx.strokeStyle='#32414d';ctx.beginPath();ctx.moveTo(left,y0+4);ctx.lineTo(width-right,y0+4);ctx.moveTo(left,y0+laneH-6);ctx.lineTo(width-right,y0+laneH-6);ctx.stroke();
+    ctx.fillStyle='#82909a';ctx.fillText(`${maxValue}`,left-26,y0+13);
+    for(const id of squareIds){const samples=poseHistory.get(id);if(!samples.length)continue;ctx.strokeStyle=poseColors[id];ctx.lineWidth=1.7;ctx.beginPath();let open=false;
+      samples.forEach((sample,index)=>{const value=getValue(sample);if(value===null||!Number.isFinite(value)){open=false;return;}const x=left+plotW*index/Math.max(1,samples.length-1),y=y0+laneH-7-Math.min(1,Math.max(0,value/maxValue))*(laneH-15);if(!open){ctx.moveTo(x,y);open=true;}else ctx.lineTo(x,y);});ctx.stroke();}
+  });
+}
+function updatePoseDiagnostics():void {
+  for(const id of squareIds){const row=compareRows[id],samples=poseHistory.get(id),sample=samples.length?samples[samples.length-1]:null;
+    const fields:Record<string,string>={rawPosition:tupleText(sample?.rawPosition??null),filteredPosition:tupleText(sample?.filteredPosition??null),
+      rawOrientation:tupleText(sample?.rawOrientation??null),filteredOrientation:tupleText(sample?.filteredOrientation??null),
+      residual:`${sample?.translationResidualM===null||!sample? '—':sample.translationResidualM.toFixed(3)+' m'} / ${sample?.rotationResidualDegrees===null||!sample?'—':sample.rotationResidualDegrees.toFixed(1)+'°'}`,
+      state:sample?`${sample.detected?'tracked':'lost'}${sample.held?' · held':''} · ${(sample.confidence*100).toFixed(0)}%`:'waiting'};
+    for(const [field,value]of Object.entries(fields)){const cell=row.querySelector<HTMLElement>(`[data-field="${field}"]`);if(cell)cell.textContent=value;}
+  }
+  drawConfidenceHistory();drawPoseQualityHistory();
+}
+function resetSquareFilters(clearHistory=true):void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;squareAxes={};if(clearHistory)poseHistory.clear();updatePoseDiagnostics();}
 const handToggle=el<HTMLInputElement>('hands');
 const edges: Array<[number,number]> = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity, handInferenceFrames=0;
@@ -233,9 +286,10 @@ function updateReplayControls():void {
   replayPlay.textContent=video.paused?'Play replay':'Pause replay';
 }
 function renderReplayFrameOnce():void {replayFramePending=true;lastTime=-1;if(!animation)animation=requestAnimationFrame(tick);}
-function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
+function metrics(includePoseHistory=false) { const rate=timing.snapshot(performance.now(),frames);const snapshot:Record<string,unknown>={frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs};
+  if(includePoseHistory)snapshot.poseHistory=poseHistory.snapshot();return snapshot; }
 function tick():void {
   animation=0;
   if(!frozen)timing.display();
@@ -262,12 +316,17 @@ function tick():void {
       smoothedSquarePoses={};
       for(const id of squareIds){
         const matches=squareObservations.filter(observation=>observation.marker.weaponId===id);
-        if(matches.length>1){squarePoseFilters[id].reset();continue;}
-        const filtered=squarePoseFilters[id].update(matches[0]?.pose??null,matches[0]?.marker.weaponId??null,lastSquareMs);
+        if(matches.length>1)squarePoseFilters[id].reset();
+        const unique=matches.length===1?matches[0]:undefined;
+        const filtered=unique?squarePoseFilters[id].update(unique.pose,unique.marker.weaponId,lastSquareMs):
+          matches.length===0?squarePoseFilters[id].update(null,null,lastSquareMs):null;
         if(filtered)smoothedSquarePoses[id]=filtered;
+        const confidence=unique?Math.max(0.72,0.96-unique.marker.errors*0.12):0;
+        poseHistory.push(id,poseDiagnosticSample(lastSquareMs,!!unique,confidence,unique?.pose??null,filtered));
       }
       squareMarker=squareObservations[0]?.marker??null;squarePose=squareObservations[0]?.pose??null;
       smoothedSquarePose=squareMarker?smoothedSquarePoses[squareMarker.weaponId]??null:null;
+      updatePoseDiagnostics();
     }
     squareAxes={};
     if(squareToggle.checked)for(const {marker} of squareObservations){
@@ -331,7 +390,7 @@ handToggle.onchange=async()=>{
   } catch(e) { if(request===handGeneration){handToggle.checked=false;status.textContent=`Hand tracking unavailable: ${String(e)}`;} }
   finally { if(request===handGeneration)handToggle.disabled=false; }
 };
-squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();};
+squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters(false);};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
   try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';wizardStart.disabled=false;wizardStep.textContent='Camera ready. Enter your board dimensions and measured square width, then start the guide.';captureStatus.textContent='Start the capture guide when the checkerboard is ready.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
@@ -441,5 +500,5 @@ record.onclick=()=>{
   } catch(e) {status.textContent=`Recording unavailable: ${String(e)}`;}
 };
 endRecord.onclick=()=>{if(recorder?.state==='recording')recorder.stop();};
-el<HTMLButtonElement>('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(metrics(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='palmstrike-camera-metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+el<HTMLButtonElement>('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(metrics(true),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='palmstrike-camera-metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 window.addEventListener('pagehide',()=>{stop();handGeneration++;handModel?.close();handModel=undefined;if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
