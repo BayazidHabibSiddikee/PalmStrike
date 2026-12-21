@@ -86,7 +86,10 @@ export function assessCalibrationViewDiversity(views: readonly CalibrationViewSi
       const a=poses[i].rotationColumns[2],b=poses[j].rotationColumns[2];
       perspectiveRange=Math.max(perspectiveRange,Math.acos(Math.max(-1,Math.min(1,Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]))))*180/Math.PI);
     }
-    const hasPositionSpread=Math.max(positionSpanX,positionSpanY)>=0.12;
+    // Intrinsics fitting needs board translations along both image axes. A large
+    // horizontal sweep alone can look diverse while leaving vertical distortion
+    // and principal-point estimates poorly constrained.
+    const hasPositionSpread=positionSpanX>=0.12&&positionSpanY>=0.12;
     const hasDistanceSpread=scaleRangeRatio>=1.2;
     const hasTiltSpread=Math.max(...tilts)>=10 && perspectiveRange>=7;
     return {positionSpanX,positionSpanY,scaleRangeRatio,perspectiveRange,hasPositionSpread,hasDistanceSpread,hasTiltSpread,
@@ -98,7 +101,9 @@ export function assessCalibrationViewDiversity(views: readonly CalibrationViewSi
   const positionSpanY = centersY.length ? Math.max(...centersY) - Math.min(...centersY) : 0;
   const scaleRangeRatio = areas.length ? Math.max(...areas) / Math.max(1e-6, Math.min(...areas)) : 1;
   const perspectiveRange = perspective.length ? Math.max(...perspective) - Math.min(...perspective) : 0;
-  const hasPositionSpread = Math.max(positionSpanX, positionSpanY) >= 0.12;
+  // Require coverage in both image axes; a one-dimensional sweep is not a
+  // sufficiently constrained set for camera intrinsics.
+  const hasPositionSpread = positionSpanX >= 0.12 && positionSpanY >= 0.12;
   const hasDistanceSpread = scaleRangeRatio >= 1.2;
   const hasTiltSpread = perspective.some(value => value >= 10) && perspectiveRange >= 7;
   return { positionSpanX, positionSpanY, scaleRangeRatio, perspectiveRange, hasPositionSpread,

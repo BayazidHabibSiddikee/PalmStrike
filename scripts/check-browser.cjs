@@ -1,11 +1,12 @@
 // CI installs Playwright outside the application dependency tree.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
+const { transformSync } = require('esbuild');
 const baseUrl = process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173';
 
 async function check() {
-  const detector = execFileSync('bun', ['build', 'src/input/weaponMarker.ts', '--format=esm'], { encoding: 'utf8' });
+  const detector = transformSync(readFileSync('src/input/weaponMarker.ts','utf8'),{loader:'ts',format:'esm',target:'es2022'}).code;
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader',
@@ -15,8 +16,13 @@ async function check() {
     const page = await browser.newPage({ viewport: { width: 800, height: 540 } });
     page.setDefaultTimeout(120000);
     const failures = [];
+    const unwantedThirdPartyRequests=[];
     const loaded = new Set();
     page.on('pageerror', error => failures.push(error.message));
+    page.on('request',request=>{
+      const host=new URL(request.url()).hostname;
+      if(host==='fonts.googleapis.com'||host==='fonts.gstatic.com'||host==='pagead2.googlesyndication.com')unwantedThirdPartyRequests.push(request.url());
+    });
     page.on('response', response => {
       const url = new URL(response.url());
       if (url.origin !== new URL(baseUrl).origin) return;
@@ -26,7 +32,7 @@ async function check() {
     await page.goto(baseUrl + '/');
     await page.locator('#ps-tab-loadout').click();
     await page.locator('.ps-pack-card').filter({ hasText: 'Sword Duel' }).click();
-    const guide = page.locator('#ps-marker-guide a');
+    const guide = page.locator('#ps-marker-guide a[href="/weapon-marker.svg"]');
     await guide.waitFor();
     const src = await guide.getAttribute('href');
     assert.equal(src, '/weapon-marker.svg');
@@ -57,11 +63,15 @@ async function check() {
     await page.locator('#ps-start-duel').click();
     await page.locator('#ps-round-lbl').filter({ hasText: /round\s*1/i }).waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.evaluate(()=>document.fonts.ready);
+    for(const font of ['/fonts/cinzel-latin.woff2','/fonts/jetbrains-mono-latin.woff2','/fonts/space-grotesk-latin.woff2'])
+      assert.ok(loaded.has(font),'Missing self-hosted font '+font);
     for (const path of ['/animations/sword-shield-pack.glb', '/weapons/chevalier-sword.glb',
       '/weapons/soulsucker-sword.glb', '/models/village-dojo.glb']) {
       assert.ok(loaded.has(path), 'Missing ' + path);
     }
     assert.ok([...loaded].some(path => path.endsWith('.vrm')));
+    assert.deepEqual(unwantedThirdPartyRequests,[],'Google Fonts and AdSense must not load without a product consent policy');
     assert.deepEqual(failures, []);
     console.log('Chromium detected the printed artwork on both sides and entered Sword Duel round 1.');
   } finally {

@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Require guided calibration views to cover both horizontal and vertical position, not a one-axis sweep; regression-test metric and uncalibrated image-space assessments.
 - [x] Add distinct printed codes for both registered sword markers.
 - [x] Decode marker identity and in-plane orientation in the camera detector.
 - [x] Add synthetic rotation and identity regression tests.
@@ -73,7 +74,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Compare live calibrated checkerboard pose and tilt diversity against independently fitted OpenCV poses across nine identical distorted synthetic views; translation, orientation, reprojection and tilt-span tolerances pass. This is algorithm cross-validation, not camera validation.
 - [ ] Validate all calibration stages and live-versus-OpenCV pose diversity using physical-camera recordings.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
-- [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
+- [x] Remove the unused AdSense client request until ad slots and a consent policy exist; self-host the used OFL fonts and assert no Google Fonts/AdSense requests in the browser smoke. See `docs/THIRD_PARTY_NOTICES.md`.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
 - [x] Add a local Worker health-route contract test for voice configuration fields.

@@ -298,11 +298,11 @@ function updateWizard():void {
   wizardReset.disabled=wizardIndex<0;
   if(wizardIndex>=CALIBRATION_VIEWS.length){
     const diversity=assessCalibrationViewDiversity(capturedViewSignatures);
-    const missing=[!diversity.hasPositionSpread?'position':null,!diversity.hasDistanceSpread?'distance/scale':null,!diversity.hasTiltSpread?'tilt/perspective':null].filter(Boolean);
+    const missing=[!diversity.hasPositionSpread?'horizontal and vertical position':null,!diversity.hasDistanceSpread?'distance/scale':null,!diversity.hasTiltSpread?'tilt/perspective':null].filter(Boolean);
     const metric= capturedViewSignatures.length>0&&capturedViewSignatures.every(view=>!!view.pose);
     wizardStep.textContent=diversity.sufficient
       ?`Nine views saved. ${metric?'Calibrated board translation and orientation':'Image position, scale and perspective cues'} vary; review the images and offline-fit warnings before trusting calibration.`
-      :`Nine views saved, but ${metric?'calibrated pose':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition, move closer/farther and tilt the board, then restart capture.`;
+      :`Nine views saved, but ${metric?'calibrated pose':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition horizontally and vertically, move closer/farther and tilt the board, then restart capture.`;
     const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
   }else wizardCommand.value='';
