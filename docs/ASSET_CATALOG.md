@@ -1,5 +1,7 @@
 # PalmStrike asset catalog
 
+`public/pose-marker-chevalier.svg` and `public/pose-marker-soulsucker.svg` are project-created 72 mm square fiducials for experimental workbench pose diagnostics. They are not third-party weapon models and are not yet used for gameplay.
+
 This catalog records what the project includes and the release constraints found during the supplied-folder audit. Files in `Game_assets` that are not named below are not automatically included in the game.
 
 | Asset | Project use | Source and release status |

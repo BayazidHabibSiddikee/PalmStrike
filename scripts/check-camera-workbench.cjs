@@ -14,8 +14,11 @@ async function check() {
     await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
-        const ctx = canvas.getContext('2d'); let frame = 0;
-        setInterval(() => { ctx.fillStyle = frame++ % 2 ? 'white' : 'gray'; ctx.fillRect(0, 0, 320, 240); }, 50);
+        const ctx = canvas.getContext('2d');
+        const image = new Image(); image.src='/pose-marker-chevalier.svg';
+        window.__setPoseMarker = name => { image.src='/pose-marker-' + name + '.svg'; };
+        await image.decode();
+        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth)ctx.drawImage(image,90,25,140,154); }, 50);
         const stream=canvas.captureStream(20), track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
         track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
         return stream;
@@ -24,6 +27,11 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.check('#square-marker');
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
+    await page.evaluate(() => window.__setPoseMarker('soulsucker'));
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'soulsucker_sword');
+    await page.uncheck('#square-marker');
     await page.locator('summary').click();
     const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };
     await page.setInputFiles('#calibration', calibration);
@@ -36,6 +44,9 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('calibration removed'));
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
+    await page.check('#square-marker');
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
+    await page.uncheck('#square-marker');
     await page.click('#freeze');
     async function exportMetrics(name) {
       const pending=page.waitForEvent('download');await page.locator('#export').evaluate(el=>el.click());
