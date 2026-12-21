@@ -6,7 +6,7 @@ The camera is processed locally in the browser. The hand landmarker is bundled u
 
 Node/Express production serving is in `server.ts`. Cloudflare multiplayer logic lives in `cloudflare/worker.js`. Static browser assets and optimized animations live in `public`.
 
-Current marker pose is 2D center, approximate radius and in-plane angle. The asymmetric code projection uses the measured ellipse axes to tolerate vertical foreshortening. Confidence combines ring-band matches and code contrast, with a configurable minimum code confidence. It is a heuristic, not a calibrated probability. Angle filtering takes the shortest circular path. These behaviors are tested on synthetic images, not calibrated physical-camera perspective. The detector does not estimate full 6DoF pose, camera intrinsics or physical sword pose. See `TASKS.md`.
+Current marker pose is 2D center, approximate radius and in-plane angle. New print artwork uses five asymmetric code positions to distinguish the registered swords and resolve orientation; legacy three-mark codes remain supported. The asymmetric code projection uses the measured ellipse axes to tolerate vertical foreshortening. Confidence combines ring-band matches and code contrast, with a configurable minimum code confidence. It is a heuristic, not a calibrated probability. Angle filtering takes the shortest circular path. These behaviors are tested on synthetic images, not calibrated physical-camera perspective. The detector does not estimate full 6DoF pose, camera intrinsics or physical sword pose. See `TASKS.md`.
 
 ## Vision model boundary
 

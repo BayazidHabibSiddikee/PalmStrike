@@ -23,6 +23,15 @@ function normalizeAngle(angle: number): number {
   return ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
 }
 
+const MARKER_CODE_POINTS = [[0, -29], [10, -27], [20, -20], [-20, 20], [-28, 8]] as const;
+const MARKER_CODE_PATTERNS = [
+  ['chevalier_sword', [1, 1, 1, 0, 0]],
+  ['soulsucker_sword', [1, 0, 1, 1, 1]],
+  // Preserve detection of already printed three-mark codes.
+  ['chevalier_sword', [1, 1, 1]],
+  ['soulsucker_sword', [1, 0, 1]],
+] as const;
+
 // Match concentric bands in both axes. Pixels stay in raw camera coordinates
 // until the result is projected into the same preview space as tracked hands.
 export class MarkerDetector {
@@ -157,7 +166,7 @@ export class MarkerDetector {
         pixelsScanned: width * height, detections: 0 };
       return null;
     }
-    // Decode four asymmetric marks printed at known radial coordinates.
+    // Decode five asymmetric marks printed at known radial coordinates.
     // Search rotation and a small perspective-tolerant scale range.
     let rotation = 0;
     let codeConfidence = 0;
@@ -166,15 +175,12 @@ export class MarkerDetector {
     for (let step = 0; step < 24; step++) {
       const angle = step * Math.PI / 12;
       for (const scale of [0.92, 1, 1.08]) {
-        const coords = [[0, -29], [10, -27], [20, -20]].map(([x, y]) => [
+        const coords = MARKER_CODE_POINTS.map(([x, y]) => [
           Math.round(bx + scale * (x * Math.cos(angle) - y * Math.sin(angle)) * best / 44),
           Math.round(by + scale * (x * Math.sin(angle) + y * Math.cos(angle)) * bestY / 44),
         ]);
         const samples = coords.map(([x, y]) => luminance[y! * width + x!]);
-        for (const [candidateId, expected] of [
-          ['chevalier_sword', [1, 1, 1]],
-          ['soulsucker_sword', [1, 0, 1]],
-        ] as const) {
+        for (const [candidateId, expected] of MARKER_CODE_PATTERNS) {
           const candidate = samples.reduce((sum, value, index) => {
             const dark = expected[index] === 1;
             const separation = dark ? threshold - value : value - threshold;
@@ -188,7 +194,7 @@ export class MarkerDetector {
         }
       }
     }
-    if (codeConfidence < (this.options.minCodeConfidence ?? 0.68)) weaponId = undefined;
+    if (codeConfidence < (this.options.minCodeConfidence ?? 0.75)) weaponId = undefined;
     this.metrics = { durationMs: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started,
       pixelsScanned: width * height, detections: 1 };
     const aspectRatio = Math.min(1, bestY / best);

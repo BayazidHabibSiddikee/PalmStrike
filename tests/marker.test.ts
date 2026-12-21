@@ -14,16 +14,18 @@ function image(cx: number, cy: number, rx: number, ry: number, solid = false) {
   return data;
 }
 
-function codedImage(id: 'chevalier_sword' | 'soulsucker_sword', turn = 0, aspect = 1) {
+function codedImage(id: 'chevalier_sword' | 'soulsucker_sword', turn = 0, aspect = 1, legacy = false) {
   const data = image(160, 120, 44, 44 * aspect);
   const ctx = { data, cx: 160, cy: 120 };
-  const dots = id === 'chevalier_sword' ? [[0,-29],[10,-27],[20,-20]] : [[0,-29],[20,-20]];
-  if (id === 'soulsucker_sword') dots.push([10,-27]);
-  for (const [x0,y0] of dots) {
+  const dots: Array<[number, number, boolean]> = [
+    [0, -29, true], [10, -27, id === 'chevalier_sword'], [20, -20, true],
+  ];
+  if (id === 'soulsucker_sword' && !legacy) dots.push([-20, 20, true], [-28, 8, true]);
+  for (const [x0,y0,dark] of dots) {
     const x = ctx.cx + Math.round(x0*Math.cos(turn)-y0*Math.sin(turn));
     const y = ctx.cy + Math.round((x0*Math.sin(turn)+y0*Math.cos(turn)) * aspect);
     for (let yy=y-2; yy<=y+2; yy++) for (let xx=x-2; xx<=x+2; xx++) {
-      if ((xx-x)**2+(yy-y)**2 <= 4) ctx.data[(yy*320+xx)*4] = ctx.data[(yy*320+xx)*4+1] = ctx.data[(yy*320+xx)*4+2] = id === 'soulsucker_sword' && x0 === 10 ? 230 : 20;
+      if ((xx-x)**2+(yy-y)**2 <= 4) ctx.data[(yy*320+xx)*4] = ctx.data[(yy*320+xx)*4+1] = ctx.data[(yy*320+xx)*4+2] = dark ? 20 : 230;
     }
   }
   return data;
@@ -35,11 +37,19 @@ test('asymmetric marker code identifies supported weapon and estimates in-plane 
     for (const angle of [0, Math.PI/4, Math.PI/2, Math.PI]) {
       const point = detector.detect(codedImage(id, angle));
       assert.ok(point, id + ' ' + angle);
-      assert.equal(point.weaponId, id);
+      assert.equal(point.weaponId, id, `${id} at ${angle} radians`);
       assert.ok((point.confidence ?? 0) >= 0.7);
       assert.ok((point.aspectRatio ?? 0) > 0.9 && (point.tiltRadians ?? 9) < 0.5);
       assert.ok(Math.abs(Math.sin((point.rotation ?? 0)-angle)) < 0.3, `${id} expected ${angle}, got ${point.rotation}`);
     }
+  }
+});
+
+test('legacy three-mark weapon codes remain detectable', () => {
+  const detector = new MarkerDetector();
+  for (const id of ['chevalier_sword', 'soulsucker_sword'] as const) {
+    const point = detector.detect(codedImage(id, Math.PI / 4, 1, true));
+    assert.equal(point?.weaponId, id);
   }
 });
 
@@ -126,12 +136,13 @@ test('detection thresholds and bounded results are configurable and expose scan 
     const i = (y * 320 + x) * 4;
     damagedCode[i] = damagedCode[i + 1] = damagedCode[i + 2] = 230;
   }
-  const uncertain = new MarkerDetector().detect(damagedCode);
+  const uncertain = new MarkerDetector(320,240,{ minCodeConfidence: 0.85 }).detect(damagedCode);
   assert.ok(uncertain);
   assert.equal(uncertain.weaponId, undefined);
   assert.equal(uncertain.confidence, 0.35);
-  const permissive = new MarkerDetector(320,240,{ minCodeConfidence: 0.6 }).detect(damagedCode);
-  assert.equal(permissive?.weaponId, 'chevalier_sword');
+  const permissive = new MarkerDetector().detect(damagedCode);
+  assert.equal(permissive?.weaponId, undefined,
+    'a damaged identity code must not be guessed as a weapon');
 });
 
 test('camera pixels detect printed rings across scales and mirror only the preview position', () => {
