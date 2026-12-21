@@ -10,7 +10,7 @@ The workbench accepts intrinsics measured for the exact camera and resolution. T
    python3 scripts/calibrate-camera.py --cols 9 --rows 6 --square-mm 25 --output camera-calibration.json /path/to/photos/*.jpg
    ```
 
-   Replace `25` with the measured square size. The command accepts 8–200 images, rejects exact duplicate files and mixed resolutions, and requires at least eight usable boards. It defaults to a maximum 1.5 pixel fit RMS, configurable with `--max-rms`. It refuses to overwrite an existing output file.
+   Replace `25` with the measured square size. The command accepts 8–200 images, rejects exact duplicate files, detected checkerboards whose corresponding corners differ by less than 1 pixel RMS, and mixed resolutions, and requires at least eight usable boards. This heuristic does not guarantee sufficient view diversity. It defaults to a maximum 1.5 pixel fit RMS, configurable with `--max-rms`. It refuses to overwrite an existing output file.
 4. Review `rmsPixels`, `perViewRmsPixels`, `coverage` and `warnings` in the JSON. A low training reprojection error alone does not prove accurate intrinsics; capture more varied views, inspect large per-view errors and validate on independently held-out images. Coverage warnings are simple heuristics, not a calibration-quality certificate.
 5. Open `/camera-workbench.html`, start the same camera at the same resolution, import the JSON and save it for that camera if desired. The workbench can project experimental marker axes over video. Check their alignment across independently recorded positions and rotations. Browser device IDs can change when permissions or site data change.
 

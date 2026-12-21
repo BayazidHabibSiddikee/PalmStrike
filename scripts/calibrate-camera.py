@@ -65,6 +65,14 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
             continue
         refined = cv.cornerSubPix(image, corners, (11, 11), (-1, -1),
                                   (cv.TERM_CRITERIA_EPS | cv.TERM_CRITERIA_MAX_ITER, 30, 0.001))
+        current_points = refined.reshape(-1, 2)
+        for previous in observations:
+            previous_points = previous.reshape(-1, 2)
+            # Symmetric checkerboards can be returned in reversed order.
+            distances = [np.sqrt(np.mean(np.sum((current_points - candidate) ** 2, axis=1)))
+                         for candidate in (previous_points, previous_points[::-1])]
+            if min(distances) < 1.0:
+                raise ValueError('Near-duplicate checkerboard views detected; capture distinct positions and angles.')
         objects.append(grid.copy())
         observations.append(refined)
     if len(observations) < 8:

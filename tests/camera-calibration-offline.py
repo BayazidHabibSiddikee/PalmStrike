@@ -39,6 +39,11 @@ class CalibrationTests(unittest.TestCase):
             self.assertGreaterEqual(result['views'], 8)
             self.assertLess(result['rmsPixels'], 1.5)
             self.assertLess(abs(result['fx'] - 620), 80)
+            duplicate = Path(directory) / 'reencoded.png'
+            self.assertTrue(cv.imwrite(str(duplicate), cv.imread(str(paths[0])), [cv.IMWRITE_PNG_COMPRESSION, 9]))
+            self.assertNotEqual(paths[0].read_bytes(), duplicate.read_bytes())
+            with self.assertRaisesRegex(ValueError, 'Near-duplicate checkerboard'):
+                calibration.calibrate([paths[0], duplicate, *paths[1:7]], 9, 6, 25, 1.5)
             with self.assertRaisesRegex(ValueError, 'Calibration rejected'):
                 calibration.calibrate(paths, 9, 6, 25, 0.000001)
             output = Path(directory) / 'calibration.json'
