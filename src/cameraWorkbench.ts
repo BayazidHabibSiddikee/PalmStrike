@@ -3,6 +3,7 @@ import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/hand
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
+import { estimateCheckerboardPose } from './input/checkerboardPose.ts';
 import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
@@ -45,10 +46,112 @@ const wizardStep=el<HTMLElement>('wizard-step'), wizardProgress=el<HTMLProgressE
 const wizardCount=el<HTMLElement>('wizard-count'), boardQuality=el<HTMLInputElement>('board-quality');
 const qualityOverride=el<HTMLInputElement>('quality-override'), qualityStatus=el<HTMLElement>('quality-status');
 const wizardCommand=el<HTMLInputElement>('wizard-command');
+const chessStatus=el<HTMLElement>('chess-status'), autoCapture=el<HTMLInputElement>('auto-capture');
 let wizardIndex=-1;
 let wizardSession='';
 let capturedFingerprints:string[]=[];
 let latestFrameQuality:CalibrationFrameQuality | undefined;
+interface CalibrationCorner {x:number;y:number;u:number;v:number;score:number}
+interface CalibrationDetection {corners:CalibrationCorner[];width:number;height:number;sourceWidth:number;sourceHeight:number;columns:number;rows:number;durationMs:number;cellSize:number|null;coverage:number;perspectiveScaleChange:number;pose:ReturnType<typeof estimateCheckerboardPose>}
+let calibrationVisionWorker:Worker|undefined, calibrationVisionPending=false, calibrationVisionRequest=0;
+let lastCalibrationVisionMs=-Infinity, calibrationDetection:CalibrationDetection|undefined;
+let priorCalibrationCorners:CalibrationCorner[]|undefined, stableCalibrationFrames=0;
+let automaticCapturePending=false;
+const calibrationDetectCanvas=document.createElement('canvas');
+const calibrationDetectContext=calibrationDetectCanvas.getContext('2d',{willReadFrequently:true});
+function stopCalibrationVision():void {
+  calibrationVisionWorker?.terminate();calibrationVisionWorker=undefined;calibrationVisionPending=false;
+  calibrationDetection=undefined;priorCalibrationCorners=undefined;stableCalibrationFrames=0;lastCalibrationVisionMs=-Infinity;
+  automaticCapturePending=false;
+  autoCapture.checked=false;autoCapture.disabled=true;
+}
+function startCalibrationVision():void {
+  stopCalibrationVision();
+  try {
+    const worker=new Worker(new URL('./input/calibrationVision.worker.ts',import.meta.url),{type:'module'});
+    calibrationVisionWorker=worker;chessStatus.textContent='Starting local checkerboard detector…';
+    worker.onmessage=(event:MessageEvent<CalibrationDetection & {id:number;error?:string}>)=>{
+      if(worker!==calibrationVisionWorker)return;
+      calibrationVisionPending=false;
+      if(event.data.error){chessStatus.textContent=`Checkerboard detector error: ${event.data.error}. Manual frame capture remains available.`;autoCapture.disabled=true;return;}
+      const observation=event.data;
+      const expected=Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value);
+      if(observation.corners.length===expected){
+        const top:number[]=[],bottom:number[]=[],left:number[]=[],right:number[]=[];
+        for(const corner of observation.corners){
+          const index=corner.v*observation.columns+corner.u;
+          const next=corner.u+1<observation.columns?observation.corners[index+1]:undefined;
+          const below=corner.v+1<observation.rows?observation.corners[index+observation.columns]:undefined;
+          if(next){const distance=Math.hypot(next.x-corner.x,next.y-corner.y);if(corner.v===0)top.push(distance);if(corner.v===observation.rows-1)bottom.push(distance);}
+          if(below){const distance=Math.hypot(below.x-corner.x,below.y-corner.y);if(corner.u===0)left.push(distance);if(corner.u===observation.columns-1)right.push(distance);}
+        }
+        const mean=(items:number[])=>items.reduce((sum,value)=>sum+value,0)/Math.max(1,items.length);
+        const horizontalA=mean(top),horizontalB=mean(bottom),verticalA=mean(left),verticalB=mean(right);
+        const perspectiveScaleChange=100*Math.max(Math.abs(horizontalA-horizontalB)/Math.max(1,(horizontalA+horizontalB)/2),Math.abs(verticalA-verticalB)/Math.max(1,(verticalA+verticalB)/2));
+        const xs=observation.corners.map(point=>point.x),ys=observation.corners.map(point=>point.y);
+        const coverage=(Math.max(...xs)-Math.min(...xs))*(Math.max(...ys)-Math.min(...ys))/(observation.width*observation.height);
+        const boardPose=calibration?estimateCheckerboardPose(calibration,observation.corners,observation.columns,observation.rows,
+          Number(el<HTMLInputElement>('board-square-mm').value),observation.sourceWidth,observation.sourceHeight,observation.width,observation.height):null;
+        calibrationDetection={...observation,coverage,perspectiveScaleChange,pose:boardPose};
+      }else calibrationDetection=undefined;
+      if(calibrationDetection && priorCalibrationCorners?.length===calibrationDetection.corners.length){
+        let squared=0;
+        for(let i=0;i<calibrationDetection.corners.length;i++){
+          const a=calibrationDetection.corners[i],b=priorCalibrationCorners[i];
+          const dx=(a.x-b.x)*observation.sourceWidth/observation.width,dy=(a.y-b.y)*observation.sourceHeight/observation.height;
+          squared+=dx*dx+dy*dy;
+        }
+        stableCalibrationFrames=Math.sqrt(squared/calibrationDetection.corners.length)<1.25?stableCalibrationFrames+1:0;
+      }else stableCalibrationFrames=0;
+      priorCalibrationCorners=calibrationDetection?.corners;
+      if(!calibrationDetection){chessStatus.textContent=`No complete ${el<HTMLInputElement>('board-cols').value} × ${el<HTMLInputElement>('board-rows').value} checkerboard found. Keep all inner corners visible.`;return;}
+      const boardPose=calibrationDetection.pose;
+      const poseSummary=boardPose?` · calibrated pose x ${boardPose.pose.translation[0].toFixed(3)} m, y ${boardPose.pose.translation[1].toFixed(3)} m, z ${boardPose.pose.translation[2].toFixed(3)} m, tilt ${boardPose.tiltDegrees.toFixed(1)}°, reprojection ${boardPose.pose.reprojectionErrorPx.toFixed(2)} px`:' · pose needs matching camera intrinsics';
+      chessStatus.textContent=`Found ${expected} subpixel corners · corner coverage ${(calibrationDetection.coverage*100).toFixed(1)}% · perspective scale change ${calibrationDetection.perspectiveScaleChange.toFixed(1)}%${poseSummary} · ${observation.durationMs.toFixed(1)} ms · ${stableCalibrationFrames>=3?'stable':`stability ${stableCalibrationFrames}/3`}.`;
+      if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && latestFrameQuality?.warnings.length===0){
+        const repeated=capturedFingerprints.some(hash=>fingerprintDistance(hash,latestFrameQuality!.fingerprint)<=4);
+        if(!repeated)captureCalibrationFrame(true);
+      }
+    };
+    worker.onerror=(event)=>{
+      if(worker!==calibrationVisionWorker)return;
+      chessStatus.textContent=`Live detector unavailable: ${event.message}. Manual frame capture remains available.`;
+      worker.terminate();calibrationVisionWorker=undefined;calibrationVisionPending=false;autoCapture.disabled=true;
+    };
+    autoCapture.disabled=false;
+  }catch(error){chessStatus.textContent=`Live detector could not start: ${String(error)}. Manual frame capture remains available.`;}
+}
+function sendCalibrationVisionFrame(now:number):void {
+  const worker=calibrationVisionWorker;
+  if(!worker || calibrationVisionPending || wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !calibrationDetectContext ||
+    video.readyState<2 || now-lastCalibrationVisionMs<180)return;
+  lastCalibrationVisionMs=now;
+  const sourceWidth=video.videoWidth,sourceHeight=video.videoHeight,scale=Math.min(1,960/sourceWidth,720/sourceHeight);
+  const width=Math.max(9,Math.round(sourceWidth*scale)),height=Math.max(9,Math.round(sourceHeight*scale));
+  if(calibrationDetectCanvas.width!==width)calibrationDetectCanvas.width=width;
+  if(calibrationDetectCanvas.height!==height)calibrationDetectCanvas.height=height;
+  try{
+    calibrationDetectContext.drawImage(video,0,0,calibrationDetectCanvas.width,calibrationDetectCanvas.height);
+    const rgba=calibrationDetectContext.getImageData(0,0,calibrationDetectCanvas.width,calibrationDetectCanvas.height).data;
+    calibrationVisionPending=true;worker.postMessage({id:++calibrationVisionRequest,width:calibrationDetectCanvas.width,height:calibrationDetectCanvas.height,
+      sourceWidth,sourceHeight,columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),rgba},[rgba.buffer]);
+  }catch(error){calibrationVisionPending=false;chessStatus.textContent=`Frame analysis unavailable: ${String(error)}.`;}
+}
+function drawCalibrationCorners():void {
+  const observation=calibrationDetection;if(!observation)return;
+  const sx=320/observation.width,sy=240/observation.height;
+  ctx.save();ctx.strokeStyle='#39ff9b';ctx.fillStyle='#fff';ctx.lineWidth=1.2;
+  for(let index=0;index<observation.corners.length;index++){
+    const corner=observation.corners[index];
+    const x=corner.x*sx,y=corner.y*sy;
+    ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();
+    const next=corner.u+1<observation.columns?observation.corners[index+1]:undefined;
+    if(next){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(next.x*sx,next.y*sy);ctx.stroke();}
+    const below=corner.v+1<observation.rows?observation.corners[index+observation.columns]:undefined;
+    if(below){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(below.x*sx,below.y*sy);ctx.stroke();}
+  }
+  ctx.restore();
+}
 function updateWizard():void {
   const active=wizardIndex>=0 && wizardIndex<CALIBRATION_VIEWS.length;
   wizardProgress.value=Math.max(0,Math.min(wizardIndex,CALIBRATION_VIEWS.length));
@@ -60,6 +163,8 @@ function updateWizard():void {
   boardQuality.checked=false;
   qualityOverride.disabled=!active;
   qualityOverride.checked=false;
+  autoCapture.disabled=!active || !calibrationVisionWorker;
+  for(const id of ['board-cols','board-rows','board-square-mm'])el<HTMLInputElement>(id).disabled=active;
   captureButton.disabled=!active || !boardQuality.checked;
   wizardReset.disabled=wizardIndex<0;
   if(wizardIndex>=CALIBRATION_VIEWS.length){
@@ -70,6 +175,7 @@ function updateWizard():void {
 
 function stop():void {
   generation++;
+  stopCalibrationVision();
   pauseTiming();
   frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();
   poseStatus.textContent='No calibration loaded for this source.';
@@ -95,12 +201,13 @@ function startTiming():void {
 }
 function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
 function tick():void {
   if(!frozen)timing.display();
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const pixels=ctx.getImageData(0,0,320,240).data;
+    sendCalibrationVisionFrame(performance.now());
     if(frames%3===0){try{latestFrameQuality=analyzeCalibrationFrame(pixels,320,240);qualityStatus.textContent=`Frame check: edge sharpness ${latestFrameQuality.laplacianVariance.toFixed(1)}, brightness ${latestFrameQuality.meanLuminance.toFixed(0)}/255, clipped ${(latestFrameQuality.clippedFraction*100).toFixed(1)}%${latestFrameQuality.warnings.length?` · ${latestFrameQuality.warnings.join(' ')}`:' · no basic image-quality warning'}`;}catch{latestFrameQuality=undefined;}}
     const points=detector.detectAll(pixels,2);
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
@@ -166,6 +273,7 @@ function tick():void {
       ctx.strokeStyle='#00ffb3';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x,y,r,(p.radiusY??p.radius)*240,0,0,2*Math.PI);ctx.stroke();
       ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`${p.weaponId??'ring'} ${(p.confidence??0).toFixed(2)}`,x-r,y-r-4);
     }
+    drawCalibrationCorners();
     display.textContent=JSON.stringify(metrics(),null,2);
   }
   animation=requestAnimationFrame(tick);
@@ -198,30 +306,34 @@ wizardStart.onclick=()=>{
   const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
   if(!stream){wizardStep.textContent='Start a camera before beginning the capture guide.';return;}
   if(!validBoardSettings(settings)){wizardStep.textContent='Enter 3–50 internal corners per side and a measured square width from 0.1–1000 mm.';return;}
-  wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];updateWizard();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
+  wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];updateWizard();startCalibrationVision();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
 };
-wizardReset.onclick=()=>{wizardIndex=-1;updateWizard();captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
+wizardReset.onclick=()=>{wizardIndex=-1;stopCalibrationVision();updateWizard();chessStatus.textContent='Live checkerboard detector is not loaded.';captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
 boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;};
-captureButton.onclick=()=>{
+function captureCalibrationFrame(automatic=false):void {
   if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
-  if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
+  if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || (!automatic && !boardQuality.checked)){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
+  if(automatic && (automaticCapturePending || !autoCapture.checked || !calibrationDetection || calibrationDetection.corners.length!==Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value) || stableCalibrationFrames<3 || latestFrameQuality?.warnings.length)){return;}
+  if(automatic)automaticCapturePending=true;
   const request=generation, frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;
-  const context=frame.getContext('2d');if(!context){captureStatus.textContent='Frame capture is unavailable.';return;}
+  const context=frame.getContext('2d');if(!context){automaticCapturePending=false;captureStatus.textContent='Frame capture is unavailable.';return;}
   try{
     context.drawImage(video,0,0);captureButton.disabled=true;
     const checkCanvas=document.createElement('canvas');checkCanvas.width=160;checkCanvas.height=120;
     const checkContext=checkCanvas.getContext('2d',{willReadFrequently:true});
-    if(!checkContext){captureButton.disabled=false;captureStatus.textContent='Could not inspect frame quality.';return;}
+    if(!checkContext){automaticCapturePending=false;captureButton.disabled=false;captureStatus.textContent='Could not inspect frame quality.';return;}
     checkContext.drawImage(frame,0,0,160,120);
     const quality=analyzeCalibrationFrame(checkContext.getImageData(0,0,160,120).data,160,120);
     const duplicate=capturedFingerprints.some(previous=>fingerprintDistance(previous,quality.fingerprint)<=4);
     if((quality.warnings.length || duplicate) && !qualityOverride.checked){
+      automaticCapturePending=false;
       captureButton.disabled=false;
       captureStatus.textContent=duplicate?'This view looks too similar to an earlier capture. Move or tilt the board, or use the manual override if the pose really changed.':`Frame quality needs review: ${quality.warnings.join(' ')} Capture anyway only if the board is clear. (Sharpness ${quality.laplacianVariance.toFixed(1)}, brightness ${quality.meanLuminance.toFixed(0)}/255.)`;
       return;
     }
     frame.toBlob(blob=>{
-      if(request!==generation)return;
+      if(request!==generation){automaticCapturePending=false;return;}
+      automaticCapturePending=false;
       captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;
       if(!blob){captureStatus.textContent='Could not encode the camera frame.';return;}
       const viewNumber=wizardIndex+1;
@@ -231,8 +343,9 @@ captureButton.onclick=()=>{
       captureStatus.textContent=`View ${viewNumber} saved at ${frame.width} × ${frame.height}; sharpness ${quality.laplacianVariance.toFixed(1)}, brightness ${quality.meanLuminance.toFixed(0)}/255, clipped ${(quality.clippedFraction*100).toFixed(1)}%. Move and tilt the board as prompted.`;
       wizardIndex++;updateWizard();
     },'image/png');
-  }catch(error){captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}
-};
+  }catch(error){automaticCapturePending=false;captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}
+}
+captureButton.onclick=()=>captureCalibrationFrame();
 el<HTMLInputElement>('calibration').onchange=async e=>{
   const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();
   if(!f)return;

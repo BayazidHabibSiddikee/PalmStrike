@@ -14,12 +14,13 @@ async function check() {
     await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
-        const ctx = canvas.getContext('2d');let markerX=90,markerY=25;
+        const ctx = canvas.getContext('2d');let markerX=90,markerY=25,boardX=20,boardY=35,showBoard=false;
         const image = new Image(), second = new Image(); image.src='/pose-marker-chevalier.svg';second.src='/pose-marker-soulsucker.svg';let both=false;
         window.__setPoseMarker = name => { both=name==='both'||name==='duplicates';image.src='/pose-marker-' + (both?'chevalier':name) + '.svg';second.src='/pose-marker-' + (name==='duplicates'?'chevalier':'soulsucker') + '.svg'; };
-        window.__setCapturePose = index => { markerX=20+(index%4)*70;markerY=15+Math.floor(index/4)*80; };
+        window.__setCapturePose = index => { markerX=20+(index%4)*70;markerY=15+Math.floor(index/4)*80;boardX=8+(index%3)*20;boardY=8+Math.floor(index/3)*22; };
+        window.__setChessboard = enabled => { showBoard=enabled; };
         await Promise.all([image.decode(),second.decode()]);
-        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth){if(both){ctx.drawImage(image,20,60,100,110);if(second.complete && second.naturalWidth)ctx.drawImage(second,200,60,100,110);}else ctx.drawImage(image,markerX,markerY,140,154);} }, 50);
+        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(showBoard){for(let row=0;row<7;row++)for(let col=0;col<10;col++){ctx.fillStyle=(row+col)%2?'#fff':'#111';ctx.fillRect(boardX+col*24,boardY+row*24,24,24);}}else if(image.complete && image.naturalWidth){if(both){ctx.drawImage(image,20,60,100,110);if(second.complete && second.naturalWidth)ctx.drawImage(second,200,60,100,110);}else ctx.drawImage(image,markerX,markerY,140,154);} }, 50);
         const stream=canvas.captureStream(20), track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
         track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
         return stream;
@@ -30,9 +31,24 @@ async function check() {
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
     await page.locator('summary').filter({hasText:'Manual calibrated pose diagnostic'}).click();
     await page.locator('#calibration-wizard summary').click();
+    const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };
+    await page.setInputFiles('#calibration', calibration);
+    await page.evaluate(()=>window.__setChessboard(true));
     await page.click('#wizard-start');
-    let sessionId;
-    for(let i=0;i<9;i++){
+    try { await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('Found 54 subpixel corners'), null, { timeout: 30000 }); }
+    catch { throw new Error('Checkerboard WASM did not detect fixture: ' + await page.locator('#chess-status').textContent()); }
+    await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('calibrated pose') && document.querySelector('#chess-status').textContent.includes('reprojection'), null, { timeout: 30000 });
+    await page.waitForFunction(() => {const pose=JSON.parse(document.querySelector('#metrics').textContent || '{}').checkerboardDetection?.pose;return pose && pose.pose.translation[2]>0 && pose.pose.reprojectionErrorPx<3;});
+    await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('stable'), null, { timeout: 30000 });
+    const automaticDownload=page.waitForEvent('download');
+    await page.check('#auto-capture');
+    const automaticFrame=await automaticDownload;
+    const automaticPath=join(directory,'checkerboard-auto.png');await automaticFrame.saveAs(automaticPath);
+    const autoMatch=automaticFrame.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-01\.png$/);
+    if(!autoMatch || !(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Stable auto capture did not save exactly the first checkerboard view');
+    await page.uncheck('#auto-capture');
+    let sessionId=autoMatch[1];
+    for(let i=1;i<9;i++){
       await page.check('#board-quality');
       if(i===1){
         await page.click('#capture-calibration');
@@ -52,13 +68,12 @@ async function check() {
     }
     const calibrationCommand=await page.locator('#wizard-command').inputValue();
     if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
-    await page.evaluate(()=>window.__setCapturePose(0));await page.waitForTimeout(100);
+    await page.evaluate(()=>{window.__setChessboard(false);window.__setCapturePose(0);});await page.waitForTimeout(250);
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
     await page.evaluate(() => window.__setPoseMarker('soulsucker'));
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'soulsucker_sword');
     await page.uncheck('#square-marker');
-    const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.click('#save-calibration');

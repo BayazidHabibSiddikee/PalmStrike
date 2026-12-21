@@ -1,5 +1,12 @@
 # Verified progress
 
+## 2026-12-22
+- Added a lazy-loaded local WebAssembly checkerboard detector in a module worker. The guided capture view now displays detected subpixel corners, reports corner stability, visible-board coverage and an edge-spacing perspective proxy, and offers distinct-view automatic capture after image-quality checks. Manual capture remains available when the detector misses. Checkerboard frames and detector processing remain local to the browser.
+- Extended `scripts/check-camera-workbench.cjs` with a generated 9×6 inner-corner checkerboard fixture. Chromium verified worker/WASM loading, all 54 reported corners, stability reporting, the nine-frame wizard, and existing marker/calibration/recording/replay flows.
+- Added conditional calibrated checkerboard pose estimation using a spread 3×3 corner sample. Matching camera intrinsics yield translation, estimated tilt and pixel reprojection error in the live status and exported metrics. Added distorted synthetic projection and invalid input tests (2/2); Chromium also verifies positive-depth pose and bounded reprojection on the generated checkerboard.
+- `npm run lint`, `npm run build`, `npm run test` (119/119), `npm run check:bundle`, `node --check cloudflare/worker.js`, and `python3 tests/camera-calibration-offline.py` (4/4) passed. Bundle budget reported a 389.8 KB entry (99.5 KB gzip) and 2,706.9 KB 3D engine (766.7 KB gzip). Build retains its existing >1 MB chunk advisory.
+- This milestone does not implement live calibrated board pose or prove viewpoint diversity. The edge-spacing value is only a rough cue. Physical camera validation and calibrated game integration remain open.
+
 ## 2026-12-21
 - Added asymmetric weapon code marks to `public/weapon-marker.svg`.
 - Detector decodes the two registered sword IDs and estimates in-plane angle.

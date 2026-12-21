@@ -10,14 +10,16 @@
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>
 <button id="save-calibration">Save for this camera</button><button id="reset-calibration">Reset camera calibration</button>
 <details id="calibration-wizard"><summary>Guided checkerboard capture</summary>
-<p>This assistant guides nine local frame downloads for offline calibration. It does not detect checkerboard corners or judge focus. Review the images and run the OpenCV fitter on your computer. Captures are never uploaded.</p>
+<p>This assistant detects and overlays checkerboard corners in a lazy-loaded local WebAssembly worker, checks image sharpness/exposure and guides nine local frame downloads. It keeps the manual capture path available for detector misses. Images are not uploaded; intrinsics fitting still uses the offline OpenCV command.</p>
 <label>Internal corners across <input id="board-cols" type="number" min="3" max="50" value="9"></label>
 <label>Internal corners down <input id="board-rows" type="number" min="3" max="50" value="6"></label>
 <label>Square width (mm) <input id="board-square-mm" type="number" min="0.1" max="1000" step="any" value="25"></label>
 <button id="wizard-start" disabled>Start capture guide</button><button id="wizard-reset" disabled>Reset guide</button>
 <p id="wizard-step" role="status">Start the camera, then enter the measured checkerboard square size and internal corner counts.</p>
 <progress id="wizard-progress" max="9" value="0"></progress><span id="wizard-count">0 of 9 views</span>
-<p id="quality-status" role="status">Basic image checks will appear while the camera runs. They do not detect checkerboard corners.</p>
+<p id="quality-status" role="status">Basic image checks will appear while the camera runs.</p>
+<p id="chess-status" role="status">Live checkerboard detector is not loaded.</p>
+<label><input id="auto-capture" type="checkbox" disabled> Automatically save a distinct view after the checkerboard is stable</label>
 <label><input id="board-quality" type="checkbox" disabled> Board is fully visible and appears sharp in this frame</label>
 <label><input id="quality-override" type="checkbox" disabled> Manual override: capture despite quality or duplicate-view warnings</label>
 <button id="capture-calibration" disabled>Save this guided frame</button><p id="capture-status" role="status">Start a camera to capture frames.</p>

@@ -53,7 +53,9 @@
 - [x] Add offline per-board sharpness, brightness/clipping, image coverage and solved tilt-diversity diagnostics.
 - [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.
 - [x] Add objective frame sharpness, brightness/clipping diagnostics and near-duplicate capture rejection with an explicit manual override.
-- [ ] Automatically detect checkerboard corners in the live browser preview, refine them to subpixel precision and estimate pose/diversity before capture.
+- [x] Detect and overlay live checkerboard corners in a lazy-loaded local WASM worker; expose corner stability, coverage and a perspective scale-change proxy; offer stable, quality-gated automatic frame capture with manual fallback. The detector returns subpixel coordinates. Its perspective proxy is not a pose estimate, and offline OpenCV still performs the calibrated fit.
+- [x] When matching intrinsics are loaded, sample a spread 3×3 grid of detected checkerboard corners and report metric translation, estimated tilt and reprojection error in the workbench and benchmark export. This is conditional on existing intrinsics and inherits the experimental planar solver's ambiguity limitations.
+- [ ] Estimate checkerboard pose/diversity in the live wizard and require verified view diversity before capture; validate all calibration stages using physical-camera recordings.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
