@@ -14,6 +14,8 @@ The workbench projects filtered marker-local axes through the imported camera in
 
 ## Vision model boundary
 
+`scripts/validate-weapon-dataset.mjs` checks local annotation manifests, split isolation and rights attestations without uploading images. Its contract and limits are in `docs/WEAPON_DATASET.md`; it does not implement inference or prove licensing.
+
 The bundled `hand_landmarker.task` is the MediaPipe Hand Landmarker asset (Apache-2.0, recorded in `public/mediapipe/NOTICE.md`). `src/gestureEngine.ts` requests VIDEO mode, two hands, first with the GPU delegate and then CPU fallback. It yields hand landmarks and handedness. It has no sword classes, object boxes or weapon pose outputs. Repository inventory found no ONNX, TFLite, task, PyTorch weights or labelled weapon training set beyond that hand model. Sword recognition therefore currently comes only from the explicit printable marker code.
 
 The browser can run an object detector only after choosing a model and a compatible runtime/delegate, supplying class labels and obtaining representative labelled training and validation images. There is no repository evidence to select or validate a markerless sword model today. Keep markerless detection as a research task until model size, licences, browser GPU/CPU latency, camera diversity and held-out accuracy are measured. Do not infer an object detector from hand landmarks.

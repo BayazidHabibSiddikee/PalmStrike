@@ -13,6 +13,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "benchmark:marker": "node --import tsx scripts/benchmark-marker.mjs",
+    "check:weapon-dataset": "node scripts/validate-weapon-dataset.mjs",
     "check:deployed-worker": "node scripts/check-deployed-worker.mjs"
   },
   "dependencies": {

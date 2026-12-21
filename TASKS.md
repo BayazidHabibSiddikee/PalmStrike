@@ -21,6 +21,8 @@
 - [x] Audit available model and dataset files. Only the licensed hand-landmarker model is bundled; no weapon detector or labelled weapon dataset exists in the repository.
 - [x] Evaluate current markerless model options against licences, size, browser support, class labels and published latency. No generic model can recognize swords; do not integrate without a rights-cleared dataset and target-device measurements. See `docs/MARKERLESS_MODEL_EVALUATION.md`.
 - [ ] Collect and label a rights-cleared sword dataset, train a browser-compatible custom detector and validate it on held-out webcam recordings before integration.
+- [x] Add a local dataset manifest validation gate for split leakage, paths, annotations, file signatures and documented rights attestations.
+- [ ] Independently review permissions, image decoding, annotation quality and perceptual duplicates; build training, held-out evaluation and device benchmark infrastructure once suitable data and a model exist.
 - [x] Audit source privacy, server authority, socket limits, dependencies, workflow permissions and GitHub repository controls. Findings are in `docs/SECURITY_AUDIT.md`.
 - [ ] Configure GitHub branch protection and restrict allowed Actions (external repository settings).
 - [x] Pin quality workflow actions to immutable commit SHAs and enable weekly GitHub Actions Dependabot updates.

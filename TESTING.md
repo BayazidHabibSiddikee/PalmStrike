@@ -9,6 +9,7 @@ Install locked dependencies with `bun install --frozen-lockfile`.
 - `node --check cloudflare/worker.js` checks Worker syntax.
 - `node scripts/pack-motions.mjs --check` verifies generated animation packs.
 - `bun run benchmark:marker` measures 50 warmed coded-marker scans at 320×240 for both one marker and two markers. It reports median and p95 and remains a local CPU microbenchmark, not an end-to-end camera benchmark.
+- `bun run check:weapon-dataset -- /path/to/manifest.json` validates a local dataset manifest; see `docs/WEAPON_DATASET.md` for scope and limitations. `tests/weapon-dataset.test.ts` uses temporary synthetic signatures and does not supply training data.
 - CI runs a Chromium Sword Duel startup and marker artwork smoke test.
 - `node --import tsx --test tests/arena-admission.test.ts tests/camera-calibration.test.ts` checks admission with mocked bindings and synthetic calibrated ray projection; neither substitutes for staging or physical-camera validation.
 - `node --import tsx --test tests/planar-pose.test.ts` checks a synthetic distorted tilted plane, a corrupted correspondence and a degenerate point layout. It does not validate real-camera pose accuracy.
