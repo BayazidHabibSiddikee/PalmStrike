@@ -1,5 +1,6 @@
 # Verified progress
 
+- Re-ran the synthetic 320×240 CPU benchmarks after the calibration changes. The legacy coded detector measured 0.806 ms median/1.453 ms p95 with one marker and 1.591/3.248 ms with two (50 runs); calibrated square detection measured 1.638/2.764 ms with one and 1.645/3.002 ms with two (200 runs). Both are isolated host timings that exclude camera capture, browser scheduling, hand inference and rendering; representative device and end-to-end latency remain unmeasured.
 - Aligned the offline OpenCV calibration report with the guided wizard by checking horizontal and vertical board-center spans independently; one-axis-only captures now produce an actionable warning for the missing axis. The offline calibration suite passes 6/6 and the full repository suite passes 152/152. Synthetic coverage tests only; real camera calibration remains unverified.
 - Tightened the guided calibration acceptance gate: positional coverage now requires both horizontal and vertical spread for metric board poses and uncalibrated image-space signatures. Added regressions proving a one-axis-only sequence cannot pass. Focused diversity tests pass 5/5 and the full suite passes 152/152. This improves view selection quality but does not replace the offline fit/held-out report or physical-camera validation.
 
