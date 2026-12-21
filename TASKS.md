@@ -10,6 +10,8 @@
 - [x] Expose configurable contrast, size, ring-match, code-confidence and result-count thresholds plus scan timing metrics.
 - [x] Show decoded marker identity, confidence and angle in the webcam debug preview.
 - [x] Add a repeatable CPU microbenchmark for one- and two-marker coded scans; physical camera latency remains open below.
+- [x] Reuse the multi-marker masking buffer and test that repeated scans leave input frames unchanged.
+- [ ] Profile allocation, end-to-end camera latency and sustained FPS on representative devices; CPU scan timings alone do not establish gameplay performance.
 - [x] Stop polling and surface recovery status when an active camera video track ends.
 - [x] Centralize camera permission, missing-device and constraint error mapping and test browser names.
 - [x] Track up to two marker detections independently on anatomical hands and show both in the debug preview.

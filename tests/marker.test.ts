@@ -40,8 +40,18 @@ test('asymmetric marker code identifies supported weapon and estimates in-plane 
       assert.equal(point.weaponId, id, `${id} at ${angle} radians`);
       assert.ok((point.confidence ?? 0) >= 0.7);
       assert.ok((point.aspectRatio ?? 0) > 0.9 && (point.tiltRadians ?? 9) < 0.5);
-      assert.ok(Math.abs(Math.sin((point.rotation ?? 0)-angle)) < 0.3, `${id} expected ${angle}, got ${point.rotation}`);
+      assert.ok(Math.abs(Math.atan2(Math.sin((point.rotation ?? 0)-angle),Math.cos((point.rotation ?? 0)-angle))) < 0.3, `${id} expected ${angle}, got ${point.rotation}`);
     }
+  }
+});
+
+test('coded markers retain identity and full-circle orientation over 24 rotations', () => {
+  const detector=new MarkerDetector();
+  for (const id of ['chevalier_sword','soulsucker_sword'] as const) for(let step=0;step<24;step++) {
+    const angle=step*Math.PI/12, point=detector.detect(codedImage(id,angle));
+    assert.equal(point?.weaponId,id,`${id} step ${step}`);
+    const error=Math.abs(Math.atan2(Math.sin((point?.rotation??0)-angle),Math.cos((point?.rotation??0)-angle)));
+    assert.ok(error<0.3,`${id} step ${step}: ${point?.rotation}`);
   }
 });
 
@@ -113,7 +123,10 @@ test('detectAll returns two separated coded markers in one frame', () => {
   assert.equal(points.length,2);
   assert.deepEqual(new Set(points.map(p=>p.weaponId)),new Set(['chevalier_sword','soulsucker_sword']));
   const detector = new MarkerDetector();
+  const original=frame.slice();
   assert.equal(detector.detectAll(frame).length, 2);
+  assert.deepEqual(frame,original,'multi-marker scan must not change the caller’s camera frame');
+  assert.equal(detector.detectAll(frame).length,2,'reusing the detector must not retain masked pixels');
   assert.equal(detector.metrics.detections, 2);
   assert.ok(detector.metrics.pixelsScanned >= 320 * 240 * 3,
     'finding two markers requires at least two candidate scans and a final empty scan');

@@ -1,6 +1,7 @@
 # Known issues and blockers
 
 - Marker code decoding now has synthetic tests for scale, ellipse foreshortening, moderate lighting gradients, mild blur and a small ring occlusion. It still lacks physical-camera validation for perspective, motion blur, lighting extremes and hand occlusion.
+- Synthetic full-circle orientation coverage does not establish robust identity or orientation under arbitrary physical perspective and occlusion.
 - The detector reports an approximate planar angle, not camera-calibrated 6DoF object pose.
 - Camera projection and distortion inversion primitives are used by the isolated pose estimator, but are not connected to capture, calibration collection or rendering.
 - A manual workbench diagnostic supplies four square corners to the planar pose estimator. A bounded outlier-consensus path exists for six to twelve correspondences, but four-point input has no outlier redundancy. Automatic correspondences, ambiguity resolution and real-camera validation remain open; the estimator is not connected to gameplay rendering.

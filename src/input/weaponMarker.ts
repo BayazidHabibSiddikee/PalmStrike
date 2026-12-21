@@ -36,10 +36,12 @@ const MARKER_CODE_PATTERNS = [
 // until the result is projected into the same preview space as tracked hands.
 export class MarkerDetector {
   private readonly luminance: Uint8Array;
+  private readonly work: Uint8ClampedArray;
   private readonly runs = new Int32Array(8);
   public metrics: MarkerDetectorMetrics = { durationMs: 0, pixelsScanned: 0, detections: 0 };
   constructor(readonly width = 320, readonly height = 240, readonly options: MarkerDetectorOptions = {}) {
     this.luminance = new Uint8Array(width * height);
+    this.work = new Uint8ClampedArray(width * height * 4);
   }
 
   /** Detect several separated print markers. `detect` remains the legacy best-hit API. */
@@ -49,7 +51,6 @@ export class MarkerDetector {
       this.metrics = { durationMs: 0, pixelsScanned: 0, detections: 0 };
       return [];
     }
-    const work = new Uint8ClampedArray(rgba);
     const found: MarkerPoint[] = [];
     const limit = Math.max(0, Math.min(8, this.options.maxResults ?? 4, maxMarkers));
     if (limit === 0) {
@@ -57,6 +58,8 @@ export class MarkerDetector {
         pixelsScanned: 0, detections: 0 };
       return found;
     }
+    const work = this.work;
+    work.set(rgba);
     let pixelsScanned = 0;
     for (let n = 0; n < limit; n++) {
       const point = this.detect(work);
