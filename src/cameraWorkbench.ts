@@ -37,6 +37,8 @@ let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, froz
 let activeDeviceId='';
 let selected:Array<{x:number;y:number}>=[];
 const poseStatus=el<HTMLElement>('pose-status');
+const captureButton=el<HTMLButtonElement>('capture-calibration'), captureStatus=el<HTMLElement>('capture-status');
+let captureCount=0;
 
 function stop():void {
   generation++;
@@ -51,6 +53,7 @@ function stop():void {
   video.pause(); video.srcObject=null; video.removeAttribute('src'); video.load();
   if(sourceUrl) URL.revokeObjectURL(sourceUrl); sourceUrl=undefined;
   record.disabled=true; endRecord.disabled=true;
+  captureButton.disabled=true;captureCount=0;captureStatus.textContent='Start a camera to capture frames.';
 }
 function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; timing=new WorkbenchTiming(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
 function pauseTiming():void { timing.pause(performance.now());if(videoCallbackSupported && videoCallback){video.cancelVideoFrameCallback(videoCallback);videoCallback=0;} }
@@ -157,10 +160,26 @@ handToggle.onchange=async()=>{
 squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
-  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
+  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';captureButton.disabled=false;captureStatus.textContent='Ready to save a checkerboard frame.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
   catch(e) { if(request===generation){stop();status.textContent=`Camera unavailable: ${e instanceof Error?e.message:String(e)}`;} }
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
+captureButton.onclick=()=>{
+  if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
+  const request=generation, frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;
+  const context=frame.getContext('2d');if(!context){captureStatus.textContent='Frame capture is unavailable.';return;}
+  try{
+    context.drawImage(video,0,0);captureButton.disabled=true;
+    frame.toBlob(blob=>{
+      if(request!==generation)return;
+      captureButton.disabled=false;
+      if(!blob){captureStatus.textContent='Could not encode the camera frame.';return;}
+      const url=URL.createObjectURL(blob), link=document.createElement('a');link.href=url;link.download=`palmstrike-checkerboard-${++captureCount}.png`;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      captureStatus.textContent=`Frame ${captureCount} prepared at ${frame.width} × ${frame.height}. Move the board before the next capture.`;
+    },'image/png');
+  }catch(error){captureButton.disabled=false;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}
+};
 el<HTMLInputElement>('calibration').onchange=async e=>{
   const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();
   if(!f)return;

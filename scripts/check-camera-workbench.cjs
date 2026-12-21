@@ -27,12 +27,16 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.locator('summary').click();
+    const capturePending=page.waitForEvent('download');await page.click('#capture-calibration');
+    const capturePath=join(directory,'checkerboard.png');await (await capturePending).saveAs(capturePath);
+    const captured=await readFile(capturePath);
+    if(captured.readUInt32BE(16)!==320 || captured.readUInt32BE(20)!==240)throw new Error('Calibration frame resolution changed');
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
     await page.evaluate(() => window.__setPoseMarker('soulsucker'));
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'soulsucker_sword');
     await page.uncheck('#square-marker');
-    await page.locator('summary').click();
     const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));

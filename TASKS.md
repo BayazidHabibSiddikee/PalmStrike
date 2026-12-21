@@ -48,6 +48,7 @@
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
 - [x] Add an offline checkerboard calibration command producing workbench-compatible intrinsics, fit diagnostics and a no-overwrite output.
 - [x] Reject near-identical detected checkerboard views even when their image bytes differ.
+- [x] Provide explicit local full-resolution checkerboard frame capture in the workbench for the offline calibrator.
 - [ ] Implement an in-browser calibration collection wizard and validate intrinsics with held-out physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.

@@ -3,7 +3,7 @@
 The workbench accepts intrinsics measured for the exact camera and resolution. The optional local tool estimates them from checkerboard photographs. It never opens the camera or uploads images. You need Python, NumPy and OpenCV in a separate environment; the game and its browser build do not require them. CI exercises Python 3.12 with `numpy==2.2.6` and `opencv-python-headless==4.12.0.88`.
 
 1. Print a flat checkerboard and measure one square in millimetres. Count **internal corners**, not squares: for a 10-by-7 square board, use `--cols 9 --rows 6`.
-2. With explicit permission from anyone visible, take at least eight distinct, sharp photos at the exact resolution and orientation you will use in the workbench. Fill different parts of the frame, vary distance, and tilt the board in different directions; keep all corners visible. Prefer more views and review them for blur or cropping. Keep photographs local.
+2. With explicit permission from anyone visible, take at least eight distinct, sharp photos at the exact resolution and orientation you will use in the workbench. In the workbench, start the camera and use **Save checkerboard frame** for each view; each click downloads one unmirrored, full-resolution PNG locally. Fill different parts of the frame, vary distance, and tilt the board in different directions; keep all corners visible. Prefer more views and review them for blur or cropping. Keep photographs local.
 3. In an environment with OpenCV and NumPy installed, run:
 
    ```sh

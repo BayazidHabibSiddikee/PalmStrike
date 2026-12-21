@@ -12,6 +12,7 @@ Arena admission limits are implemented; staging bindings, shared-network validat
 An initial planar pose estimate is available for explicit correspondences, with bounded outlier consensus when at least six points are supplied. Ambiguity handling, real-world validation and integration remain outstanding.
 The workbench can import externally measured intrinsics and estimate a pose from manually selected corners or an experimental square marker. Corner extraction now covers diagonal synthetic rotations; robust automatic tracking and a calibration wizard remain open.
 An optional offline OpenCV tool estimates intrinsics from local checkerboard photos and rejects near-identical detected views; physical validation and the in-browser collection wizard remain open.
+The workbench can explicitly save unmirrored camera frames for offline calibration; automatic capture guidance and calibration remain open.
 Experimental square poses have quaternion smoothing, an explicitly marked short-loss hold and Three.js camera-coordinate conversion. Rendering integration and physical validation remain open.
 The workbench detects two separated square identities with independent smoothing; duplicate printed IDs require a future persistent tracking scheme.
 Calibrated experimental poses can be inspected as projected marker axes in the workbench; validate alignment on physical camera recordings before use in gameplay.
