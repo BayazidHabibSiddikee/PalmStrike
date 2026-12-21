@@ -11,6 +11,7 @@ Arena admission limits are implemented; staging bindings, shared-network validat
 
 An initial planar pose estimate is available for explicit correspondences; robust fitting, ambiguity handling and integration remain outstanding.
 The workbench can import externally measured intrinsics and estimate a pose from manually selected square corners. Automatic pose tracking and a calibration wizard remain open.
+Imported calibration can be saved and reset locally per camera and capture resolution; recorded video requires an explicit calibration import.
 
 A separate local camera workbench supports explicit video recording and replay with marker detection; calibration and richer tracking diagnostics remain open.
 The workbench can optionally load the bundled hand model and overlay anatomical hand skeletons; it samples hand inference at most ten times per second.

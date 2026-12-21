@@ -7,6 +7,7 @@
 <label><input id="hands" type="checkbox"> Show hand skeletons (loads hand tracking model)</label>
 <details><summary>Manual calibrated pose diagnostic</summary><p>Load calibration JSON for the source camera and resolution. Freeze a frame containing a measured square and select its top-left, top-right, bottom-right and bottom-left corners in marker order. The estimate uses camera coordinates and is experimental; it is not automatic tracking.</p>
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>
+<button id="save-calibration">Save for this camera</button><button id="reset-calibration">Reset camera calibration</button>
 <button id="freeze">Freeze frame</button><button id="clear-points">Clear points</button><button id="resume">Resume</button><p id="pose-status" role="status">No calibration loaded.</p></details>
 <p id="status" role="status">Choose a camera or local video.</p><video id="video" playsinline muted></video><canvas id="view" width="320" height="240" aria-label="Camera preview with marker detections"></canvas><pre id="metrics"></pre>
 <p><a href="/">Back to game</a></p><script type="module" src="/src/cameraWorkbench.ts"></script></body></html>

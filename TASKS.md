@@ -30,7 +30,8 @@
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [ ] Add robust correspondence detection, numerical conditioning, pose ambiguity handling, real-camera validation and live integration; the initial estimator alone is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
-- [ ] Implement camera calibration collection and persistence; the diagnostic currently requires external calibration and manual point selection.
+- [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
+- [ ] Implement camera calibration collection and wizard; the diagnostic currently requires external calibration and manual point selection.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).

@@ -3,6 +3,7 @@ import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/hand
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
+import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -19,12 +20,14 @@ let previousHands:Partial<Record<AnatomicalHandSide,number>>={};
 let stream:MediaStream | undefined, recorder:MediaRecorder | undefined, sourceUrl:string | undefined, downloadUrl:string | undefined;
 let animation=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, started=0, processing=0, maxProcessing=0;
 let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, frozen=false;
+let activeDeviceId='';
 let selected:Array<{x:number;y:number}>=[];
 const poseStatus=el<HTMLElement>('pose-status');
 
 function stop():void {
   generation++;
-  frozen=false;selected=[];pose=null;
+  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';
+  poseStatus.textContent='No calibration loaded for this source.';
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
   handToggle.checked=false; handToggle.disabled=false; previousHands={};
   cancelAnimationFrame(animation);
@@ -89,15 +92,24 @@ handToggle.onchange=async()=>{
 };
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
-  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation)record.disabled=typeof MediaRecorder==='undefined'; }
+  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
   catch(e) { if(request===generation){stop();status.textContent=`Camera unavailable: ${e instanceof Error?e.message:String(e)}`;} }
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
 el<HTMLInputElement>('calibration').onchange=async e=>{
   const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;
   if(!f)return;
-  try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}.`; }
-  catch(error){poseStatus.textContent=`Calibration rejected: ${String(error)}`;}
+  const request=generation;
+  try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(request!==generation)return;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}.`; }
+  catch(error){if(request===generation)poseStatus.textContent=`Calibration rejected: ${String(error)}`;}
+};
+el<HTMLButtonElement>('save-calibration').onclick=()=>{
+  if(!stream || !activeDeviceId || !calibration || calibration.width!==video.videoWidth || calibration.height!==video.videoHeight){poseStatus.textContent='Start a camera and load calibration for its exact resolution first.';return;}
+  try{poseStatus.textContent=saveCameraCalibration(localStorage,activeDeviceId,calibration)?'Calibration saved locally for this camera and resolution.':'Could not save calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
+};
+el<HTMLButtonElement>('reset-calibration').onclick=()=>{
+  if(!stream || !activeDeviceId){poseStatus.textContent='Start a camera to reset its saved calibration.';return;}
+  try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
 };
 el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2){poseStatus.textContent='Start a video first.';return;}frozen=true;selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
 el<HTMLButtonElement>('resume').onclick=()=>{frozen=false;selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};

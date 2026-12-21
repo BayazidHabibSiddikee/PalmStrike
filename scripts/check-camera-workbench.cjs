@@ -16,14 +16,25 @@ async function check() {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
         const ctx = canvas.getContext('2d'); let frame = 0;
         setInterval(() => { ctx.fillStyle = frame++ % 2 ? 'white' : 'gray'; ctx.fillRect(0, 0, 320, 240); }, 50);
-        return canvas.captureStream(20);
+        const stream=canvas.captureStream(20), track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
+        track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
+        return stream;
       };
     });
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
     await page.locator('summary').click();
-    await page.setInputFiles('#calibration', { name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) });
+    const calibration={ name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) };
+    await page.setInputFiles('#calibration', calibration);
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
+    await page.click('#save-calibration');
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('saved locally'));
+    await page.click('#stop'); await page.click('#camera');
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Saved calibration loaded'));
+    await page.click('#reset-calibration');
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('calibration removed'));
+    await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.click('#freeze');
     await page.locator('#view').scrollIntoViewIfNeeded();
@@ -44,6 +55,7 @@ async function check() {
     const path = join(directory, 'recording.webm'); await (await pending).saveAs(path);
     await page.click('#stop'); await page.setInputFiles('#file', path);
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    if (!(await page.locator('#pose-status').textContent()).includes('No calibration loaded')) throw new Error('Replay inherited camera calibration');
     if (errors.length) throw new Error(errors.join('; '));
     console.log('Camera workbench synthetic capture, recording and replay passed.');
   } finally { await browser.close(); await rm(directory, { recursive: true, force: true }); }

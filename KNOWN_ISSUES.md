@@ -4,6 +4,7 @@
 - The detector reports an approximate planar angle, not camera-calibrated 6DoF object pose.
 - Camera projection and distortion inversion primitives are used by the isolated pose estimator, but are not connected to capture, calibration collection or rendering.
 - A manual workbench diagnostic supplies square corners to the planar pose estimator. It lacks automatic correspondences, robust outlier fitting, ambiguity resolution and real-camera validation; it is not connected to gameplay rendering.
+- Camera calibration must currently be obtained externally. Persistence requires the browser to expose a stable camera device ID and local storage; saved intrinsics are not automatically applied to replayed video.
 - The camera workbench displays marker detection, optional hand skeletons, basic processed-frame metrics and a manual pose estimate with reprojection error; it does not yet show automatic 6DoF pose, frame drops or identity switches. Its tracking-loss counter counts transitions from any marker visible to none. Physical-camera validation remains open.
 - Arena admission uses per-isolate counters unless both Cloudflare rate-limit bindings are configured. Shared NAT fairness and deployed quotas require staging validation.
 - Marker confidence is a heuristic based on synthetic ring/code contrast. It is not calibrated against a real-camera dataset and should not be interpreted as probability.
