@@ -79,7 +79,7 @@ export class SquareMarkerTracker {
       }else{
         if(this.tracks.size>=this.maxTracks){
           const oldest=[...this.tracks.values()].filter(track=>!seen.has(track.id)).sort((a,b)=>a.lastSeen-b.lastSeen||a.id-b.id)[0];
-          if(oldest)this.tracks.delete(oldest.id);
+          if(oldest){if(oldest.visible)this.metrics.targetLossEvents++;this.tracks.delete(oldest.id);}
         }
         state={id:this.nextId++,marker:observation.marker,x:observation.x,y:observation.y,vx:0,vy:0,lastSeen:now,lastUpdate:now,identityChanged:false,visible:true};
         this.tracks.set(state.id,state);seen.add(state.id);

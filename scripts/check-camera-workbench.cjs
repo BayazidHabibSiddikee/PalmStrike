@@ -89,8 +89,9 @@ async function check() {
       thresholdPixels:1.5,passed:true,perViewRmsPixels:[0.42,0.95,0.61],rejectedViews:[],
     }))};
     await page.setInputFiles('#calibration-report',report);
-    if(!(await page.locator('#calibration-report-status').textContent()).includes('Held-out PASS') ||
-      await page.locator('#calibration-report-view ol li').count()!==3)
+    await page.waitForFunction(()=>document.querySelector('#calibration-report-status').textContent.includes('Held-out PASS') &&
+      document.querySelectorAll('#calibration-report-view ol li').length===3);
+    if(await page.locator('#calibration-report-view ol li').count()!==3)
       throw new Error('Held-out calibration errors were not rendered as a per-view report');
     await page.click('#save-calibration');
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('saved locally'));

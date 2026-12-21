@@ -1,6 +1,6 @@
 # Engineering tasks
 
-Latest verified milestones: calibrated square-marker poses drive local Sword Duel weapon-hand visuals; the workbench now provides bounded pose and performance histories plus replay controls. See `PROGRESS.md`. Physical-camera validation remains a blocker to production claims.
+Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
 - [x] Add distinct printed codes for both registered sword markers.
@@ -44,7 +44,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
-- [x] Detect two separated square marker identities and expose independently filtered workbench poses; later add independent persistent tracks for duplicate visible IDs below.
+- [x] Detect two separated square marker identities and expose independently filtered workbench poses.
 - [x] Support persistent track IDs and independent pose filters for multiple copies of one square weapon ID; expose track IDs, identity changes, held poses and per-track axes in the workbench. Synthetic crossings and short occlusions are covered; physical validation remains below.
 - [ ] Validate square-marker identity continuity through physical hand crossings, lighting changes and occlusions.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.

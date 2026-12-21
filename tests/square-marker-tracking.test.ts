@@ -58,3 +58,12 @@ test('tracker bounds marker count and validates timing configuration',()=>{
   assert.equal(tracker.update([marker('chevalier_sword',40),marker('soulsucker_sword',220)],0).length,1);
   assert.throws(()=>tracker.update([],Infinity),/timestamp/);
 });
+
+test('replacing a full track set records the evicted visible target loss',()=>{
+  const tracker=new SquareMarkerTracker(2);
+  tracker.update([marker('chevalier_sword',60),marker('soulsucker_sword',260)],0);
+  tracker.update([marker('chevalier_sword',62),marker('chevalier_sword',170)],100);
+  assert.equal(tracker.metrics.targetLossEvents,1);
+  assert.equal(tracker.update([],200).filter(item=>!item.detected).length,2);
+  assert.equal(tracker.metrics.targetLossEvents,3);
+});
