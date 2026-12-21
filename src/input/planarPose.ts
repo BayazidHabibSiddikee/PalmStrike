@@ -79,6 +79,21 @@ function pointError(c: CameraCalibration, pose: PlanarPose, p: PlanarCorresponde
   return q ? Math.hypot(q.x-p.pixelX,q.y-p.pixelY) : Infinity;
 }
 
+/** Four-corner targets carry no redundant sample, so require a sound perimeter. */
+function validOrderedQuad(points: readonly PlanarCorrespondence[], x: (p:PlanarCorrespondence)=>number, y: (p:PlanarCorrespondence)=>number): boolean {
+  let winding=0;
+  for(let index=0;index<4;index++){
+    const a=points[index],b=points[(index+1)%4],d=points[(index+2)%4];
+    const abx=x(b)-x(a),aby=y(b)-y(a),bcx=x(d)-x(b),bcy=y(d)-y(b);
+    const cross=abx*bcy-aby*bcx,scale=Math.hypot(abx,aby)*Math.hypot(bcx,bcy);
+    if(!Number.isFinite(cross)||!Number.isFinite(scale)||scale<1e-10||Math.abs(cross)<scale*1e-4)return false;
+    const sign=Math.sign(cross);
+    if(winding&&winding!==sign)return false;
+    winding=sign;
+  }
+  return true;
+}
+
 /** Deterministic bounded consensus for six to twelve correspondences. Four or five points
  * retain strict all-point fitting. Planar pose ambiguity remains unresolved. */
 export function estimatePlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx = 3): PlanarPose | null {
@@ -88,6 +103,7 @@ export function estimatePlanarPose(c: CameraCalibration, points: readonly Planar
     if ((points[i].objectX===points[j].objectX && points[i].objectY===points[j].objectY) ||
         (points[i].pixelX===points[j].pixelX && points[i].pixelY===points[j].pixelY)) return null;
   }
+  if(points.length===4 && (!validOrderedQuad(points,p=>p.objectX,p=>p.objectY) || !validOrderedQuad(points,p=>p.pixelX,p=>p.pixelY))) return null;
   if(points.length<6) return fitPlanarPose(c,points,maxErrorPx);
   const required=Math.max(5,Math.ceil(points.length*0.8));
   let best: PlanarCorrespondence[]=[];

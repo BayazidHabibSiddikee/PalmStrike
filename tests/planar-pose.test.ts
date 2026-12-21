@@ -23,6 +23,23 @@ test('rejects collinear marker correspondences',()=>{
   assert.equal(estimatePlanarPose(c,points),null);
 });
 
+test('four-corner marker pose requires a convex, non-degenerate correspondence perimeter',()=>{
+  const object=[[-0.04,-0.04],[0.04,-0.04],[0.04,0.04],[-0.04,0.04]];
+  const points=object.map(([x,y])=>{
+    const pixel=projectCameraPoint(c,0.08+x,-0.02+y,0.75)!;
+    return {objectX:x,objectY:y,pixelX:pixel.x,pixelY:pixel.y};
+  });
+  const valid=estimatePlanarPose(c,points);
+  assert.ok(valid);
+  assert.equal(valid.inlierCount,4);
+  assert.equal(valid.totalCount,4);
+  // A crossed image order can still be fit exactly by an unconstrained homography.
+  const crossed=points.map((point,index)=>index===1?{...point,pixelX:points[2].pixelX,pixelY:points[2].pixelY}:index===2?{...point,pixelX:points[1].pixelX,pixelY:points[1].pixelY}:point);
+  assert.equal(estimatePlanarPose(c,crossed),null);
+  const nearlyFlat=points.map((point,index)=>index===3?{...point,pixelY:points[0].pixelY+0.001}:point);
+  assert.equal(estimatePlanarPose(c,nearlyFlat),null);
+});
+
 test('scaled QR pose fit remains stable for small and large metric planes',()=>{
   for(const half of [0.0002,0.45]){
     const angle=0.31,points=[[-half,-half],[-half,half],[0,0],[half,-half],[half,half]].map(([x,y])=>{
