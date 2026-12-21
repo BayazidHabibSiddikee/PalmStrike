@@ -22,6 +22,8 @@
 <details><summary>Manual calibrated pose diagnostic</summary><p>Load calibration JSON for the source camera and resolution. Freeze a frame containing a measured square and select its top-left, top-right, bottom-right and bottom-left corners in marker order. The estimate uses camera coordinates and is experimental; it is not automatic tracking.</p>
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>
 <button id="save-calibration">Save for this camera</button><button id="reset-calibration">Reset camera calibration</button>
+<label>Saved profiles for this camera <select id="calibration-profile" aria-label="Saved camera calibration profile"><option value="">Start a camera to list saved profiles</option></select></label>
+<button id="load-calibration-profile" disabled>Load selected profile</button><button id="delete-calibration-profile" disabled>Delete selected profile</button>
 <details><summary>Fit and held-out calibration error report</summary><p>Import the local JSON produced by the OpenCV fit or held-out evaluator to inspect per-view reprojection errors. The report is read locally and is not uploaded.</p>
 <label>Calibration report JSON <input id="calibration-report" type="file" accept="application/json,.json"></label><p id="calibration-report-status" role="status">No calibration report loaded.</p><div id="calibration-report-view" aria-live="polite"></div></details>
 <details id="calibration-wizard"><summary>Guided checkerboard capture</summary>

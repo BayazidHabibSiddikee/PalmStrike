@@ -5,7 +5,7 @@ import { validCalibration, type CameraCalibration } from './input/cameraCalibrat
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
 import { estimateCheckerboardPose } from './input/checkerboardPose.ts';
 import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCalibrationView, type CalibrationViewSignature } from './input/calibrationViewDiversity.ts';
-import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
+import { listCameraCalibrations, loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
 import { SquareMarkerTracker } from './input/squareMarkerTracking.ts';
@@ -145,6 +145,17 @@ let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, froz
 let activeDeviceId='';
 let selected:Array<{x:number;y:number}>=[];
 const poseStatus=el<HTMLElement>('pose-status');
+const calibrationProfiles=el<HTMLSelectElement>('calibration-profile'),loadProfileButton=el<HTMLButtonElement>('load-calibration-profile'),deleteProfileButton=el<HTMLButtonElement>('delete-calibration-profile');
+function refreshCalibrationProfiles():void {
+  const selected=calibrationProfiles.value;calibrationProfiles.replaceChildren();
+  let profiles:ReturnType<typeof listCameraCalibrations>=[];
+  try{if(activeDeviceId)profiles=listCameraCalibrations(localStorage,activeDeviceId);}catch{/* Storage may be unavailable in private browsing. */}
+  for(const profile of profiles){const option=document.createElement('option');option.value=`${profile.width}x${profile.height}`;option.textContent=`${profile.width} × ${profile.height}`;calibrationProfiles.append(option);}
+  if(!profiles.length){const option=document.createElement('option');option.value='';option.textContent=activeDeviceId?'No saved profiles for this camera':'Start a camera to list saved profiles';calibrationProfiles.append(option);}
+  calibrationProfiles.value=profiles.some(profile=>`${profile.width}x${profile.height}`===selected)?selected:
+    profiles.find(profile=>profile.width===video.videoWidth&&profile.height===video.videoHeight)?`${video.videoWidth}x${video.videoHeight}`:calibrationProfiles.options[0].value;
+  loadProfileButton.disabled=!activeDeviceId||!calibrationProfiles.value;deleteProfileButton.disabled=loadProfileButton.disabled;
+}
 const calibrationReportInput=el<HTMLInputElement>('calibration-report'),calibrationReportStatus=el<HTMLElement>('calibration-report-status'),calibrationReportView=el<HTMLElement>('calibration-report-view');
 const captureButton=el<HTMLButtonElement>('capture-calibration'), captureStatus=el<HTMLElement>('capture-status');
 let captureCount=0;
@@ -327,7 +338,7 @@ function stop():void {
   replayActive=false;replayFrameDuration=1/30;lastReplayMediaTime=undefined;replayFramePending=false;replayControls.disabled=true;replayPlay.textContent='Play replay';
   stopCalibrationVision();
   pauseTiming();
-  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();performanceHistory.clear();lastPerformanceSampleAt=-Infinity;drawPerformanceCharts();
+  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';refreshCalibrationProfiles();squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();performanceHistory.clear();lastPerformanceSampleAt=-Infinity;drawPerformanceCharts();
   poseStatus.textContent='No calibration loaded for this source.';
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
   handToggle.checked=false; handToggle.disabled=false; previousHands={};
@@ -478,7 +489,7 @@ handToggle.onchange=async()=>{
 squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters(false);};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
-  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';wizardStart.disabled=false;wizardStep.textContent='Camera ready. Enter your board dimensions and measured square width, then start the guide.';captureStatus.textContent='Start the capture guide when the checkerboard is ready.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
+  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';wizardStart.disabled=false;wizardStep.textContent='Camera ready. Enter your board dimensions and measured square width, then start the guide.';captureStatus.textContent='Start the capture guide when the checkerboard is ready.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}refreshCalibrationProfiles();if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
   catch(e) { if(request===generation){stop();status.textContent=`Camera unavailable: ${e instanceof Error?e.message:String(e)}`;} }
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
@@ -543,11 +554,31 @@ el<HTMLInputElement>('calibration').onchange=async e=>{
 };
 el<HTMLButtonElement>('save-calibration').onclick=()=>{
   if(!stream || !activeDeviceId || !calibration || calibration.width!==video.videoWidth || calibration.height!==video.videoHeight){poseStatus.textContent='Start a camera and load calibration for its exact resolution first.';return;}
-  try{poseStatus.textContent=saveCameraCalibration(localStorage,activeDeviceId,calibration)?'Calibration saved locally for this camera and resolution.':'Could not save calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
+  try{poseStatus.textContent=saveCameraCalibration(localStorage,activeDeviceId,calibration)?'Calibration saved locally for this camera and resolution.':'Could not save calibration.';refreshCalibrationProfiles();}catch{poseStatus.textContent='Local storage is unavailable.';}
 };
 el<HTMLButtonElement>('reset-calibration').onclick=()=>{
   if(!stream || !activeDeviceId){poseStatus.textContent='Start a camera to reset its saved calibration.';return;}
-  try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
+  try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';refreshCalibrationProfiles();}catch{poseStatus.textContent='Local storage is unavailable.';}
+};
+loadProfileButton.onclick=()=>{
+  if(!activeDeviceId){poseStatus.textContent='Start a camera before loading one of its saved profiles.';return;}
+  try {
+    const [width,height]=calibrationProfiles.value.split('x').map(Number);
+    const profile=listCameraCalibrations(localStorage,activeDeviceId).find(item=>item.width===width&&item.height===height);
+    if(!profile){poseStatus.textContent='Selected calibration profile is unavailable or invalid.';refreshCalibrationProfiles();return;}
+    calibration=profile.calibration;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();
+    const matches=video.videoWidth===width&&video.videoHeight===height;
+    poseStatus.textContent=`Loaded ${width} × ${height} calibration${matches?' for the active camera resolution':'; pose estimation is inactive until the camera uses this exact resolution'}.`;
+  }catch{poseStatus.textContent='Local storage is unavailable; the camera profile could not be loaded.';}
+};
+deleteProfileButton.onclick=()=>{
+  if(!activeDeviceId){poseStatus.textContent='Start a camera before deleting one of its saved profiles.';return;}
+  try {
+    const [width,height]=calibrationProfiles.value.split('x').map(Number);
+    const ok=resetCameraCalibration(localStorage,activeDeviceId,width,height);
+    if(ok&&calibration?.width===width&&calibration.height===height){calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();}
+    poseStatus.textContent=ok?`Removed saved ${width} × ${height} camera profile.`:'Could not remove the selected camera profile.';refreshCalibrationProfiles();
+  }catch{poseStatus.textContent='Local storage is unavailable; the camera profile could not be deleted.';}
 };
 el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2 || video.paused || video.ended){poseStatus.textContent='Start a video first.';return;}frozen=true;pauseTiming();selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
 el<HTMLButtonElement>('resume').onclick=()=>{if(frozen){frozen=false;startTiming();}selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};

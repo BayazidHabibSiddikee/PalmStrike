@@ -95,10 +95,16 @@ async function check() {
       throw new Error('Held-out calibration errors were not rendered as a per-view report');
     await page.click('#save-calibration');
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('saved locally'));
+    if(await page.locator('#calibration-profile option').count()!==1 || await page.locator('#calibration-profile').inputValue()!=='320x240')
+      throw new Error('Saved camera calibration profile was not listed');
     await page.click('#stop'); await page.click('#camera');
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Saved calibration loaded'));
-    await page.click('#reset-calibration');
-    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('calibration removed'));
+    await page.click('#load-calibration-profile');
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Loaded 320 × 240 calibration for the active camera resolution'));
+    await page.click('#delete-calibration-profile');
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Removed saved 320 × 240 camera profile'));
+    if(await page.locator('#calibration-profile option').count()!==1 || await page.locator('#calibration-profile').inputValue()!=='')
+      throw new Error('Deleted camera calibration profile remained in the profile list');
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.evaluate(() => window.__setPoseMarker('both'));

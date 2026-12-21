@@ -1,5 +1,7 @@
 # Verified progress
 
+- Added per-camera calibration profile management to the workbench. It lists only valid profiles for the active camera, loads a selected profile, and deletes one resolution without affecting other saved profiles. Pose estimation remains gated to exact camera resolution. Storage tests cover camera isolation and malformed entries; the production Chromium smoke script now exercises list, load and delete, but that browser flow did not complete locally because the existing smoke failed while saving a generated download artifact and an isolated synthetic-camera harness did not resolve its camera request. Do not count UI browser execution as verified yet.
+- After adding profile management, `npm test` passed 148/148, lint and production build passed, bundle budget passed, and Worker syntax plus `git diff --check` passed. The build retains the known large 3D vendor chunk warning.
 - Re-ran the full current calibration/gameplay regression suite: `npm test` passed 147/147; `python3 tests/camera-calibration-offline.py` passed 5/5; `npm run lint`, `npm run build`, `npm run check:bundle`, `node --check cloudflare/worker.js`, and `git diff --check` passed. Confirmed the nine-view live pose/OpenCV synthetic comparison also checks translation, orientation, reprojection and tilt-span agreement. No physical camera recordings were available, so physical calibration and held-out accuracy remain open. Build retains the known large 3D vendor chunk advisory; the configured bundle budget passes.
 
 ## 2026-12-22
