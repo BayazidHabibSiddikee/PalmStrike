@@ -31,8 +31,10 @@ test('brief occlusion retains track IDs and expiry allocates a fresh physical tr
   const [initial]=tracker.update([marker('soulsucker_sword',100)],0);
   const held=tracker.update([],120);
   assert.equal(held.length,1);assert.equal(held[0].trackId,initial.trackId);assert.equal(held[0].detected,false);
+  assert.equal(tracker.metrics.targetLossEvents,1);
   const recovered=tracker.update([marker('soulsucker_sword',120)],160);
   assert.equal(recovered[0].trackId,initial.trackId);assert.equal(recovered[0].detected,true);
+  assert.equal(tracker.metrics.reacquisitions,1);
   assert.equal(tracker.update([],700).length,0);
   const reacquired=tracker.update([marker('soulsucker_sword',125)],710);
   assert.notEqual(reacquired[0].trackId,initial.trackId);
@@ -44,6 +46,7 @@ test('decoded weapon identity changes remain explicit without changing spatial t
   const [changed]=tracker.update([marker('soulsucker_sword',142)],40);
   assert.equal(changed.trackId,initial.trackId);
   assert.equal(changed.identityChanged,true);
+  assert.equal(tracker.metrics.decodedIdentityChanges,1);
   assert.equal(tracker.identity(changed.trackId),'soulsucker_sword');
   const [stable]=tracker.update([marker('soulsucker_sword',145)],80);
   assert.equal(stable.identityChanged,false);

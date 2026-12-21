@@ -19,6 +19,7 @@ interface TrackState {
   lastSeen: number;
   lastUpdate: number;
   identityChanged: boolean;
+  visible: boolean;
 }
 
 function center(marker: SquareMarker): { x:number; y:number } {
@@ -31,12 +32,13 @@ function center(marker: SquareMarker): { x:number; y:number } {
 export class SquareMarkerTracker {
   private readonly tracks = new Map<number,TrackState>();
   private nextId = 1;
+  public metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0};
   constructor(readonly maxTracks=2,readonly lossGraceMs=220,readonly expiryMs=420) {
     if(!Number.isInteger(maxTracks)||maxTracks<1||maxTracks>8||!Number.isFinite(lossGraceMs)||lossGraceMs<0||
       !Number.isFinite(expiryMs)||expiryMs<lossGraceMs)throw new Error('Invalid square marker tracking limits.');
   }
 
-  reset():void { this.tracks.clear();this.nextId=1; }
+  reset():void { this.tracks.clear();this.nextId=1;this.metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0}; }
 
   update(markers:readonly SquareMarker[],now:number):SquareMarkerTrack[] {
     if(!Number.isFinite(now))throw new Error('Invalid square marker timestamp.');
@@ -67,23 +69,27 @@ export class SquareMarkerTracker {
       let state=stateIndex>=0?states[stateIndex]:undefined;
       if(state){
         const dt=dtFor(state),identityChanged=state.marker.weaponId!==observation.marker.weaponId;
+        if(!state.visible)this.metrics.reacquisitions++;
+        if(identityChanged)this.metrics.decodedIdentityChanges++;
         if(dt>0){const measuredX=(observation.x-state.x)/dt,measuredY=(observation.y-state.y)/dt;
           state.vx=Math.max(-900,Math.min(900,state.vx*0.35+measuredX*0.65));
           state.vy=Math.max(-900,Math.min(900,state.vy*0.35+measuredY*0.65));}
         state.marker=observation.marker;state.x=observation.x;state.y=observation.y;state.lastSeen=now;state.lastUpdate=now;
-        state.identityChanged=identityChanged;seen.add(state.id);
+        state.identityChanged=identityChanged;state.visible=true;seen.add(state.id);
       }else{
         if(this.tracks.size>=this.maxTracks){
           const oldest=[...this.tracks.values()].filter(track=>!seen.has(track.id)).sort((a,b)=>a.lastSeen-b.lastSeen||a.id-b.id)[0];
           if(oldest)this.tracks.delete(oldest.id);
         }
-        state={id:this.nextId++,marker:observation.marker,x:observation.x,y:observation.y,vx:0,vy:0,lastSeen:now,lastUpdate:now,identityChanged:false};
+        state={id:this.nextId++,marker:observation.marker,x:observation.x,y:observation.y,vx:0,vy:0,lastSeen:now,lastUpdate:now,identityChanged:false,visible:true};
         this.tracks.set(state.id,state);seen.add(state.id);
       }
       result.push({trackId:state.id,marker:state.marker,detected:true,ageMs:0,identityChanged:state.identityChanged});
     }
     for(const state of states){
       if(seen.has(state.id)||!this.tracks.has(state.id))continue;
+      if(state.visible)this.metrics.targetLossEvents++;
+      state.visible=false;
       const ageMs=Math.max(0,now-state.lastSeen);
       if(ageMs>this.expiryMs){this.tracks.delete(state.id);continue;}
       const dt=dtFor(state);state.x+=state.vx*dt;state.y+=state.vy*dt;state.lastUpdate=now;
