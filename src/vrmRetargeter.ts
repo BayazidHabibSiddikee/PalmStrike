@@ -959,7 +959,8 @@ export class VrmSkeletalRetargeter {
       let markerTarget:readonly number[]|null=null;
       let markerReady=false;
       if(hand?.valid && markerPose?.rigPosition && markerPose.reprojectionErrorPx<=3 && markerPose.ageMs<=260){
-        const markerControl=this.markerHandControls[side].update(markerPose.held?null:markerPose.rigPosition,this.markerBaseTarget,this.time*1000);
+        const predictionUsable=markerPose.held && (markerPose.predictionMs??0)>0;
+        const markerControl=this.markerHandControls[side].update(!markerPose.held||predictionUsable?markerPose.rigPosition:null,this.markerBaseTarget,this.time*1000);
         markerTarget=markerControl.target;markerReady=markerControl.ready;
       }else{
         const markerControl=this.markerHandControls[side].update(null,this.markerBaseTarget,this.time*1000);

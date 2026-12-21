@@ -34,3 +34,39 @@ test('invalid poses do not refresh the hold and a different marker cannot inheri
   assert.equal(filter.update(invalid,'soulsucker_sword',450),null);
   assert.equal(filter.update(pose(0),'soulsucker_sword',500)?.weaponId,'soulsucker_sword');
 });
+
+test('fast marker motion lowers smoothing lag while slow jitter remains strongly damped',()=>{
+  const fast=new PoseFilter(180,300),slow=new PoseFilter(180,300);
+  fast.update(pose(0),id,0);slow.update(pose(0),id,0);
+  const fastTarget=fast.update(pose(0,0.4),id,50)!;
+  const slowTarget=slow.update(pose(0,0.01),id,50)!;
+  assert.ok(fastTarget.smoothingTauMs!<slowTarget.smoothingTauMs!);
+  assert.ok(fastTarget.cameraPosition[0]/0.4>slowTarget.cameraPosition[0]/0.01*1.5,
+    `fast response ${fastTarget.cameraPosition[0]/0.4}, slow response ${slowTarget.cameraPosition[0]/0.01}`);
+});
+
+test('brief loss predicts bounded translation and orientation, then holds and expires',()=>{
+  const filter=new PoseFilter(60,300,80);
+  filter.update(pose(0),id,0);
+  const moving=filter.update(pose(0.6,0.12),id,100)!;
+  const held50=filter.update(null,id,150)!;
+  const held180=filter.update(null,id,280)!;
+  assert.equal(held50.predictionMs,50);
+  assert.equal(held180.predictionMs,80,'prediction must stop at its configured horizon');
+  assert.ok(held50.cameraPosition[0]>moving.cameraPosition[0]);
+  assert.ok(held180.cameraPosition[0]>=held50.cameraPosition[0]);
+  const angle=(q:readonly number[])=>Math.atan2(2*(q[3]*q[2]),1-2*q[2]*q[2]);
+  assert.ok(Math.abs(angle(held50.cameraQuaternion))>Math.abs(angle(moving.cameraQuaternion)));
+  assert.ok(Math.abs(Math.hypot(...held50.cameraQuaternion)-1)<1e-9);
+  assert.equal(filter.update(null,id,401),null,'prediction cannot outlive the explicit pose hold');
+});
+
+test('reacquisition resumes from the predicted path without a marker-identity transfer',()=>{
+  const filter=new PoseFilter(80,300,80);
+  filter.update(pose(0),id,0);filter.update(pose(0,0.08),id,100);
+  const predicted=filter.update(null,id,150)!;
+  const reacquired=filter.update(pose(0.16,0.16),id,200)!;
+  assert.equal(reacquired.weaponId,id);
+  assert.ok(Math.abs(reacquired.cameraPosition[0]-predicted.cameraPosition[0])<0.1);
+  assert.equal(reacquired.held,false);
+});

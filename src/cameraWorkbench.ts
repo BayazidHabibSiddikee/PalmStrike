@@ -122,7 +122,7 @@ function updatePoseDiagnostics():void {
     const fields:Record<string,string>={rawPosition:tupleText(sample?.rawPosition??null),filteredPosition:tupleText(sample?.filteredPosition??null),
       rawOrientation:tupleText(sample?.rawOrientation??null),filteredOrientation:tupleText(sample?.filteredOrientation??null),
       residual:`${sample?.translationResidualM===null||!sample? '—':sample.translationResidualM.toFixed(3)+' m'} / ${sample?.rotationResidualDegrees===null||!sample?'—':sample.rotationResidualDegrees.toFixed(1)+'°'}`,
-      state:sample?`${sample.detected?'tracked':'lost'}${sample.held?' · held':''} · ${(sample.confidence*100).toFixed(0)}%`:'waiting'};
+      state:sample?`${sample.detected?'tracked':'lost'}${sample.held?' · held':''}${sample.predictionMs>0?` · predicted ${sample.predictionMs.toFixed(0)} ms`:''} · ${(sample.confidence*100).toFixed(0)}%`:'waiting'};
     for(const [field,value]of Object.entries(fields)){const cell=row.querySelector<HTMLElement>(`[data-field="${field}"]`);if(cell)cell.textContent=value;}
   }
   drawConfidenceHistory();drawPoseQualityHistory();

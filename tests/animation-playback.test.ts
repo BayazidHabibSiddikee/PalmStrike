@@ -95,6 +95,10 @@ test('calibrated square pose moves and rotates only its associated weapon hand',
   assert.ok((rig as any).cameraTargets.left.distanceTo(targetBefore)>0.025,'metric pose must update the associated fighter-local target');
   assert.ok(positionAfter.distanceTo(positionBefore)>0.025,`metric translation should drive the associated wrist (${positionAfter.distanceTo(positionBefore)})`);
   assert.ok(rotationAfter.angleTo(rotationBefore)>0.18,'marker orientation should rotate the associated wrist');
+  markerPose.held=true;markerPose.predictionMs=40;markerPose.ageMs=40;markerPose.rigPosition=[0.075,0,0];
+  const beforePredictedLoss=(rig as any).cameraTargets.left.clone() as THREE.Vector3;
+  for(let i=0;i<6;i++)tick();
+  assert.ok((rig as any).cameraTargets.left.distanceTo(beforePredictedLoss)>0.008,'bounded predicted marker motion should reach the tracked weapon hand during brief loss');
   assert.equal((rig as any).markerHandControls.right.ready,false,'the unmarked hand must not inherit the left pose baseline');
   assert.equal((rig as any).markerWristAligned.right,false,'the opposite wrist must not inherit the left marker rotation');
 });

@@ -15,8 +15,8 @@ test('pose diagnostics compare raw and filtered metric translation and orientati
   assert.equal(sample.detected,true);
   assert.equal(sample.confidence,0.9);
   assert.equal(sample.reprojectionRmsPx,0.4);
-  assert.ok(sample.translationResidualM!>0.02);
-  assert.ok(sample.rotationResidualDegrees!>5);
+  assert.ok(sample.translationResidualM!>0.005);
+  assert.ok(sample.rotationResidualDegrees!>1.5);
   assert.ok(sample.rawPosition&&sample.filteredPosition&&sample.rawOrientation&&sample.filteredOrientation);
   assert.ok(first.cameraPosition[0]===0);
 });

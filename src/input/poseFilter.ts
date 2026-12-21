@@ -6,10 +6,30 @@ type Vector = [number,number,number];
 export interface FilteredPose {
   weaponId:MarkerWeaponId; cameraPosition:Vector; cameraQuaternion:Quaternion;
   threePosition:Vector; threeQuaternion:Quaternion; held:boolean; ageMs:number; reprojectionErrorPx:number;
+  predictionMs?:number; smoothingTauMs?:number;
   /** Filled by FighterRig from webcam-camera coordinates; local rendering only. */
   rigPosition?:Vector; worldQuaternion?:Quaternion;
 }
 const dot=(a:readonly number[],b:readonly number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
+const multiply=(a:Quaternion,b:Quaternion):Quaternion=>[
+  a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+  a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2],
+];
+const normalized=(q:Quaternion):Quaternion=>{const n=Math.hypot(...q);return n>1e-9&&Number.isFinite(n)?[q[0]/n,q[1]/n,q[2]/n,q[3]/n]:[0,0,0,1];};
+function angularVelocity(from:Quaternion,to:Quaternion,dtSeconds:number):Vector {
+  let target=to;if(dot(from,target)<0)target=[-to[0],-to[1],-to[2],-to[3]];
+  const delta=normalized(multiply(target,[-from[0],-from[1],-from[2],from[3]]));
+  const vectorLength=Math.hypot(delta[0],delta[1],delta[2]);
+  if(vectorLength<1e-7||dtSeconds<=0)return [0,0,0];
+  const angle=2*Math.atan2(vectorLength,Math.max(0,delta[3])),speed=Math.min(12,angle/dtSeconds);
+  return [delta[0]/vectorLength*speed,delta[1]/vectorLength*speed,delta[2]/vectorLength*speed];
+}
+function predictQuaternion(orientation:Quaternion,velocity:Vector,seconds:number):Quaternion {
+  const speed=Math.hypot(...velocity);if(speed<1e-6||seconds<=0)return orientation;
+  const half=speed*seconds*0.5,s=Math.sin(half)/speed;
+  return normalized(multiply([velocity[0]*s,velocity[1]*s,velocity[2]*s,Math.cos(half)],orientation));
+}
 
 /** Convert a proper orthonormal matrix (columns) to a unit quaternion. */
 function quaternion(pose:PlanarPose):Quaternion | null {
@@ -40,9 +60,9 @@ function slerp(a:Quaternion,b:Quaternion,alpha:number):Quaternion {
 
 /** Smooth only accepted measurements; held samples are explicitly marked and expire. */
 export class PoseFilter {
-  private state:{id:MarkerWeaponId; position:Vector; orientation:Quaternion; error:number; seen:number}|null=null;
+  private state:{id:MarkerWeaponId; position:Vector; orientation:Quaternion; measuredPosition:Vector; velocity:Vector; angularVelocity:Vector; error:number; seen:number; smoothingTauMs:number}|null=null;
   private lastTime=-Infinity;
-  constructor(private readonly tauMs=180,private readonly holdMs=300){}
+  constructor(private readonly tauMs=180,private readonly holdMs=300,private readonly predictionMs=80){}
   reset():void {this.state=null;this.lastTime=-Infinity;}
   update(pose:PlanarPose | null,id:MarkerWeaponId | null,now:number):FilteredPose | null {
     if(!Number.isFinite(now) || now<this.lastTime)return null;
@@ -51,19 +71,34 @@ export class PoseFilter {
     const q=pose && id ? quaternion(pose):null;
     if(q && pose && id){
       if(!this.state || this.state.id!==id || now-this.state.seen>this.holdMs){
-        this.state={id,position:[...pose.translation],orientation:q,error:pose.reprojectionErrorPx,seen:now};
+        this.state={id,position:[...pose.translation],orientation:q,measuredPosition:[...pose.translation],velocity:[0,0,0],angularVelocity:[0,0,0],error:pose.reprojectionErrorPx,seen:now,smoothingTauMs:this.tauMs};
       }else{
-        const alpha=1-Math.exp(-Math.max(0,dt)/Math.max(1,this.tauMs));
+        const measurementDt=Math.max(1,now-this.state.seen);
+        const measuredSpeed=Math.hypot(pose.translation[0]-this.state.measuredPosition[0],pose.translation[1]-this.state.measuredPosition[1],pose.translation[2]-this.state.measuredPosition[2])/measurementDt*1000;
+        const smoothingTauMs=clamp(this.tauMs/(1+measuredSpeed*1.8),Math.max(8,this.tauMs*0.25),this.tauMs);
+        const alpha=1-Math.exp(-Math.max(0,dt)/Math.max(1,smoothingTauMs));
+        const previousPosition=this.state.position,previousOrientation=this.state.orientation;
         this.state.position=this.state.position.map((v,i)=>v+(pose.translation[i]-v)*alpha) as Vector;
         this.state.orientation=slerp(this.state.orientation,q,alpha);this.state.error+= (pose.reprojectionErrorPx-this.state.error)*alpha;this.state.seen=now;
+        if(dt>0){
+          const velocityDt=Math.max(dt,measurementDt);
+          const instantaneous=this.state.position.map((value,i)=>clamp((value-previousPosition[i])/(velocityDt/1000),-4,4));
+          this.state.velocity=this.state.velocity.map((value,i)=>value*0.65+instantaneous[i]*0.35) as Vector;
+          const angular=angularVelocity(previousOrientation,this.state.orientation,dt/1000);
+          this.state.angularVelocity=this.state.angularVelocity.map((value,i)=>value*0.65+angular[i]*0.35) as Vector;
+        }
+        this.state.measuredPosition=[...pose.translation];this.state.smoothingTauMs=smoothingTauMs;
       }
     }
     const state=this.state;if(!state)return null;
     const age=now-state.seen;if(age>this.holdMs){this.state=null;return null;}
-    const [x,y,z,w]=state.orientation, [px,py,pz]=state.position;
+    const predictionMs=!q?Math.min(age,Math.max(0,this.predictionMs)):0;
+    const posePosition:Vector=[state.position[0]+state.velocity[0]*predictionMs/1000,state.position[1]+state.velocity[1]*predictionMs/1000,state.position[2]+state.velocity[2]*predictionMs/1000];
+    const poseOrientation=!q?predictQuaternion(state.orientation,state.angularVelocity,predictionMs/1000):state.orientation;
+    const [x,y,z,w]=poseOrientation, [px,py,pz]=posePosition;
     // Camera coordinates use +Y down and +Z forward. Rotate by pi about X
     // to obtain Three.js camera coordinates (+Y up, -Z forward).
     return {weaponId:state.id,cameraPosition:[px,py,pz],cameraQuaternion:[x,y,z,w],
-      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!q,ageMs:age,reprojectionErrorPx:state.error};
+      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!q,ageMs:age,reprojectionErrorPx:state.error,predictionMs,smoothingTauMs:state.smoothingTauMs};
   }
 }

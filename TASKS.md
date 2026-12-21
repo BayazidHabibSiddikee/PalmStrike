@@ -46,7 +46,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Detect two separated square marker identities and expose independently filtered workbench poses; suppress filtering for duplicate visible IDs.
 - [ ] Support persistent tracking of multiple copies of the same square ID and validate marker crossings and occlusions on physical cameras.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
-- [x] Add quaternion pose smoothing, explicit short-loss hold and camera-to-Three.js coordinate conversion to experimental workbench output.
+- [x] Add quaternion pose smoothing, bounded speed-adaptive response, short-loss translation/orientation prediction and marked hold/expiry to workbench and local weapon-hand control; preserve shortest-arc reacquisition.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
 - [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
 - [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity and validate with physical cameras. The experimental four-corner estimator is not production 6DoF tracking.

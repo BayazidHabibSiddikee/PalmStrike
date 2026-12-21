@@ -14,6 +14,7 @@ export interface PoseDiagnosticSample {
   rawOrientation:readonly [number,number,number,number]|null;
   filteredOrientation:readonly [number,number,number,number]|null;
   held:boolean;
+  predictionMs:number;
 }
 
 function quaternionFromPose(pose:PlanarPose):[number,number,number,number]|null {
@@ -43,7 +44,8 @@ export function poseDiagnosticSample(
   const rotationResidualDegrees=rawOrientation&&filteredOrientation?quaternionDifferenceDegrees(rawOrientation,filteredOrientation):null;
   return {timeMs,detected,confidence:Math.max(0,Math.min(1,Number.isFinite(confidence)?confidence:0)),
     reprojectionRmsPx:raw?.reprojectionErrorPx??null,translationResidualM,rotationResidualDegrees,
-    rawPosition:raw?.translation??null,filteredPosition:filtered?.cameraPosition??null,rawOrientation,filteredOrientation,held:filtered?.held??false};
+    rawPosition:raw?.translation??null,filteredPosition:filtered?.cameraPosition??null,rawOrientation,filteredOrientation,
+    held:filtered?.held??false,predictionMs:filtered?.predictionMs??0};
 }
 
 /** Bounded local-only diagnostic history, sampled on detector runs rather than display frames. */
