@@ -39,6 +39,7 @@
 - [ ] Support persistent tracking of multiple copies of the same square ID and validate marker crossings and occlusions on physical cameras.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, explicit short-loss hold and camera-to-Three.js coordinate conversion to experimental workbench output.
+- [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
 - [ ] Validate quaternion pose, smoothing latency and tracking loss against physical recordings before connecting it to weapon rendering.
 - [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity, validate with physical cameras and integrate with gameplay. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.

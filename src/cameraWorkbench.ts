@@ -7,6 +7,7 @@ import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } 
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
+import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -21,7 +22,8 @@ const squareIds:MarkerWeaponId[]=['chevalier_sword','soulsucker_sword'];
 const squarePoseFilters:Record<MarkerWeaponId,PoseFilter>={chevalier_sword:new PoseFilter(),soulsucker_sword:new PoseFilter()};
 let squareObservations:Array<{marker:SquareMarker;pose:PlanarPose | null}>=[];
 let smoothedSquarePoses:Partial<Record<MarkerWeaponId,FilteredPose>>={};let smoothedSquarePose:FilteredPose | null=null;
-function resetSquareFilters():void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;}
+let squareAxes:Partial<Record<MarkerWeaponId,ProjectedPoseAxes>>={};
+function resetSquareFilters():void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;squareAxes={};}
 const handToggle=el<HTMLInputElement>('hands');
 const edges: Array<[number,number]> = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity, handInferenceFrames=0;
@@ -61,7 +63,7 @@ function startTiming():void {
 }
 function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareDetectionMs}; }
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
 function tick():void {
   if(!frozen)timing.display();
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
@@ -92,9 +94,20 @@ function tick():void {
       squareMarker=squareObservations[0]?.marker??null;squarePose=squareObservations[0]?.pose??null;
       smoothedSquarePose=squareMarker?smoothedSquarePoses[squareMarker.weaponId]??null:null;
     }
+    squareAxes={};
     if(squareToggle.checked)for(const {marker} of squareObservations){
       ctx.strokeStyle='#e7a6ff';ctx.lineWidth=2;ctx.beginPath();marker.corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
       ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`square ${marker.weaponId}`,marker.corners[0].x,marker.corners[0].y-4);
+      const filtered=smoothedSquarePoses[marker.weaponId];
+      if(filtered && calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
+        const sx=320/calibration.width,sy=240/calibration.height;
+        const axes=projectPoseAxes({...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy},filtered);
+        if(axes){
+          squareAxes[marker.weaponId]=axes;ctx.save();ctx.globalAlpha=filtered.held?0.4:1;ctx.lineWidth=2;
+          for(const [point,color] of [[axes.x,'#ff5555'],[axes.y,'#58ff86'],[axes.z,'#5ab7ff']] as const){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(axes.origin.x,axes.origin.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
+          ctx.restore();
+        }
+      }
     }
     if(handModel && handToggle.checked && performance.now()-lastHandMs>=100) {
       lastHandMs=performance.now();

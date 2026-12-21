@@ -13,6 +13,7 @@ An initial planar pose estimate is available for explicit correspondences, with 
 The workbench can import externally measured intrinsics and estimate a pose from manually selected corners or an experimental square marker. Corner extraction now covers diagonal synthetic rotations; robust automatic tracking and a calibration wizard remain open.
 Experimental square poses have quaternion smoothing, an explicitly marked short-loss hold and Three.js camera-coordinate conversion. Rendering integration and physical validation remain open.
 The workbench detects two separated square identities with independent smoothing; duplicate printed IDs require a future persistent tracking scheme.
+Calibrated experimental poses can be inspected as projected marker axes in the workbench; validate alignment on physical camera recordings before use in gameplay.
 Imported calibration can be saved and reset locally per camera and capture resolution; recorded video requires an explicit calibration import.
 
 A separate local camera workbench supports explicit video recording and replay with marker detection; calibration and richer tracking diagnostics remain open.

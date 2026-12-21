@@ -5,7 +5,7 @@
 <button id="camera">Start camera</button><button id="stop">Stop</button><label>Replay local video <input id="file" type="file" accept="video/*"></label>
 <button id="record" disabled>Record</button><button id="end-record" disabled>Stop recording</button><a id="download" hidden>Save recording</a><button id="export">Export metrics</button>
 <label><input id="hands" type="checkbox"> Show hand skeletons (loads hand tracking model)</label>
-<p><label><input id="square-marker" type="checkbox"> Detect experimental 72 mm pose marker</label> · <a href="/pose-marker-chevalier.svg" target="_blank">Chevalier marker</a> · <a href="/pose-marker-soulsucker.svg" target="_blank">Soulsucker marker</a></p>
+<p><label><input id="square-marker" type="checkbox"> Detect experimental 72 mm pose marker</label> · <a href="/pose-marker-chevalier.svg" target="_blank">Chevalier marker</a> · <a href="/pose-marker-soulsucker.svg" target="_blank">Soulsucker marker</a><br>With matching calibration, red, green and blue lines show marker X, Y and Z axes. Estimates remain experimental.</p>
 <details><summary>Manual calibrated pose diagnostic</summary><p>Load calibration JSON for the source camera and resolution. Freeze a frame containing a measured square and select its top-left, top-right, bottom-right and bottom-left corners in marker order. The estimate uses camera coordinates and is experimental; it is not automatic tracking.</p>
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>
 <button id="save-calibration">Save for this camera</button><button id="reset-calibration">Reset camera calibration</button>
