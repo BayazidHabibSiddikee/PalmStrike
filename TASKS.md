@@ -43,8 +43,9 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
-- [x] Detect two separated square marker identities and expose independently filtered workbench poses; suppress filtering for duplicate visible IDs.
-- [ ] Support persistent tracking of multiple copies of the same square ID and validate marker crossings and occlusions on physical cameras.
+- [x] Detect two separated square marker identities and expose independently filtered workbench poses; later add independent persistent tracks for duplicate visible IDs below.
+- [x] Support persistent track IDs and independent pose filters for multiple copies of one square weapon ID; expose track IDs, identity changes, held poses and per-track axes in the workbench. Synthetic crossings and short occlusions are covered; physical validation remains below.
+- [ ] Validate square-marker identity continuity through physical hand crossings, lighting changes and occlusions.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, bounded speed-adaptive response, short-loss translation/orientation prediction and marked hold/expiry to workbench and local weapon-hand control; preserve shortest-arc reacquisition.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.

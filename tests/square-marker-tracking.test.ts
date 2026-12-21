@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SquareMarkerTracker } from '../src/input/squareMarkerTracking.ts';
+import type { SquareMarker } from '../src/input/squareMarker.ts';
+import type { MarkerWeaponId } from '../src/input/weaponMarker.ts';
+
+function marker(weaponId:MarkerWeaponId,x:number,y=100,size=60):SquareMarker {
+  return {weaponId,errors:0,corners:[{x:x-size/2,y:y-size/2},{x:x+size/2,y:y-size/2},{x:x+size/2,y:y+size/2},{x:x-size/2,y:y+size/2}]};
+}
+
+test('same-ID square markers keep independent tracks through crossings and detector reorder',()=>{
+  const tracker=new SquareMarkerTracker();
+  const first=tracker.update([marker('chevalier_sword',60,80),marker('chevalier_sword',260,120)],0);
+  const a=first[0].trackId,b=first[1].trackId;
+  assert.notEqual(a,b);
+  tracker.update([marker('chevalier_sword',200,120),marker('chevalier_sword',120,80)],100);
+  const crossed=tracker.update([marker('chevalier_sword',140,120),marker('chevalier_sword',180,80)],200);
+  assert.equal(crossed.find(item=>item.trackId===a)?.marker.corners[0].x,150);
+  assert.equal(crossed.find(item=>item.trackId===a)?.marker.corners[0].y,50);
+  assert.equal(crossed.find(item=>item.trackId===b)?.marker.corners[0].x,110);
+  assert.equal(crossed.find(item=>item.trackId===b)?.marker.corners[0].y,90);
+  const after=tracker.update([marker('chevalier_sword',70,120),marker('chevalier_sword',250,80)],300);
+  assert.equal(after.find(item=>item.trackId===a)?.marker.corners[0].x,220);
+  assert.equal(after.find(item=>item.trackId===a)?.marker.corners[0].y,50);
+  assert.equal(after.find(item=>item.trackId===b)?.marker.corners[0].x,40);
+  assert.equal(after.find(item=>item.trackId===b)?.marker.corners[0].y,90);
+});
+
+test('brief occlusion retains track IDs and expiry allocates a fresh physical track',()=>{
+  const tracker=new SquareMarkerTracker(2,180,420);
+  const [initial]=tracker.update([marker('soulsucker_sword',100)],0);
+  const held=tracker.update([],120);
+  assert.equal(held.length,1);assert.equal(held[0].trackId,initial.trackId);assert.equal(held[0].detected,false);
+  const recovered=tracker.update([marker('soulsucker_sword',120)],160);
+  assert.equal(recovered[0].trackId,initial.trackId);assert.equal(recovered[0].detected,true);
+  assert.equal(tracker.update([],700).length,0);
+  const reacquired=tracker.update([marker('soulsucker_sword',125)],710);
+  assert.notEqual(reacquired[0].trackId,initial.trackId);
+});
+
+test('decoded weapon identity changes remain explicit without changing spatial track identity',()=>{
+  const tracker=new SquareMarkerTracker();
+  const [initial]=tracker.update([marker('chevalier_sword',140)],0);
+  const [changed]=tracker.update([marker('soulsucker_sword',142)],40);
+  assert.equal(changed.trackId,initial.trackId);
+  assert.equal(changed.identityChanged,true);
+  assert.equal(tracker.identity(changed.trackId),'soulsucker_sword');
+  const [stable]=tracker.update([marker('soulsucker_sword',145)],80);
+  assert.equal(stable.identityChanged,false);
+});
+
+test('tracker bounds marker count and validates timing configuration',()=>{
+  assert.throws(()=>new SquareMarkerTracker(9),/limits/);
+  const tracker=new SquareMarkerTracker(1);
+  assert.equal(tracker.update([marker('chevalier_sword',40),marker('soulsucker_sword',220)],0).length,1);
+  assert.throws(()=>tracker.update([],Infinity),/timestamp/);
+});

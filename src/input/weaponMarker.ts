@@ -1,7 +1,7 @@
 import type { AnatomicalHandSide } from './handMapping.ts';
 
 export type MarkerWeaponId = 'chevalier_sword' | 'soulsucker_sword';
-export interface MarkerPoint { x: number; y: number; radius: number; radiusY?: number; aspectRatio?: number; tiltRadians?: number; rotation?: number; confidence?: number; weaponId?: MarkerWeaponId; pose?: import('./poseFilter.ts').FilteredPose }
+export interface MarkerPoint { x: number; y: number; radius: number; radiusY?: number; aspectRatio?: number; tiltRadians?: number; rotation?: number; confidence?: number; weaponId?: MarkerWeaponId; trackId?: number; identityChanged?: boolean; pose?: import('./poseFilter.ts').FilteredPose }
 export interface MarkerGrip { x: number; y: number; confidence: number }
 export interface WeaponMarker extends MarkerPoint {
   side: AnatomicalHandSide;

@@ -1,0 +1,96 @@
+import type { MarkerWeaponId } from './weaponMarker.ts';
+import type { SquareMarker } from './squareMarker.ts';
+
+export interface SquareMarkerTrack {
+  trackId: number;
+  marker: SquareMarker;
+  detected: boolean;
+  ageMs: number;
+  identityChanged: boolean;
+}
+
+interface TrackState {
+  id: number;
+  marker: SquareMarker;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  lastSeen: number;
+  lastUpdate: number;
+  identityChanged: boolean;
+}
+
+function center(marker: SquareMarker): { x:number; y:number } {
+  let x=0,y=0;
+  for(const corner of marker.corners){x+=corner.x/4;y+=corner.y/4;}
+  return {x,y};
+}
+
+/** Deterministic constant-velocity association for a small number of coded planar targets. */
+export class SquareMarkerTracker {
+  private readonly tracks = new Map<number,TrackState>();
+  private nextId = 1;
+  constructor(readonly maxTracks=2,readonly lossGraceMs=220,readonly expiryMs=420) {
+    if(!Number.isInteger(maxTracks)||maxTracks<1||maxTracks>8||!Number.isFinite(lossGraceMs)||lossGraceMs<0||
+      !Number.isFinite(expiryMs)||expiryMs<lossGraceMs)throw new Error('Invalid square marker tracking limits.');
+  }
+
+  reset():void { this.tracks.clear();this.nextId=1; }
+
+  update(markers:readonly SquareMarker[],now:number):SquareMarkerTrack[] {
+    if(!Number.isFinite(now))throw new Error('Invalid square marker timestamp.');
+    const observations=markers.slice(0,this.maxTracks).map(marker=>({marker,...center(marker)}));
+    const states=[...this.tracks.values()].sort((a,b)=>a.id-b.id);
+    const dtFor=(track:TrackState)=>Math.max(0,Math.min(0.42,(now-track.lastUpdate)/1000));
+    const costs=observations.map(observation=>states.map(track=>{
+      const dt=dtFor(track),predictedX=track.x+track.vx*dt,predictedY=track.y+track.vy*dt;
+      const distance=Math.hypot(observation.x-predictedX,observation.y-predictedY);
+      const side=track.marker.corners.reduce((sum,p,i)=>sum+Math.hypot(p.x-track.marker.corners[(i+1)%4].x,p.y-track.marker.corners[(i+1)%4].y)/4,0);
+      const gate=Math.max(42,Math.min(110,side*1.65+Math.hypot(track.vx,track.vy)*dt*0.25));
+      return distance<=gate?distance+(track.marker.weaponId===observation.marker.weaponId?0:18):Infinity;
+    }));
+    const best: number[] = new Array(observations.length).fill(-1);
+    let bestCost=Infinity;
+    const visit=(index:number,used:number[],assignment:number[],cost:number):void=>{
+      if(index===observations.length){if(cost<bestCost){bestCost=cost;for(let i=0;i<best.length;i++)best[i]=assignment[i];}return;}
+      // New-target cost biases against an identity discontinuity when motion predicts an existing track.
+      assignment[index]=-1;visit(index+1,used,assignment,cost+92);
+      for(let j=0;j<states.length;j++)if(!used.includes(j)&&Number.isFinite(costs[index][j])){
+        used.push(j);assignment[index]=j;visit(index+1,used,assignment,cost+costs[index][j]);used.pop();
+      }
+    };
+    visit(0,[],[],0);
+    const seen=new Set<number>(),result:SquareMarkerTrack[]=[];
+    for(let i=0;i<observations.length;i++){
+      const observation=observations[i],stateIndex=best[i];
+      let state=stateIndex>=0?states[stateIndex]:undefined;
+      if(state){
+        const dt=dtFor(state),identityChanged=state.marker.weaponId!==observation.marker.weaponId;
+        if(dt>0){const measuredX=(observation.x-state.x)/dt,measuredY=(observation.y-state.y)/dt;
+          state.vx=Math.max(-900,Math.min(900,state.vx*0.35+measuredX*0.65));
+          state.vy=Math.max(-900,Math.min(900,state.vy*0.35+measuredY*0.65));}
+        state.marker=observation.marker;state.x=observation.x;state.y=observation.y;state.lastSeen=now;state.lastUpdate=now;
+        state.identityChanged=identityChanged;seen.add(state.id);
+      }else{
+        if(this.tracks.size>=this.maxTracks){
+          const oldest=[...this.tracks.values()].filter(track=>!seen.has(track.id)).sort((a,b)=>a.lastSeen-b.lastSeen||a.id-b.id)[0];
+          if(oldest)this.tracks.delete(oldest.id);
+        }
+        state={id:this.nextId++,marker:observation.marker,x:observation.x,y:observation.y,vx:0,vy:0,lastSeen:now,lastUpdate:now,identityChanged:false};
+        this.tracks.set(state.id,state);seen.add(state.id);
+      }
+      result.push({trackId:state.id,marker:state.marker,detected:true,ageMs:0,identityChanged:state.identityChanged});
+    }
+    for(const state of states){
+      if(seen.has(state.id)||!this.tracks.has(state.id))continue;
+      const ageMs=Math.max(0,now-state.lastSeen);
+      if(ageMs>this.expiryMs){this.tracks.delete(state.id);continue;}
+      const dt=dtFor(state);state.x+=state.vx*dt;state.y+=state.vy*dt;state.lastUpdate=now;
+      if(ageMs<=this.lossGraceMs)result.push({trackId:state.id,marker:state.marker,detected:false,ageMs,identityChanged:false});
+    }
+    return result.sort((a,b)=>a.trackId-b.trackId);
+  }
+
+  identity(trackId:number):MarkerWeaponId|undefined {return this.tracks.get(trackId)?.marker.weaponId;}
+}

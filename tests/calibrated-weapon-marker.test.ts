@@ -4,11 +4,20 @@ import { CalibratedWeaponMarkerTracker } from '../src/input/calibratedWeaponMark
 import type { MarkerWeaponId } from '../src/input/weaponMarker.ts';
 
 function squareFrame(id:MarkerWeaponId):Uint8ClampedArray {
-  const rgba=new Uint8ClampedArray(320*240*4),bits=id==='chevalier_sword'?[0,1,7,9,14]:[0,2,5,11,13,15];
-  for(let y=0;y<240;y++)for(let x=0;x<320;x++){
-    const u=(x-100)/120,v=(y-60)/120,cx=Math.floor(u*6),cy=Math.floor(v*6);
-    const dark=cx>=0&&cx<6&&cy>=0&&cy<6&&(cx===0||cx===5||cy===0||cy===5||bits.includes((cy-1)*4+cx-1));
-    const i=(y*320+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=dark?20:235;rgba[i+3]=255;
+  return multiSquareFrame([{id,x:160,y:120,size:120}]);
+}
+
+function multiSquareFrame(markers:Array<{id:MarkerWeaponId;x:number;y:number;size?:number}>):Uint8ClampedArray {
+  const rgba=new Uint8ClampedArray(320*240*4);for(let i=0;i<rgba.length;i+=4){rgba[i]=rgba[i+1]=rgba[i+2]=235;rgba[i+3]=255;}
+  for(const marker of markers){
+    const bits=marker.id==='chevalier_sword'?[0,1,7,9,14]:[0,2,5,11,13,15],size=marker.size??90;
+    const left=marker.x-size/2,top=marker.y-size/2,cell=size/6;
+    for(let cy=0;cy<6;cy++)for(let cx=0;cx<6;cx++)if(cx===0||cx===5||cy===0||cy===5||bits.includes((cy-1)*4+cx-1)){
+      for(let y=Math.max(0,Math.floor(top+cy*cell));y<Math.min(240,Math.ceil(top+(cy+1)*cell));y++)
+        for(let x=Math.max(0,Math.floor(left+cx*cell));x<Math.min(320,Math.ceil(left+(cx+1)*cell));x++){
+          const i=(y*320+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=20;
+        }
+    }
   }
   return rgba;
 }
@@ -34,4 +43,21 @@ test('square weapon identity remains usable without intrinsics and rejects a mis
   tracker.setCalibration({...calibration,width:640,height:480});
   const found=tracker.detectAll(image,320,240,300);
   assert.equal(found[0]?.weaponId,'soulsucker_sword');assert.equal(found[0]?.pose,undefined);
+});
+
+test('calibrated gameplay returns separate stable poses for two copies of one weapon ID',()=>{
+  const tracker=new CalibratedWeaponMarkerTracker();tracker.setCalibration(calibration);
+  const frame=(left:number,right:number)=>multiSquareFrame([
+    {id:'chevalier_sword',x:left,y:65,size:90},{id:'chevalier_sword',x:right,y:175,size:90},
+  ]);
+  const initial=tracker.detectAll(frame(80,240),320,240,0);
+  assert.equal(initial.length,2);assert.ok(initial.every(point=>point.pose));
+  const upper=initial.find(point=>point.y<0.5)!,lower=initial.find(point=>point.y>0.5)!;
+  assert.notEqual(upper.trackId,lower.trackId);
+  const crossed=tracker.detectAll(frame(130,190),320,240,100);
+  assert.equal(crossed.length,2);
+  assert.equal(crossed.find(point=>point.trackId===upper.trackId)?.weaponId,'chevalier_sword');
+  assert.equal(crossed.find(point=>point.trackId===lower.trackId)?.weaponId,'chevalier_sword');
+  const hidden=tracker.detectAll(new Uint8ClampedArray(320*240*4),320,240,170);
+  assert.equal(hidden.length,2);assert.ok(hidden.every(point=>point.pose?.held));
 });

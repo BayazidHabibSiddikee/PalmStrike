@@ -2,11 +2,10 @@ import type { CameraCalibration } from './cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './planarPose.ts';
 import { PoseFilter, type FilteredPose } from './poseFilter.ts';
 import { SquareMarkerDetector, type SquareMarker } from './squareMarker.ts';
-import type { MarkerPoint, MarkerWeaponId } from './weaponMarker.ts';
+import { SquareMarkerTracker } from './squareMarkerTracking.ts';
+import type { MarkerPoint } from './weaponMarker.ts';
 
 const HALF_SIZE_METRES = 0.036;
-const MARKER_IDS: readonly MarkerWeaponId[] = ['chevalier_sword', 'soulsucker_sword'];
-
 function poseForMarker(
   marker: SquareMarker,
   calibration: CameraCalibration,
@@ -25,25 +24,24 @@ function poseForMarker(
     pixelX:corner.x,pixelY:corner.y})), 3);
 }
 
-function pointForMarker(marker: SquareMarker, pose?: FilteredPose): MarkerPoint {
+function pointForMarker(marker: SquareMarker, trackId:number, identityChanged:boolean, pose?: FilteredPose): MarkerPoint {
   const centerX = marker.corners.reduce((sum,corner)=>sum+corner.x/4,0);
   const centerY = marker.corners.reduce((sum,corner)=>sum+corner.y/4,0);
   const side = marker.corners.reduce((sum,corner,index)=>sum+Math.hypot(corner.x-marker.corners[(index+1)%4].x,
     corner.y-marker.corners[(index+1)%4].y)/4,0);
   const rotation=Math.atan2(marker.corners[1].y-marker.corners[0].y,marker.corners[1].x-marker.corners[0].x);
   return {x:1-centerX/320,y:centerY/240,radius:side/640,radiusY:side/480,aspectRatio:1,rotation,
-    confidence:Math.max(0.72,0.96-marker.errors*0.12),weaponId:marker.weaponId,pose};
+    confidence:Math.max(0.72,0.96-marker.errors*0.12),weaponId:marker.weaponId,trackId,identityChanged,pose};
 }
 
 /** Local square-fiducial path for calibrated Sword Duel; legacy ring detection remains the fallback. */
 export class CalibratedWeaponMarkerTracker {
   private readonly detector = new SquareMarkerDetector(320,240);
-  private readonly filters: Record<MarkerWeaponId,PoseFilter> = {
-    chevalier_sword:new PoseFilter(110,260),soulsucker_sword:new PoseFilter(110,260),
-  };
-  private readonly previous: Partial<Record<MarkerWeaponId,MarkerPoint>> = {};
+  private readonly tracker=new SquareMarkerTracker(2,180,420);
+  private readonly filters=new Map<number,PoseFilter>();
+  private readonly previous=new Map<number,MarkerPoint>();
   private calibration?: CameraCalibration;
-  public metrics = {durationMs:0,detections:0,posed:0};
+  public metrics = {durationMs:0,detections:0,posed:0,identityChanges:0,activeTracks:0};
 
   setCalibration(calibration?:CameraCalibration):void {
     if(this.calibration===calibration || (this.calibration && calibration &&
@@ -56,38 +54,38 @@ export class CalibratedWeaponMarkerTracker {
   }
 
   reset():void {
-    for(const id of MARKER_IDS)this.filters[id].reset();
-    delete this.previous.chevalier_sword;delete this.previous.soulsucker_sword;
-    this.metrics={durationMs:0,detections:0,posed:0};
+    this.tracker.reset();this.filters.clear();this.previous.clear();
+    this.metrics={durationMs:0,detections:0,posed:0,identityChanges:0,activeTracks:0};
   }
 
   detectAll(rgba:Uint8ClampedArray,sourceWidth:number,sourceHeight:number,now:number):MarkerPoint[] {
     const started=performance.now();
     const detected=this.detector.detectAll(rgba,2);
-    const counts:Record<MarkerWeaponId,number>={chevalier_sword:0,soulsucker_sword:0};
-    for(const marker of detected)counts[marker.weaponId]++;
+    const tracks=this.tracker.update(detected,now);
     const result:MarkerPoint[]=[];
-    for(const id of MARKER_IDS){
-      const matches=detected.filter(marker=>marker.weaponId===id);
-      if(matches.length===1){
-        const marker=matches[0];
-        const rawPose=this.calibration?poseForMarker(marker,this.calibration,sourceWidth,sourceHeight,320,240):null;
-        const pose=this.filters[id].update(rawPose,id,now)??undefined;
-        const point=pointForMarker(marker,pose);
-        this.previous[id]=point;
-        result.push(point);
-        continue;
+    let identityChanges=0;
+    const live=new Set<number>();
+    for(const track of tracks){
+      live.add(track.trackId);
+      let filter=this.filters.get(track.trackId);
+      if(!filter){filter=new PoseFilter(110,260);this.filters.set(track.trackId,filter);}
+      if(track.identityChanged)identityChanges++;
+      if(track.detected){
+        const rawPose=this.calibration?poseForMarker(track.marker,this.calibration,sourceWidth,sourceHeight,320,240):null;
+        const pose=filter.update(rawPose,track.marker.weaponId,now)??undefined;
+        const point=pointForMarker(track.marker,track.trackId,track.identityChanged,pose);
+        this.previous.set(track.trackId,point);result.push(point);
+      }else{
+        const held=filter.update(null,track.marker.weaponId,now),previous=this.previous.get(track.trackId);
+        if(held?.held&&previous&&track.ageMs<=180){
+          const point={...previous,confidence:(previous.confidence??0.72)*(1-track.ageMs/300),pose:held};
+          this.previous.set(track.trackId,point);result.push(point);
+        }else if(!held){this.previous.delete(track.trackId);}
       }
-      if(counts[id]>1){this.filters[id].reset();delete this.previous[id];continue;}
-      const held=this.filters[id].update(null,id,now);
-      const previous=this.previous[id];
-      if(held?.held && previous && held.ageMs<=180){
-        const point={...previous,confidence:(previous.confidence??0.72)*(1-held.ageMs/300),pose:held};
-        this.previous[id]=point;
-        result.push(point);
-      }else if(!held){delete this.previous[id];}
     }
-    this.metrics={durationMs:performance.now()-started,detections:detected.length,posed:result.filter(marker=>!!marker.pose).length};
+    for(const id of this.filters.keys())if(!live.has(id)){this.filters.delete(id);this.previous.delete(id);}
+    this.metrics={durationMs:performance.now()-started,detections:detected.length,posed:result.filter(marker=>!!marker.pose).length,
+      identityChanges,activeTracks:this.filters.size};
     return result;
   }
 }

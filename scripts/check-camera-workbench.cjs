@@ -108,7 +108,7 @@ async function check() {
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
     await page.waitForFunction(() => { const p=JSON.parse(document.querySelector('#metrics').textContent || '{}').smoothedSquarePose;return p && p.held===false && p.threePosition[2]<0; });
     await page.evaluate(() => window.__setPoseMarker('duplicates'));
-    await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.squareObservations.every(o=>o.marker.weaponId==='chevalier_sword') && !m.smoothedSquarePoses?.chevalier_sword && !m.squareAxes?.chevalier_sword;});
+    await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.squareObservations.every(o=>o.marker.weaponId==='chevalier_sword') && m.squareObservations[0].trackId!==m.squareObservations[1].trackId && Object.keys(m.smoothedSquareTrackPoses||{}).length===2 && Object.keys(m.squareTrackAxes||{}).length===2;});
     await page.uncheck('#square-marker');
     await page.click('#freeze');
     async function exportMetrics(name) {

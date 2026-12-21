@@ -8,6 +8,7 @@ import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCal
 import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
+import { SquareMarkerTracker } from './input/squareMarkerTracking.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality } from './input/calibrationWizard.ts';
@@ -24,13 +25,14 @@ const replayControls=el<HTMLFieldSetElement>('replay-controls'), replayPlay=el<H
 const replayTimeline=el<HTMLInputElement>('replay-timeline'), replaySpeed=el<HTMLSelectElement>('replay-speed'), replayTime=el<HTMLOutputElement>('replay-time');
 const download=el<HTMLAnchorElement>('download'), file=el<HTMLInputElement>('file');
 const detector=new MarkerDetector(320,240);
-const squareDetector=new SquareMarkerDetector(320,240), squareToggle=el<HTMLInputElement>('square-marker');
+const squareDetector=new SquareMarkerDetector(320,240),squareTracker=new SquareMarkerTracker(2,180,420),squareToggle=el<HTMLInputElement>('square-marker');
 let squareMarker:SquareMarker | null=null, squarePose:PlanarPose | null=null, lastSquareMs=-Infinity, squareDetectionMs:number | null=null;
 const squareIds:MarkerWeaponId[]=['chevalier_sword','soulsucker_sword'];
-const squarePoseFilters:Record<MarkerWeaponId,PoseFilter>={chevalier_sword:new PoseFilter(),soulsucker_sword:new PoseFilter()};
-let squareObservations:Array<{marker:SquareMarker;pose:PlanarPose | null}>=[];
+const squarePoseFilters=new Map<number,PoseFilter>();
+let squareObservations:Array<{trackId:number;identityChanged:boolean;detected:boolean;ageMs:number;marker:SquareMarker;pose:PlanarPose | null;filteredPose?:FilteredPose}> = [];
 let smoothedSquarePoses:Partial<Record<MarkerWeaponId,FilteredPose>>={};let smoothedSquarePose:FilteredPose | null=null;
-let squareAxes:Partial<Record<MarkerWeaponId,ProjectedPoseAxes>>={};
+let smoothedSquareTrackPoses:Record<number,FilteredPose>={};
+let squareAxes:Partial<Record<MarkerWeaponId,ProjectedPoseAxes>>={},squareTrackAxes:Record<number,ProjectedPoseAxes>={};
 const poseHistory=new PoseDiagnosticHistory(180);
 const performanceHistory=new WorkbenchPerformanceHistory(120);
 let lastPerformanceSampleAt=-Infinity;
@@ -128,7 +130,7 @@ function updatePoseDiagnostics():void {
   }
   drawConfidenceHistory();drawPoseQualityHistory();
 }
-function resetSquareFilters(clearHistory=true):void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;squareAxes={};if(clearHistory)poseHistory.clear();updatePoseDiagnostics();}
+function resetSquareFilters(clearHistory=true):void {squareTracker.reset();squarePoseFilters.clear();smoothedSquarePoses={};smoothedSquareTrackPoses={};smoothedSquarePose=null;squareAxes={};squareTrackAxes={};if(clearHistory)poseHistory.clear();updatePoseDiagnostics();}
 const handToggle=el<HTMLInputElement>('hands');
 const edges: Array<[number,number]> = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity, handInferenceFrames=0;
@@ -365,7 +367,7 @@ function updateReplayControls():void {
 function renderReplayFrameOnce():void {replayFramePending=true;lastTime=-1;if(!animation)animation=requestAnimationFrame(tick);}
 function metrics(includePoseHistory=false) { const rate=timing.snapshot(performance.now(),frames);const snapshot:Record<string,unknown>={frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs};
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, smoothedSquareTrackPoses, squareAxes, squareTrackAxes, squareDetectionMs};
   if(includePoseHistory){snapshot.poseHistory=poseHistory.snapshot();snapshot.performanceHistory=performanceHistory.snapshot();}return snapshot; }
 function tick():void {
   animation=0;
@@ -379,42 +381,47 @@ function tick():void {
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
     if(visible && !points.length) losses++; visible=points.length>0;
     if(squareToggle.checked && performance.now()-lastSquareMs>=200){
-      lastSquareMs=performance.now();const markers=squareDetector.detectAll(pixels,2);squareDetectionMs=performance.now()-lastSquareMs;
-      squareObservations=markers.map(marker=>{
+      lastSquareMs=performance.now();const markers=squareDetector.detectAll(pixels,2),tracks=squareTracker.update(markers,lastSquareMs);squareDetectionMs=performance.now()-lastSquareMs;
+      squareObservations=tracks.map(track=>{
+        const marker=track.marker;
         let candidate:PlanarPose | null=null;
-        if(calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
+        if(track.detected&&calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
           const sx=320/calibration.width,sy=240/calibration.height,h=0.036;
           const scaled={...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy};
           const corners=[[-h,-h],[h,-h],[h,h],[-h,h]];
           candidate=estimatePlanarPose(scaled,marker.corners.map((point,i)=>({objectX:corners[i][0],objectY:corners[i][1],pixelX:point.x,pixelY:point.y})));
         }
-        return {marker,pose:candidate};
+        let filter=squarePoseFilters.get(track.trackId);if(!filter){filter=new PoseFilter();squarePoseFilters.set(track.trackId,filter);}
+        const filteredPose=filter.update(candidate,marker.weaponId,lastSquareMs)??undefined;
+        return {...track,pose:candidate,filteredPose};
       });
-      smoothedSquarePoses={};
+      smoothedSquarePoses={};smoothedSquareTrackPoses={};
       for(const id of squareIds){
         const matches=squareObservations.filter(observation=>observation.marker.weaponId===id);
-        if(matches.length>1)squarePoseFilters[id].reset();
-        const unique=matches.length===1?matches[0]:undefined;
-        const filtered=unique?squarePoseFilters[id].update(unique.pose,unique.marker.weaponId,lastSquareMs):
-          matches.length===0?squarePoseFilters[id].update(null,null,lastSquareMs):null;
-        if(filtered)smoothedSquarePoses[id]=filtered;
-        const confidence=unique?Math.max(0.72,0.96-unique.marker.errors*0.12):0;
-        poseHistory.push(id,poseDiagnosticSample(lastSquareMs,!!unique,confidence,unique?.pose??null,filtered));
+        if(matches.length===1){const unique=matches[0];if(unique.filteredPose)smoothedSquarePoses[id]=unique.filteredPose;
+          const confidence=unique.detected?Math.max(0.72,0.96-unique.marker.errors*0.12):0;
+          poseHistory.push(id,poseDiagnosticSample(lastSquareMs,unique.detected,confidence,unique.pose,unique.filteredPose??null));}
+        else if(matches.length===0)poseHistory.push(id,poseDiagnosticSample(lastSquareMs,false,0,null,null));
       }
-      squareMarker=squareObservations[0]?.marker??null;squarePose=squareObservations[0]?.pose??null;
-      smoothedSquarePose=squareMarker?smoothedSquarePoses[squareMarker.weaponId]??null:null;
+      const liveTrackIds=new Set(squareObservations.map(observation=>observation.trackId));
+      for(const id of squarePoseFilters.keys())if(!liveTrackIds.has(id))squarePoseFilters.delete(id);
+      for(const observation of squareObservations)if(observation.filteredPose)smoothedSquareTrackPoses[observation.trackId]=observation.filteredPose;
+      squareMarker=squareObservations.find(observation=>observation.detected)?.marker??null;
+      squarePose=squareObservations.find(observation=>observation.detected)?.pose??null;
+      const primaryTrack=squareObservations.find(observation=>observation.marker===squareMarker);
+      smoothedSquarePose=primaryTrack?.filteredPose??null;
       updatePoseDiagnostics();
     }
-    squareAxes={};
-    if(squareToggle.checked)for(const {marker} of squareObservations){
+    squareAxes={};squareTrackAxes={};
+    if(squareToggle.checked)for(const observation of squareObservations){const {marker}=observation;
       ctx.strokeStyle='#e7a6ff';ctx.lineWidth=2;ctx.beginPath();marker.corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
-      ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`square ${marker.weaponId}`,marker.corners[0].x,marker.corners[0].y-4);
-      const filtered=smoothedSquarePoses[marker.weaponId];
+      ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`square ${marker.weaponId} · track ${observation.trackId}${observation.detected?'':' · held'}`,marker.corners[0].x,marker.corners[0].y-4);
+      const filtered=observation.filteredPose;
       if(filtered && calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
         const sx=320/calibration.width,sy=240/calibration.height;
         const axes=projectPoseAxes({...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy},filtered);
         if(axes){
-          squareAxes[marker.weaponId]=axes;ctx.save();ctx.globalAlpha=filtered.held?0.4:1;ctx.lineWidth=2;
+          squareTrackAxes[observation.trackId]=axes;if(observation.detected)squareAxes[marker.weaponId]=axes;ctx.save();ctx.globalAlpha=filtered.held?0.4:1;ctx.lineWidth=2;
           for(const [point,color] of [[axes.x,'#ff5555'],[axes.y,'#58ff86'],[axes.z,'#5ab7ff']] as const){ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(axes.origin.x,axes.origin.y);ctx.lineTo(point.x,point.y);ctx.stroke();}
           ctx.restore();
         }
