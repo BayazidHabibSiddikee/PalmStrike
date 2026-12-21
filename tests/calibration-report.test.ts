@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readCalibrationErrorReport } from '../src/input/calibrationReport.ts';
+
+test('fit report summarizes per-view reprojection errors and warnings', () => {
+  const report = readCalibrationErrorReport({ rmsPixels: 0.8, perViewRmsPixels: [0.2, 1.4, 0.6], warnings: ['low tilt spread'] });
+  assert.equal(report.kind, 'fit');
+  assert.equal(report.medianRmsPixels, 0.6);
+  assert.ok(Math.abs(report.p95RmsPixels - 1.32) < 1e-12);
+  assert.equal(report.maxRmsPixels, 1.4);
+  assert.equal(report.passed, null);
+  assert.deepEqual(report.warnings, ['low tilt spread']);
+});
+
+test('held-out report preserves its threshold and evaluation result', () => {
+  const report = readCalibrationErrorReport({
+    rmsPixels: 0.9, medianRmsPixels: 0.7, p95RmsPixels: 1.2, maxRmsPixels: 1.3,
+    thresholdPixels: 1.5, passed: true, perViewRmsPixels: [0.5, 1.3],
+  });
+  assert.equal(report.kind, 'held-out');
+  assert.equal(report.thresholdPixels, 1.5);
+  assert.equal(report.passed, true);
+});
+
+test('malformed or oversized calibration reports are rejected', () => {
+  assert.throws(() => readCalibrationErrorReport(null), /JSON object/);
+  assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [] }), /1–200/);
+  assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [NaN] }), /finite/);
+  assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [1], passed: true }), /threshold/);
+  assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: Array(201).fill(1) }), /1–200/);
+});

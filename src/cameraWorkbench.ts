@@ -11,6 +11,7 @@ import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality } from './input/calibrationWizard.ts';
+import { readCalibrationErrorReport } from './input/calibrationReport.ts';
 import { PoseDiagnosticHistory, poseDiagnosticSample } from './input/poseDiagnostics.ts';
 import { WorkbenchPerformanceHistory, type WorkbenchPerformanceSample } from './input/workbenchPerformance.ts';
 
@@ -142,6 +143,7 @@ let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, froz
 let activeDeviceId='';
 let selected:Array<{x:number;y:number}>=[];
 const poseStatus=el<HTMLElement>('pose-status');
+const calibrationReportInput=el<HTMLInputElement>('calibration-report'),calibrationReportStatus=el<HTMLElement>('calibration-report-status'),calibrationReportView=el<HTMLElement>('calibration-report-view');
 const captureButton=el<HTMLButtonElement>('capture-calibration'), captureStatus=el<HTMLElement>('capture-status');
 let captureCount=0;
 const wizardStart=el<HTMLButtonElement>('wizard-start'), wizardReset=el<HTMLButtonElement>('wizard-reset');
@@ -292,6 +294,31 @@ function updateWizard():void {
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
   }else wizardCommand.value='';
 }
+
+calibrationReportInput.onchange=async()=>{
+  const file=calibrationReportInput.files?.[0];
+  calibrationReportView.replaceChildren();
+  if(!file){calibrationReportStatus.textContent='No calibration report loaded.';return;}
+  if(file.size>1024*1024){calibrationReportStatus.textContent='Report exceeds the 1 MB local review limit.';return;}
+  try{
+    const report=readCalibrationErrorReport(JSON.parse(await file.text()));
+    const statusText=report.kind==='held-out'
+      ?`Held-out ${report.passed?'PASS':'FAIL'} · pooled RMS ${report.rmsPixels.toFixed(3)} px against ${report.thresholdPixels!.toFixed(3)} px threshold.`
+      :`Calibration fit · RMS ${report.rmsPixels.toFixed(3)} px.`;
+    calibrationReportStatus.textContent=`${statusText} Median ${report.medianRmsPixels.toFixed(3)} px · p95 ${report.p95RmsPixels.toFixed(3)} px · max ${report.maxRmsPixels.toFixed(3)} px · ${report.perViewRmsPixels.length} views.`;
+    const list=document.createElement('ol');list.setAttribute('aria-label','Per-view checkerboard reprojection RMS errors');
+    const scale=Math.max(0.1,report.maxRmsPixels);
+    for(const [index,error] of report.perViewRmsPixels.entries()){
+      const row=document.createElement('li'),label=document.createElement('span'),bar=document.createElement('span');
+      label.textContent=`View ${index+1}: ${error.toFixed(3)} px `;
+      bar.setAttribute('aria-hidden','true');bar.style.display='inline-block';bar.style.height='0.7em';bar.style.marginInlineStart='0.5em';
+      bar.style.width=`${Math.max(1,100*error/scale)}%`;bar.style.backgroundColor=report.thresholdPixels!==null&&error>report.thresholdPixels?'#c84f4f':'#4c9b75';
+      row.append(label,bar);list.append(row);
+    }
+    calibrationReportView.append(list);
+    if(report.warnings.length){const warnings=document.createElement('ul');for(const message of report.warnings){const item=document.createElement('li');item.textContent=message;warnings.append(item);}calibrationReportView.append(warnings);}
+  }catch(error){calibrationReportStatus.textContent=`Calibration report rejected: ${error instanceof Error?error.message:String(error)}`;}
+};
 
 function stop():void {
   generation++;

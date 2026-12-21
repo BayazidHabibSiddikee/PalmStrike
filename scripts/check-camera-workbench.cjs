@@ -84,6 +84,14 @@ async function check() {
     await page.uncheck('#square-marker');
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
+    const report={name:'held-out-report.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+      width:320,height:240,views:3,rmsPixels:0.72,medianRmsPixels:0.61,p95RmsPixels:0.91,maxRmsPixels:0.95,
+      thresholdPixels:1.5,passed:true,perViewRmsPixels:[0.42,0.95,0.61],rejectedViews:[],
+    }))};
+    await page.setInputFiles('#calibration-report',report);
+    if(!(await page.locator('#calibration-report-status').textContent()).includes('Held-out PASS') ||
+      await page.locator('#calibration-report-view ol li').count()!==3)
+      throw new Error('Held-out calibration errors were not rendered as a per-view report');
     await page.click('#save-calibration');
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('saved locally'));
     await page.click('#stop'); await page.click('#camera');
