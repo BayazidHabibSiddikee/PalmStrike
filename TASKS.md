@@ -33,6 +33,7 @@ Latest verified milestone: calibrated square-marker poses now drive local Sword 
 - [x] Connect calibrated square marker correspondences and the existing planar solver to the local Sword Duel weapon-hand pipeline; apply camera-to-world and fighter-local transforms, stable relative hand translation and per-wrist orientation.
 - [ ] Improve four-corner pose ambiguity/outlier handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
+- [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
 - [ ] Extend workbench with calibrated pose and reprojection error, frame-drop and identity-switch metrics, repeatable labelled fixtures and real-camera measurements.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.

@@ -17,6 +17,8 @@ const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
 const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
 const status=el<HTMLElement>('status'), display=el<HTMLElement>('metrics');
 const record=el<HTMLButtonElement>('record'), endRecord=el<HTMLButtonElement>('end-record');
+const replayControls=el<HTMLFieldSetElement>('replay-controls'), replayPlay=el<HTMLButtonElement>('replay-play');
+const replayTimeline=el<HTMLInputElement>('replay-timeline'), replaySpeed=el<HTMLSelectElement>('replay-speed'), replayTime=el<HTMLOutputElement>('replay-time');
 const download=el<HTMLAnchorElement>('download'), file=el<HTMLInputElement>('file');
 const detector=new MarkerDetector(320,240);
 const squareDetector=new SquareMarkerDetector(320,240), squareToggle=el<HTMLInputElement>('square-marker');
@@ -33,6 +35,7 @@ let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity
 let handResult:ReturnType<HandLandmarker['detectForVideo']> | undefined;
 let previousHands:Partial<Record<AnatomicalHandSide,number>>={};
 let stream:MediaStream | undefined, recorder:MediaRecorder | undefined, sourceUrl:string | undefined, downloadUrl:string | undefined;
+let replayActive=false,replayFrameDuration=1/30,lastReplayMediaTime:number|undefined,replayFramePending=false;
 let animation=0, videoCallback=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, processing=0, maxProcessing=0;
 let timing=new WorkbenchTiming();
 const videoCallbackSupported=typeof video.requestVideoFrameCallback==='function';
@@ -189,6 +192,7 @@ function updateWizard():void {
 
 function stop():void {
   generation++;
+  replayActive=false;replayFrameDuration=1/30;lastReplayMediaTime=undefined;replayFramePending=false;replayControls.disabled=true;replayPlay.textContent='Play replay';
   stopCalibrationVision();
   pauseTiming();
   frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();
@@ -209,16 +213,33 @@ function pauseTiming():void { timing.pause(performance.now());if(videoCallbackSu
 function startTiming():void {
   timing.start(performance.now());
   if(videoCallbackSupported && !videoCallback){
-    const observe:VideoFrameRequestCallback=(_now,metadata)=>{videoCallback=0;timing.video(metadata.presentedFrames);videoCallback=video.requestVideoFrameCallback(observe);};
+    const observe:VideoFrameRequestCallback=(_now,metadata)=>{
+      videoCallback=0;timing.video(metadata.presentedFrames);
+      if(replayActive && Number.isFinite(metadata.mediaTime)){
+        if(lastReplayMediaTime!==undefined){const delta=metadata.mediaTime-lastReplayMediaTime;if(delta>=1/120&&delta<=0.2)replayFrameDuration=replayFrameDuration*0.35+delta*0.65;}
+        lastReplayMediaTime=metadata.mediaTime;
+      }
+      videoCallback=video.requestVideoFrameCallback(observe);
+    };
     videoCallback=video.requestVideoFrameCallback(observe);
   }
 }
+function formatReplayTime(seconds:number):string {if(!Number.isFinite(seconds)||seconds<0)return '0:00';const whole=Math.floor(seconds);return `${Math.floor(whole/60)}:${String(whole%60).padStart(2,'0')}`;}
+function updateReplayControls():void {
+  if(!replayActive)return;
+  const duration=Number.isFinite(video.duration)?video.duration:0;
+  replayTimeline.max=String(duration);replayTimeline.value=String(Math.min(duration,Math.max(0,video.currentTime||0)));
+  replayTime.value=`${formatReplayTime(video.currentTime||0)} / ${formatReplayTime(duration)}`;
+  replayPlay.textContent=video.paused?'Play replay':'Pause replay';
+}
+function renderReplayFrameOnce():void {replayFramePending=true;lastTime=-1;if(!animation)animation=requestAnimationFrame(tick);}
 function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
   trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
 function tick():void {
+  animation=0;
   if(!frozen)timing.display();
-  if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
+  if(!frozen && video.readyState>=2 && (video.currentTime!==lastTime || replayFramePending)) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const pixels=ctx.getImageData(0,0,320,240).data;
     sendCalibrationVisionFrame(performance.now());
@@ -289,8 +310,9 @@ function tick():void {
     }
     drawCalibrationCorners();
     display.textContent=JSON.stringify(metrics(),null,2);
+    replayFramePending=false;
   }
-  animation=requestAnimationFrame(tick);
+  if(!replayActive || !video.paused || replayFramePending)animation=requestAnimationFrame(tick);
 }
 async function play():Promise<void> { reset(); await video.play(); startTiming(); status.textContent='Processing frames locally.'; animation=requestAnimationFrame(tick); }
 handToggle.onchange=async()=>{
@@ -397,8 +419,18 @@ canvas.addEventListener('click',event=>{
   poseStatus.textContent=pose?`Experimental estimate (metres): ${pose.translation.map(v=>v.toFixed(3)).join(', ')}; reprojection RMS ${pose.reprojectionErrorPx.toFixed(2)} px. Planar ambiguity is unresolved.`:'Pose rejected. Check calibration, corner order and marker dimensions.';
   display.textContent=JSON.stringify(metrics(),null,2);
 });
-file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();}catch(e){status.textContent=`Cannot play video: ${String(e)}`;} };
-video.addEventListener('ended',()=>{pauseTiming();cancelAnimationFrame(animation);status.textContent='Replay finished.';display.textContent=JSON.stringify(metrics(),null,2);});
+file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();replayActive=true;sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();replayControls.disabled=false;updateReplayControls();}catch(e){replayActive=false;replayControls.disabled=true;status.textContent=`Cannot play video: ${String(e)}`;} };
+video.addEventListener('loadedmetadata',updateReplayControls);
+video.addEventListener('timeupdate',updateReplayControls);
+video.addEventListener('play',updateReplayControls);
+video.addEventListener('pause',()=>{if(replayActive){pauseTiming();if(!replayFramePending){cancelAnimationFrame(animation);animation=0;}}updateReplayControls();});
+video.addEventListener('ended',()=>{pauseTiming();cancelAnimationFrame(animation);updateReplayControls();status.textContent='Replay finished.';display.textContent=JSON.stringify(metrics(),null,2);});
+replayPlay.onclick=()=>{if(!replayActive)return;if(video.paused){void video.play().then(()=>{startTiming();animation=requestAnimationFrame(tick);}).catch(error=>status.textContent=`Replay could not resume: ${String(error)}`);}else video.pause();};
+replayTimeline.addEventListener('input',()=>{if(!replayActive)return;video.pause();const time=Number(replayTimeline.value);if(Number.isFinite(time))video.currentTime=time;renderReplayFrameOnce();updateReplayControls();});
+replaySpeed.onchange=()=>{if(replayActive)video.playbackRate=Math.max(0.25,Math.min(2,Number(replaySpeed.value)||1));};
+function stepReplay(direction:-1|1):void {if(!replayActive)return;video.pause();const frame=videoCallbackSupported?replayFrameDuration:1/30;video.currentTime=Math.max(0,Math.min(video.duration||0,video.currentTime+direction*frame));renderReplayFrameOnce();updateReplayControls();}
+el<HTMLButtonElement>('replay-back').onclick=()=>stepReplay(-1);
+el<HTMLButtonElement>('replay-forward').onclick=()=>stepReplay(1);
 record.onclick=()=>{
   if(!stream || typeof MediaRecorder==='undefined') return;
   try {

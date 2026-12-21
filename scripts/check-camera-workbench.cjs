@@ -71,6 +71,7 @@ async function check() {
     const calibrationCommand=await page.locator('#wizard-command').inputValue();
     if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
     if(!(await page.locator('#wizard-step').textContent()).includes('insufficient in distance/scale, tilt/perspective'))throw new Error('Wizard failed to flag missing calibration view diversity');
+    await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').calibrationViews?.length===9);
     const calibratedViews=await page.evaluate(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}'));
     if(calibratedViews.calibrationViews?.length!==9 || calibratedViews.calibrationViews.some(view=>!view.pose) ||
       !calibratedViews.calibrationViewDiversity || calibratedViews.calibrationViewDiversity.hasDistanceSpread!==false)
@@ -125,6 +126,23 @@ async function check() {
     const path = join(directory, 'recording.webm'); await (await pending).saveAs(path);
     await page.click('#stop'); await page.setInputFiles('#file', path);
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.waitForFunction(() => !document.querySelector('#replay-controls').disabled && Number(document.querySelector('#replay-timeline').max)>0.2);
+    const replayDuration=await page.locator('#replay-timeline').evaluate(el=>Number(el.max));
+    await page.evaluate(()=>{const video=document.querySelector('#video');video.pause();video.currentTime=Math.min(0.2,video.duration/3);});
+    const beforeStep=await page.locator('#video').evaluate(video=>video.currentTime);
+    const framesBeforeStep=await page.locator('#metrics').evaluate(el=>JSON.parse(el.textContent||'{}').frames);
+    await page.click('#replay-forward');
+    const afterStep=await page.locator('#video').evaluate(video=>video.currentTime);
+    if(!(afterStep>beforeStep))throw new Error('Replay frame step did not advance media time');
+    await page.waitForFunction(before=>JSON.parse(document.querySelector('#metrics').textContent||'{}').frames>before,framesBeforeStep);
+    await page.selectOption('#replay-speed','2');
+    if(await page.locator('#video').evaluate(video=>video.playbackRate)!==2)throw new Error('Replay speed control did not update playback rate');
+    await page.locator('#replay-timeline').evaluate((slider,duration)=>{slider.value=String(duration*0.55);slider.dispatchEvent(new Event('input',{bubbles:true}));},replayDuration);
+    const scrubbed=await page.locator('#video').evaluate(video=>video.currentTime);
+    if(Math.abs(scrubbed-replayDuration*0.55)>0.1)throw new Error('Replay timeline did not seek to the selected time');
+    await page.click('#replay-play');
+    await page.waitForFunction(()=>!document.querySelector('#video').paused);
+    await page.click('#replay-play');
     if (!(await page.locator('#pose-status').textContent()).includes('No calibration loaded')) throw new Error('Replay inherited camera calibration');
     if (errors.length) throw new Error(errors.join('; '));
     console.log('Camera workbench synthetic capture, recording and replay passed.');
