@@ -164,6 +164,12 @@ class CalibrationTests(unittest.TestCase):
             second = subprocess.run(args, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(second.returncode, 0)
             self.assertEqual(output.read_text(), content)
+            strict_output = Path(directory) / 'too-strict-calibration.json'
+            strict_args = [*args[:args.index('--max-view-rms')], '--max-view-rms', '0.000001', '--output', str(strict_output), *map(str, paths)]
+            strict = subprocess.run(strict_args, capture_output=True, text=True, timeout=30)
+            self.assertEqual(strict.returncode, 1, strict.stderr)
+            self.assertIn('worst-view RMS', strict.stderr)
+            self.assertFalse(strict_output.exists(), 'a rejected fit must not write a calibration profile')
 
     def test_synthetic_projected_points_recover_intrinsics(self):
         points = np.zeros((54, 3), np.float32)

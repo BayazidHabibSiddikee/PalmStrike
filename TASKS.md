@@ -68,6 +68,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add a no-refit held-out checkerboard calibration evaluator with per-view and aggregate reprojection reporting.
 - [x] Require both pooled and worst-single-view held-out reprojection RMS thresholds; surface both thresholds in the report viewer and test that one bad frame cannot hide inside a passing pooled average.
 - [x] Apply independent pooled and worst-view reprojection RMS limits to the intrinsic fit itself so one poor source frame cannot be hidden in the aggregate; report the configured ceiling in calibration JSON.
+- [x] Exercise the source-view threshold through the real calibration CLI and assert rejected fits leave no output file.
 - [x] Visualize local fit/held-out JSON reports in the camera workbench with aggregate and per-view reprojection errors, fit warnings and held-out threshold result.
 - [x] Add offline per-board sharpness, brightness/clipping, image coverage and solved tilt-diversity diagnostics.
 - [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.

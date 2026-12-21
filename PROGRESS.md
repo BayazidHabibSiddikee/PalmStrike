@@ -1,5 +1,7 @@
 # Verified progress
 
+- Added end-to-end CLI coverage for the intrinsic worst-view gate: the synthetic calibration succeeds at the normal limit, then the same images with an intentionally strict per-view limit fail with a worst-view diagnostic and do not create a profile. Offline calibration remains 8/8; this verifies CLI wiring and no-write rejection, not camera performance.
+
 - Applied the same independent per-view guard to intrinsic fitting: `calibrate-camera.py` now rejects when either pooled RMS exceeds `--max-rms` or any source frame exceeds `--max-view-rms` (default 3 px). The calibration JSON and CLI summary expose the ceiling and measured worst-view error. Synthetic regressions prove a poor individual view is rejected while pooled RMS remains below threshold; offline calibration passes 8/8, the full suite passes 155/155, and lint passes. This is still synthetic OpenCV evidence, not camera-hardware validation.
 
 - Hardened held-out camera calibration acceptance: profiles now pass only when both pooled reprojection RMS and the worst individual view stay under their independent thresholds (`--max-rms`, `--max-view-rms`, default 1.5 px and 3 px). The report viewer displays the per-view ceiling and flags offending rows; old reports remain readable. A regression proves one bad held-out view fails even when pooled RMS passes. Full tests pass 155/155, Python calibration tests 7/7, and lint passes. Measurements are synthetic; this does not establish hardware calibration accuracy.
