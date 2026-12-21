@@ -51,7 +51,8 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add quaternion pose smoothing, bounded speed-adaptive response, short-loss translation/orientation prediction and marked hold/expiry to workbench and local weapon-hand control; preserve shortest-arc reacquisition.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
 - [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
-- [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity and validate with physical cameras. The experimental four-corner estimator is not production 6DoF tracking.
+- [x] Improve planar pose numerical conditioning with scaled, column-pivoted Householder QR and synthetic scale/rank-deficiency regressions.
+- [ ] Resolve planar pose ambiguity and validate correspondence accuracy with physical cameras. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
 - [x] Add an offline checkerboard calibration command producing workbench-compatible intrinsics, fit diagnostics and a no-overwrite output.

@@ -10,6 +10,40 @@ const norm = (a: Vec3) => Math.hypot(...a);
 const scale = (a: Vec3, s: number): Vec3 => [a[0]*s,a[1]*s,a[2]*s];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 
+/** Column-scaled, column-pivoted Householder QR for the overdetermined homography system. */
+function solveLeastSquares(rows:number[][]):number[]|null {
+  const count=8, matrix=rows.map(row=>row.slice()), scales=Array.from({length:count},(_,column)=>
+    Math.hypot(...matrix.map(row=>row[column])));
+  if(scales.some(value=>!Number.isFinite(value)||value<1e-15))return null;
+  for(const row of matrix)for(let column=0;column<count;column++)row[column]/=scales[column];
+  const permutation=Array.from({length:count},(_,index)=>index), diagonal:number[]=[];
+  for(let k=0;k<count;k++){
+    let pivot=k,pivotNorm=-1;
+    for(let column=k;column<count;column++){
+      let squared=0;for(let row=k;row<matrix.length;row++)squared+=matrix[row][column]**2;
+      if(squared>pivotNorm){pivotNorm=squared;pivot=column;}
+    }
+    if(!Number.isFinite(pivotNorm)||pivotNorm<1e-24)return null;
+    if(pivot!==k){for(const row of matrix)[row[k],row[pivot]]=[row[pivot],row[k]];[permutation[k],permutation[pivot]]=[permutation[pivot],permutation[k]];}
+    const length=Math.sqrt(pivotNorm), first=matrix[k][k], alpha=-(first<0?-1:1)*length;
+    const vector:number[]=[];for(let row=k;row<matrix.length;row++)vector.push(matrix[row][k]);
+    vector[0]-=alpha;const squared=vector.reduce((sum,value)=>sum+value*value,0);
+    if(!Number.isFinite(squared)||squared<1e-24)return null;
+    const factor=2/squared;
+    for(let column=k;column<=count;column++){
+      let projection=0;for(let row=k;row<matrix.length;row++)projection+=vector[row-k]*matrix[row][column];
+      projection*=factor;for(let row=k;row<matrix.length;row++)matrix[row][column]-=projection*vector[row-k];
+    }
+    matrix[k][k]=alpha;for(let row=k+1;row<matrix.length;row++)matrix[row][k]=0;diagonal.push(Math.abs(alpha));
+  }
+  const largest=Math.max(...diagonal);if(diagonal.some(value=>value<largest*1e-10))return null;
+  const permuted=Array(count).fill(0) as number[];
+  for(let row=count-1;row>=0;row--){let value=matrix[row][count];for(let column=row+1;column<count;column++)value-=matrix[row][column]*permuted[column];permuted[row]=value/matrix[row][row];}
+  const solution=Array(count).fill(0) as number[];
+  for(let column=0;column<count;column++)solution[permutation[column]]=permuted[column]/scales[permutation[column]];
+  return solution.every(Number.isFinite)?solution:null;
+}
+
 /** Fit a calibrated homography to measured points and reject degenerate or poorly fitted poses. */
 function fitPlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx: number): PlanarPose | null {
   if (points.length < 4 || !Number.isFinite(maxErrorPx) || maxErrorPx <= 0) return null;
@@ -21,18 +55,7 @@ function fitPlanarPose(c: CameraCalibration, points: readonly PlanarCorresponden
     const {objectX:x, objectY:y} = p, u=ray.x, v=ray.y;
     rows.push([x,y,1,0,0,0,-u*x,-u*y,u], [0,0,0,x,y,1,-v*x,-v*y,v]);
   }
-  // Solve least squares via normal equations with pivoting. Degenerate configurations are rejected.
-  const a = Array.from({length:8},(_,i) => Array.from({length:9},(_,j) =>
-    rows.reduce((sum,row) => sum + row[i]*row[j],0)));
-  for (let i=0;i<8;i++) {
-    let pivot=i;
-    for (let j=i+1;j<8;j++) if (Math.abs(a[j][i])>Math.abs(a[pivot][i])) pivot=j;
-    if (Math.abs(a[pivot][i])<1e-12) return null;
-    [a[i],a[pivot]]=[a[pivot],a[i]];
-    const d=a[i][i]; for(let j=i;j<9;j++) a[i][j]/=d;
-    for(let k=0;k<8;k++) if(k!==i) { const f=a[k][i]; for(let j=i;j<9;j++) a[k][j]-=f*a[i][j]; }
-  }
-  const h=a.map(row=>row[8]);
+  const h=solveLeastSquares(rows);if(!h)return null;
   const h1:Vec3=[h[0],h[3],h[6]], h2:Vec3=[h[1],h[4],h[7]], h3:Vec3=[h[2],h[5],1];
   const s=2/(norm(h1)+norm(h2));
   if (!Number.isFinite(s) || s<=0) return null;

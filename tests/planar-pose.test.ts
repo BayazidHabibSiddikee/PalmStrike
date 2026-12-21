@@ -23,6 +23,30 @@ test('rejects collinear marker correspondences',()=>{
   assert.equal(estimatePlanarPose(c,points),null);
 });
 
+test('scaled QR pose fit remains stable for small and large metric planes',()=>{
+  for(const half of [0.0002,0.45]){
+    const angle=0.31,points=[[-half,-half],[-half,half],[0,0],[half,-half],[half,half]].map(([x,y])=>{
+      const projected=projectCameraPoint(c,0.08+Math.cos(angle)*x,-0.04+y,0.9-Math.sin(angle)*x)!;
+      return {objectX:x,objectY:y,pixelX:projected.x,pixelY:projected.y};
+    });
+    const pose=estimatePlanarPose(c,points,0.001);
+    assert.ok(pose,`pose should fit at half-size ${half}`);
+    assert.ok(Math.abs(pose.translation[0]-0.08)<1e-5);
+    assert.ok(Math.abs(pose.translation[1]+0.04)<1e-5);
+    assert.ok(Math.abs(pose.translation[2]-0.9)<1e-5);
+    assert.ok(Math.abs(pose.rotationColumns[0][2]+Math.sin(angle))<1e-5);
+    assert.ok(pose.reprojectionErrorPx<0.002,`reprojection ${pose.reprojectionErrorPx} at half-size ${half}`);
+  }
+});
+
+test('rejects nearly collinear correspondences as numerically rank deficient',()=>{
+  const points=[0,1,2,3,4,5].map(x=>{
+    const y=(x%2)*1e-12,p=projectCameraPoint(c,x*0.08,y,0.8)!;
+    return {objectX:x*0.08,objectY:y,pixelX:p.x,pixelY:p.y};
+  });
+  assert.equal(estimatePlanarPose(c,points),null);
+});
+
 test('bounded consensus recovers one bad correspondence and rejects excessive corruption',()=>{
   const points=[[-0.06,-0.06],[0,-0.06],[0.06,-0.06],[-0.06,0.06],[0,0.06],[0.06,0.06],[0,0]].map(([x,y])=>{
     const p=projectCameraPoint(c,0.08+Math.cos(0.3)*x,-0.02+y,0.8-Math.sin(0.3)*x)!;
