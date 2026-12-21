@@ -46,6 +46,8 @@ async function check() {
     const automaticPath=join(directory,'checkerboard-auto.png');await automaticFrame.saveAs(automaticPath);
     const autoMatch=automaticFrame.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-01\.png$/);
     if(!autoMatch || !(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Stable auto capture did not save exactly the first checkerboard view');
+    await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('waiting for a distinct board view'), null, { timeout: 10000 });
+    if(!(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Auto capture accepted a repeated geometric view');
     await page.uncheck('#auto-capture');
     let sessionId=autoMatch[1];
     for(let i=1;i<9;i++){
@@ -68,6 +70,7 @@ async function check() {
     }
     const calibrationCommand=await page.locator('#wizard-command').inputValue();
     if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
+    if(!(await page.locator('#wizard-step').textContent()).includes('insufficient in distance/scale, tilt/perspective'))throw new Error('Wizard failed to flag missing calibration view diversity');
     await page.evaluate(()=>{window.__setChessboard(false);window.__setCapturePose(0);});await page.waitForTimeout(250);
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');

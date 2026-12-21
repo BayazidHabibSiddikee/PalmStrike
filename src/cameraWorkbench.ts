@@ -4,6 +4,7 @@ import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
 import { estimateCheckerboardPose } from './input/checkerboardPose.ts';
+import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCalibrationView, type CalibrationViewSignature } from './input/calibrationViewDiversity.ts';
 import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
@@ -50,6 +51,7 @@ const chessStatus=el<HTMLElement>('chess-status'), autoCapture=el<HTMLInputEleme
 let wizardIndex=-1;
 let wizardSession='';
 let capturedFingerprints:string[]=[];
+let capturedViewSignatures:CalibrationViewSignature[]=[];
 let latestFrameQuality:CalibrationFrameQuality | undefined;
 interface CalibrationCorner {x:number;y:number;u:number;v:number;score:number}
 interface CalibrationDetection {corners:CalibrationCorner[];width:number;height:number;sourceWidth:number;sourceHeight:number;columns:number;rows:number;durationMs:number;cellSize:number|null;coverage:number;perspectiveScaleChange:number;pose:ReturnType<typeof estimateCheckerboardPose>}
@@ -108,10 +110,12 @@ function startCalibrationVision():void {
       const boardPose=calibrationDetection.pose;
       const poseSummary=boardPose?` · calibrated pose x ${boardPose.pose.translation[0].toFixed(3)} m, y ${boardPose.pose.translation[1].toFixed(3)} m, z ${boardPose.pose.translation[2].toFixed(3)} m, tilt ${boardPose.tiltDegrees.toFixed(1)}°, reprojection ${boardPose.pose.reprojectionErrorPx.toFixed(2)} px`:' · pose needs matching camera intrinsics';
       chessStatus.textContent=`Found ${expected} subpixel corners · corner coverage ${(calibrationDetection.coverage*100).toFixed(1)}% · perspective scale change ${calibrationDetection.perspectiveScaleChange.toFixed(1)}%${poseSummary} · ${observation.durationMs.toFixed(1)} ms · ${stableCalibrationFrames>=3?'stable':`stability ${stableCalibrationFrames}/3`}.`;
-      if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && latestFrameQuality?.warnings.length===0){
+      const signature=calibrationViewSignature(observation.corners,observation.columns,observation.rows,observation.width,observation.height,calibrationDetection.perspectiveScaleChange);
+      const newView=!!signature && isDistinctCalibrationView(signature,capturedViewSignatures);
+      if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && latestFrameQuality?.warnings.length===0 && newView){
         const repeated=capturedFingerprints.some(hash=>fingerprintDistance(hash,latestFrameQuality!.fingerprint)<=4);
         if(!repeated)captureCalibrationFrame(true);
-      }
+      }else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=' · waiting for a distinct board view';
     };
     worker.onerror=(event)=>{
       if(worker!==calibrationVisionWorker)return;
@@ -168,6 +172,11 @@ function updateWizard():void {
   captureButton.disabled=!active || !boardQuality.checked;
   wizardReset.disabled=wizardIndex<0;
   if(wizardIndex>=CALIBRATION_VIEWS.length){
+    const diversity=assessCalibrationViewDiversity(capturedViewSignatures);
+    const missing=[!diversity.hasPositionSpread?'position':null,!diversity.hasDistanceSpread?'distance/scale':null,!diversity.hasTiltSpread?'tilt/perspective':null].filter(Boolean);
+    wizardStep.textContent=diversity.sufficient
+      ?'Nine views saved. Position, distance and tilt cues vary; review the images and offline-fit warnings before trusting calibration.'
+      :`Nine views saved, but diversity appears insufficient in ${missing.join(', ')}. Reposition, move closer/farther and tilt the board, then restart capture.`;
     const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
   }else wizardCommand.value='';
@@ -201,7 +210,7 @@ function startTiming():void {
 }
 function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs}; }
 function tick():void {
   if(!frozen)timing.display();
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
@@ -306,15 +315,17 @@ wizardStart.onclick=()=>{
   const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
   if(!stream){wizardStep.textContent='Start a camera before beginning the capture guide.';return;}
   if(!validBoardSettings(settings)){wizardStep.textContent='Enter 3–50 internal corners per side and a measured square width from 0.1–1000 mm.';return;}
-  wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];updateWizard();startCalibrationVision();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
+  wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];capturedViewSignatures=[];updateWizard();startCalibrationVision();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
 };
-wizardReset.onclick=()=>{wizardIndex=-1;stopCalibrationVision();updateWizard();chessStatus.textContent='Live checkerboard detector is not loaded.';captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
+wizardReset.onclick=()=>{wizardIndex=-1;capturedFingerprints=[];capturedViewSignatures=[];stopCalibrationVision();updateWizard();chessStatus.textContent='Live checkerboard detector is not loaded.';captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
 boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;};
 function captureCalibrationFrame(automatic=false):void {
   if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
   if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || (!automatic && !boardQuality.checked)){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
   if(automatic && (automaticCapturePending || !autoCapture.checked || !calibrationDetection || calibrationDetection.corners.length!==Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value) || stableCalibrationFrames<3 || latestFrameQuality?.warnings.length)){return;}
   if(automatic)automaticCapturePending=true;
+  const signature=calibrationDetection?calibrationViewSignature(calibrationDetection.corners,calibrationDetection.columns,calibrationDetection.rows,
+    calibrationDetection.width,calibrationDetection.height,calibrationDetection.perspectiveScaleChange):null;
   const request=generation, frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;
   const context=frame.getContext('2d');if(!context){automaticCapturePending=false;captureStatus.textContent='Frame capture is unavailable.';return;}
   try{
@@ -324,7 +335,8 @@ function captureCalibrationFrame(automatic=false):void {
     if(!checkContext){automaticCapturePending=false;captureButton.disabled=false;captureStatus.textContent='Could not inspect frame quality.';return;}
     checkContext.drawImage(frame,0,0,160,120);
     const quality=analyzeCalibrationFrame(checkContext.getImageData(0,0,160,120).data,160,120);
-    const duplicate=capturedFingerprints.some(previous=>fingerprintDistance(previous,quality.fingerprint)<=4);
+    const duplicate=capturedFingerprints.some(previous=>fingerprintDistance(previous,quality.fingerprint)<=4) ||
+      (!!signature && !isDistinctCalibrationView(signature,capturedViewSignatures));
     if((quality.warnings.length || duplicate) && !qualityOverride.checked){
       automaticCapturePending=false;
       captureButton.disabled=false;
@@ -338,6 +350,7 @@ function captureCalibrationFrame(automatic=false):void {
       if(!blob){captureStatus.textContent='Could not encode the camera frame.';return;}
       const viewNumber=wizardIndex+1;
       capturedFingerprints.push(quality.fingerprint);
+      if(signature)capturedViewSignatures.push(signature);
       const url=URL.createObjectURL(blob), link=document.createElement('a');link.href=url;link.download=`palmstrike-checkerboard-${wizardSession}-${String(viewNumber).padStart(2,'0')}.png`;link.click();captureCount++;
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       captureStatus.textContent=`View ${viewNumber} saved at ${frame.width} × ${frame.height}; sharpness ${quality.laplacianVariance.toFixed(1)}, brightness ${quality.meanLuminance.toFixed(0)}/255, clipped ${(quality.clippedFraction*100).toFixed(1)}%. Move and tilt the board as prompted.`;

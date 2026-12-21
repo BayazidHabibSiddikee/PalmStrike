@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCalibrationView, type CalibrationViewSignature } from '../src/input/calibrationViewDiversity.ts';
+
+function board(x:number,y:number,side:number,perspective:number,angle=0):CalibrationViewSignature {
+  return {centerX:x,centerY:y,areaFraction:side*side,rotationRadians:angle,perspectiveScaleChange:perspective};
+}
+
+test('checkerboard view signatures reject duplicate poses and accept position, scale, tilt and rotation changes',()=>{
+  const first=board(0.5,0.5,0.25,0);
+  assert.equal(isDistinctCalibrationView(first,[]),true);
+  assert.equal(isDistinctCalibrationView({...first},[first]),false);
+  assert.equal(isDistinctCalibrationView(board(0.52,0.5,0.25,0),[first]),false);
+  assert.equal(isDistinctCalibrationView(board(0.5,0.5,0.32,0),[first]),true);
+  assert.equal(isDistinctCalibrationView(board(0.5,0.5,0.25,8),[first]),true);
+  assert.equal(isDistinctCalibrationView(board(0.5,0.5,0.25,0,Math.PI/12),[first]),true);
+});
+
+test('view diversity assessment requires position, scale and perspective tilt cues',()=>{
+  const insufficient=assessCalibrationViewDiversity([board(0.4,0.5,0.2,0),board(0.6,0.5,0.2,0)]);
+  assert.equal(insufficient.hasPositionSpread,true);
+  assert.equal(insufficient.hasDistanceSpread,false);
+  assert.equal(insufficient.hasTiltSpread,false);
+  assert.equal(insufficient.sufficient,false);
+  const sufficient=assessCalibrationViewDiversity([
+    board(0.35,0.4,0.15,0),board(0.65,0.6,0.32,12),board(0.5,0.5,0.22,22),
+  ]);
+  assert.equal(sufficient.sufficient,true);
+});
+
+test('detected corner grid yields a bounded normalized board signature',()=>{
+  const corners=Array.from({length:54},(_,index)=>({u:index%9,v:Math.floor(index/9),x:30+(index%9)*20,y:25+Math.floor(index/9)*21}));
+  const signature=calibrationViewSignature(corners,9,6,320,240,4);
+  assert.ok(signature);
+  assert.ok(signature.centerX>0.3 && signature.centerX<0.4);
+  assert.ok(signature.centerY>0.3 && signature.centerY<0.35);
+  assert.ok(signature.areaFraction>0.2 && signature.areaFraction<0.5);
+  assert.equal(calibrationViewSignature(corners.slice(1),9,6,320,240,4),null);
+});
