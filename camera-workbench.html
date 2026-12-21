@@ -16,6 +16,8 @@
 </tbody></table></div>
 <h2>Detector confidence (heuristic)</h2><canvas id="confidence-chart" width="720" height="150" aria-label="Recent detector confidence history, from zero to one"></canvas>
 <h2>Pose residual history</h2><canvas id="pose-quality-chart" width="720" height="220" aria-label="Recent reprojection RMS, raw-to-filtered translation difference, and raw-to-filtered rotation difference"></canvas>
+<h2>Detection latency (workbench stages)</h2><p>Marker and square scans run on the main thread; checkerboard detection runs in a worker. Lines use a fixed 0–40 ms scale.</p><canvas id="latency-chart" width="720" height="192" aria-label="Recent marker detector, square marker detector, and checkerboard worker latency"></canvas>
+<h2>Workbench frame rates</h2><p>These are the diagnostic page's processed frames, display callbacks, and browser-reported video callbacks; they are not game render FPS or confirmed camera sensor FPS.</p><canvas id="fps-chart" width="720" height="192" aria-label="Recent processed frame, workbench display callback, and observed video callback rates"></canvas>
 </details>
 <details><summary>Manual calibrated pose diagnostic</summary><p>Load calibration JSON for the source camera and resolution. Freeze a frame containing a measured square and select its top-left, top-right, bottom-right and bottom-left corners in marker order. The estimate uses camera coordinates and is experimental; it is not automatic tracking.</p>
 <label>Calibration JSON <input id="calibration" type="file" accept="application/json,.json"></label><label>Square width in mm <input id="marker-size" type="number" min="1" max="1000" value="100"></label>

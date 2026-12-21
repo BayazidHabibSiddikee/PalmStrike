@@ -1,6 +1,6 @@
 # Engineering tasks
 
-Latest verified milestone: calibrated square-marker poses now drive local Sword Duel weapon-hand visuals; see `PROGRESS.md`. Physical-camera calibration/pose validation remains a blocker to production claims.
+Latest verified milestones: calibrated square-marker poses drive local Sword Duel weapon-hand visuals; the workbench now provides bounded pose and performance histories plus replay controls. See `PROGRESS.md`. Physical-camera validation remains a blocker to production claims.
 
 ## In progress
 - [x] Add distinct printed codes for both registered sword markers.
@@ -36,6 +36,7 @@ Latest verified milestone: calibrated square-marker poses now drive local Sword 
 - [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
 - [x] Show bounded local per-marker raw and filtered position/orientation, heuristic detector-confidence plots, reprojection RMS, and raw-to-filter residual graphs; include pose samples in explicit JSON export.
+- [x] Add bounded detection-latency and workbench processed/display/video-callback FPS histories with separate stage labels and explicit JSON export.
 - [ ] Extend workbench with confirmed capture-loss and identity-switch metrics, repeatable labelled fixtures, and physical-camera measurements.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.
 - [ ] Measure true capture loss, game render FPS, identity switches and end-to-end latency on representative devices.

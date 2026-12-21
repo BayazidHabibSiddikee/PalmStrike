@@ -12,6 +12,7 @@ import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 import { analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality } from './input/calibrationWizard.ts';
 import { PoseDiagnosticHistory, poseDiagnosticSample } from './input/poseDiagnostics.ts';
+import { WorkbenchPerformanceHistory, type WorkbenchPerformanceSample } from './input/workbenchPerformance.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -30,8 +31,12 @@ let squareObservations:Array<{marker:SquareMarker;pose:PlanarPose | null}>=[];
 let smoothedSquarePoses:Partial<Record<MarkerWeaponId,FilteredPose>>={};let smoothedSquarePose:FilteredPose | null=null;
 let squareAxes:Partial<Record<MarkerWeaponId,ProjectedPoseAxes>>={};
 const poseHistory=new PoseDiagnosticHistory(180);
+const performanceHistory=new WorkbenchPerformanceHistory(120);
+let lastPerformanceSampleAt=-Infinity;
 const confidenceChart=el<HTMLCanvasElement>('confidence-chart'),qualityChart=el<HTMLCanvasElement>('pose-quality-chart');
 const confidenceChartCtx=confidenceChart.getContext('2d'),qualityChartCtx=qualityChart.getContext('2d');
+const latencyChart=el<HTMLCanvasElement>('latency-chart'),fpsChart=el<HTMLCanvasElement>('fps-chart');
+const latencyChartCtx=latencyChart.getContext('2d'),fpsChartCtx=fpsChart.getContext('2d');
 const poseCompareBody=el<HTMLTableSectionElement>('pose-comparison-body');
 const compareRows:Record<MarkerWeaponId,HTMLTableRowElement>={
   chevalier_sword:poseCompareBody.querySelector('[data-pose-id="chevalier_sword"]')!,
@@ -70,6 +75,47 @@ function drawPoseQualityHistory():void {
     for(const id of squareIds){const samples=poseHistory.get(id);if(!samples.length)continue;ctx.strokeStyle=poseColors[id];ctx.lineWidth=1.7;ctx.beginPath();let open=false;
       samples.forEach((sample,index)=>{const value=getValue(sample);if(value===null||!Number.isFinite(value)){open=false;return;}const x=left+plotW*index/Math.max(1,samples.length-1),y=y0+laneH-7-Math.min(1,Math.max(0,value/maxValue))*(laneH-15);if(!open){ctx.moveTo(x,y);open=true;}else ctx.lineTo(x,y);});ctx.stroke();}
   });
+}
+function drawPerformanceChart(
+  canvas:HTMLCanvasElement,context:CanvasRenderingContext2D|null,height:number,
+  lanes:readonly [string,string,number,(sample:WorkbenchPerformanceSample)=>number|null][],
+):void {
+  const dimensions=plotBase(canvas,context,height);if(!dimensions||!context)return;
+  const {width}=dimensions,left=168,right=12,top=7,laneH=(height-20)/lanes.length,plotW=width-left-right,samples=performanceHistory.get();
+  context.font='11px system-ui';
+  lanes.forEach(([label,seriesLabel,maximum,getValue],lane)=>{
+    const y0=top+lane*laneH;context.fillStyle='#c1ccd5';context.fillText(label,8,y0+13);context.strokeStyle='#32414d';context.beginPath();
+    context.moveTo(left,y0+3);context.lineTo(width-right,y0+3);context.moveTo(left,y0+laneH-5);context.lineTo(width-right,y0+laneH-5);context.stroke();
+    context.fillStyle='#82909a';context.fillText(`${maximum}`,left-30,y0+13);
+    context.strokeStyle='#87d6ff';context.lineWidth=1.8;context.beginPath();let open=false;
+    samples.forEach((sample,index)=>{const value=getValue(sample);if(value===null||!Number.isFinite(value)){open=false;return;}
+      const x=left+plotW*index/Math.max(1,samples.length-1),y=y0+laneH-6-Math.min(1,Math.max(0,value/maximum))*(laneH-15);
+      if(!open){context.moveTo(x,y);open=true;}else context.lineTo(x,y);});context.stroke();
+    context.fillStyle='#9eacb7';context.fillText(seriesLabel,width-right-72,y0+13);
+  });
+}
+function drawPerformanceCharts():void {
+  drawPerformanceChart(latencyChart,latencyChartCtx,192,[
+    ['Marker detector (ms)','0–40 ms',40,sample=>sample.markerDetectionMs],
+    ['Square marker (ms)','0–40 ms',40,sample=>sample.squareDetectionMs],
+    ['Checkerboard worker (ms)','0–40 ms',40,sample=>sample.checkerboardDetectionMs],
+  ]);
+  drawPerformanceChart(fpsChart,fpsChartCtx,192,[
+    ['Processed frame rate','0–60 fps',60,sample=>sample.processedFps],
+    ['Workbench display rate','0–60 fps',60,sample=>sample.displayFps],
+    ['Observed video callbacks','0–60 fps',60,sample=>sample.observedVideoFps],
+  ]);
+}
+function samplePerformance(now:number):void {
+  if(now-lastPerformanceSampleAt<250)return;
+  const rates=timing.snapshot(now,frames);
+  performanceHistory.push({timeMs:now,markerDetectionMs:detector.metrics.durationMs,
+    squareDetectionMs:squareToggle.checked?squareDetectionMs:null,
+    checkerboardDetectionMs:wizardIndex>=0&&calibrationDetection?calibrationDetection.durationMs:null,
+    processedFps:rates.processedFps,displayFps:rates.workbenchDisplayFps,
+    observedVideoFps:videoCallbackSupported?rates.observedVideoFps:null,
+    missedVideoCallbacks:videoCallbackSupported?rates.missedVideoCallbacks:null});
+  lastPerformanceSampleAt=now;drawPerformanceCharts();
 }
 function updatePoseDiagnostics():void {
   for(const id of squareIds){const row=compareRows[id],samples=poseHistory.get(id),sample=samples.length?samples[samples.length-1]:null;
@@ -248,7 +294,7 @@ function stop():void {
   replayActive=false;replayFrameDuration=1/30;lastReplayMediaTime=undefined;replayFramePending=false;replayControls.disabled=true;replayPlay.textContent='Play replay';
   stopCalibrationVision();
   pauseTiming();
-  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();
+  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();performanceHistory.clear();lastPerformanceSampleAt=-Infinity;drawPerformanceCharts();
   poseStatus.textContent='No calibration loaded for this source.';
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
   handToggle.checked=false; handToggle.disabled=false; previousHands={};
@@ -261,7 +307,7 @@ function stop():void {
   captureButton.disabled=true;captureCount=0;captureStatus.textContent='Start a camera to capture frames.';
   wizardIndex=-1;wizardStart.disabled=true;updateWizard();
 }
-function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; timing=new WorkbenchTiming(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
+function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; timing=new WorkbenchTiming(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={};performanceHistory.clear();lastPerformanceSampleAt=-Infinity;drawPerformanceCharts(); }
 function pauseTiming():void { timing.pause(performance.now());if(videoCallbackSupported && videoCallback){video.cancelVideoFrameCallback(videoCallback);videoCallback=0;} }
 function startTiming():void {
   timing.start(performance.now());
@@ -289,7 +335,7 @@ function renderReplayFrameOnce():void {replayFramePending=true;lastTime=-1;if(!a
 function metrics(includePoseHistory=false) { const rate=timing.snapshot(performance.now(),frames);const snapshot:Record<string,unknown>={frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
   trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareAxes, squareDetectionMs};
-  if(includePoseHistory)snapshot.poseHistory=poseHistory.snapshot();return snapshot; }
+  if(includePoseHistory){snapshot.poseHistory=poseHistory.snapshot();snapshot.performanceHistory=performanceHistory.snapshot();}return snapshot; }
 function tick():void {
   animation=0;
   if(!frozen)timing.display();
@@ -368,6 +414,7 @@ function tick():void {
       ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`${p.weaponId??'ring'} ${(p.confidence??0).toFixed(2)}`,x-r,y-r-4);
     }
     drawCalibrationCorners();
+    samplePerformance(performance.now());
     display.textContent=JSON.stringify(metrics(),null,2);
     replayFramePending=false;
   }
