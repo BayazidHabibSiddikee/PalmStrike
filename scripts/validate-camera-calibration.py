@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Evaluate an existing camera calibration against independent checkerboard views."""
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -23,7 +24,12 @@ def load_calibration(path):
         raise ValueError('Calibration resolution and focal lengths must be positive.')
     matrix = np.array([[data['fx'], 0, data['cx']], [0, data['fy'], data['cy']], [0, 0, 1]], dtype=np.float64)
     distortion = np.array([data['k1'], data['k2'], data['p1'], data['p2'], data['k3']], dtype=np.float64)
-    return (width, height), matrix, distortion
+    source_hashes = data.get('sourceImageSha256')
+    if source_hashes is not None and (not isinstance(source_hashes, list) or any(
+            not isinstance(value, str) or len(value) != 64 or any(char not in '0123456789abcdef' for char in value)
+            for value in source_hashes)):
+        raise ValueError('Calibration source-image hashes are malformed.')
+    return (width, height), matrix, distortion, set(source_hashes or [])
 
 
 def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views):
@@ -31,12 +37,14 @@ def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views)
         raise ValueError('Checkerboard dimensions must be 3–50 and square size must be positive.')
     if not math.isfinite(max_rms) or max_rms <= 0 or not 3 <= min_views <= 200:
         raise ValueError('RMS threshold must be positive and minimum views must be 3–200.')
-    resolution, matrix, distortion = load_calibration(calibration_path)
+    resolution, matrix, distortion, source_hashes = load_calibration(calibration_path)
     grid = np.zeros((rows * cols, 3), np.float32)
     grid[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000)
     views, errors, rejected = [], [], []
     for path in paths:
         raw = Path(path).read_bytes()
+        if hashlib.sha256(raw).hexdigest() in source_hashes:
+            raise ValueError(f'Held-out image overlaps a calibration source view: {path}')
         image = cv.imdecode(np.frombuffer(raw, np.uint8), cv.IMREAD_GRAYSCALE)
         if image is None:
             raise ValueError(f'Cannot decode image: {path}')
@@ -68,7 +76,8 @@ def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views)
               'medianRmsPixels': float(np.median(errors)), 'p95RmsPixels': float(np.percentile(errors, 95)),
               'maxRmsPixels': float(max(errors)), 'rmsPixels': pooled,
               'thresholdPixels': max_rms, 'passed': pooled <= max_rms,
-              'method': 'independent checkerboard pose solve and reprojection; intrinsics were not refit'}
+              'method': 'independent checkerboard pose solve and reprojection; intrinsics were not refit',
+              'sourceOverlapCheck': 'verified' if source_hashes else 'unavailable for legacy calibration profile'}
     return result
 
 

@@ -66,7 +66,7 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
         raise ValueError('Provide between 8 and 200 checkerboard images.')
     grid = np.zeros((rows * cols, 3), np.float32)
     grid[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000)
-    objects, observations, quality, seen = [], [], [], set()
+    objects, observations, quality, seen, source_hashes = [], [], [], set(), []
     size = None
     rejected = 0
     for path in paths:
@@ -99,6 +99,7 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
                 raise ValueError('Near-duplicate checkerboard views detected; capture distinct positions and angles.')
         objects.append(grid.copy())
         observations.append(refined)
+        source_hashes.append(digest.hex())
         polygon = cv.convexHull(np.round(current_points).astype(np.int32))
         mask = np.zeros(image.shape, np.uint8)
         cv.fillConvexPoly(mask, polygon, 255)
@@ -112,6 +113,9 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
     if len(observations) < 8:
         raise ValueError(f'Only {len(observations)} usable views; at least 8 are required.')
     result = solve_calibration(objects, observations, size)
+    # Store hashes only; source paths and camera images remain local and are not
+    # copied into the portable calibration profile.
+    result['sourceImageSha256'] = source_hashes
     result['rejectedViews'] = rejected
     result['perViewQuality'] = quality
     bounds = [cv.boundingRect(points) for points in observations]

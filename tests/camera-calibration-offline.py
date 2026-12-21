@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 import subprocess
 import sys
@@ -50,8 +51,11 @@ class CalibrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             intrinsic_path = root / 'intrinsics.json'
+            training_source = root / 'training-source.png'
+            self.assertTrue(cv.imwrite(str(training_source), np.full((480, 640), 128, np.uint8)))
             intrinsic_path.write_text(json.dumps({'width': 640, 'height': 480, 'fx': 620, 'fy': 615,
-                'cx': 320, 'cy': 240, 'k1': -0.12, 'k2': 0.025, 'p1': 0.001, 'p2': -0.001, 'k3': 0}))
+                'cx': 320, 'cy': 240, 'k1': -0.12, 'k2': 0.025, 'p1': 0.001, 'p2': -0.001, 'k3': 0,
+                'sourceImageSha256': [hashlib.sha256(training_source.read_bytes()).hexdigest()]}))
             paths = []
             for i in range(5):
                 rotation = np.array([0.08 + i * 0.07, -0.25 + i * 0.08, -0.1 + i * 0.03])
@@ -66,6 +70,15 @@ class CalibrationTests(unittest.TestCase):
             self.assertLess(result['rmsPixels'], 0.7)
             self.assertEqual(result['views'], 5)
             self.assertIn('not refit', result['method'])
+            self.assertEqual(result['sourceOverlapCheck'], 'verified')
+            with self.assertRaisesRegex(ValueError, 'overlaps a calibration source'):
+                validation.evaluate([training_source], intrinsic_path, 9, 6, 25, 1.5, 3)
+            legacy = json.loads(intrinsic_path.read_text())
+            del legacy['sourceImageSha256']
+            legacy_path = root / 'legacy-intrinsics.json'
+            legacy_path.write_text(json.dumps(legacy))
+            legacy_result = validation.evaluate(paths, legacy_path, 9, 6, 25, 1.5, 3)
+            self.assertEqual(legacy_result['sourceOverlapCheck'], 'unavailable for legacy calibration profile')
             report = root / 'held-out-report.json'
             args = [sys.executable, str(Path(__file__).resolve().parents[1] / 'scripts' / 'validate-camera-calibration.py'),
                     '--calibration', str(intrinsic_path), '--cols', '9', '--rows', '6', '--square-mm', '25',
@@ -112,6 +125,8 @@ class CalibrationTests(unittest.TestCase):
             self.assertLess(result['rmsPixels'], 1.5)
             self.assertLess(abs(result['fx'] - 620), 80)
             self.assertEqual(len(result['perViewQuality']), result['views'])
+            self.assertEqual(len(result['sourceImageSha256']), result['views'])
+            self.assertTrue(all(len(digest) == 64 for digest in result['sourceImageSha256']))
             self.assertTrue(all({'laplacianVariance', 'meanLuminance', 'clippedFraction'} <= view.keys() for view in result['perViewQuality']))
             self.assertGreater(result['maximumTiltDegrees'], 10)
             self.assertGreater(result['tiltSpanDegrees'], 8)
