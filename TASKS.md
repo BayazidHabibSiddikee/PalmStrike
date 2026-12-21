@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Surface held-out source-frame overlap verification in the workbench report viewer and retain an explicit unverified state for legacy profiles.
 - [x] Record SHA-256 hashes of accepted calibration source images and reject reused source frames in held-out evaluation; keep paths and image data out of calibration metadata and label legacy profiles as unverifiable for overlap.
 - [x] Make the offline OpenCV calibration report warn independently on insufficient horizontal and vertical board-center coverage; add regressions for both one-axis-only cases.
 - [x] Require guided calibration views to cover both horizontal and vertical position, not a one-axis sweep; regression-test metric and uncalibrated image-space assessments.

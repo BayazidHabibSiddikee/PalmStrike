@@ -15,11 +15,12 @@ test('fit report summarizes per-view reprojection errors and warnings', () => {
 test('held-out report preserves its threshold and evaluation result', () => {
   const report = readCalibrationErrorReport({
     rmsPixels: 0.9, medianRmsPixels: 0.7, p95RmsPixels: 1.2, maxRmsPixels: 1.3,
-    thresholdPixels: 1.5, passed: true, perViewRmsPixels: [0.5, 1.3],
+    thresholdPixels: 1.5, passed: true, sourceOverlapCheck: 'verified', perViewRmsPixels: [0.5, 1.3],
   });
   assert.equal(report.kind, 'held-out');
   assert.equal(report.thresholdPixels, 1.5);
   assert.equal(report.passed, true);
+  assert.equal(report.sourceOverlapCheck, 'verified');
 });
 
 test('malformed or oversized calibration reports are rejected', () => {
@@ -27,5 +28,6 @@ test('malformed or oversized calibration reports are rejected', () => {
   assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [] }), /1–200/);
   assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [NaN] }), /finite/);
   assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [1], passed: true }), /threshold/);
+  assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: [1], sourceOverlapCheck: 'maybe' }), /overlap status/);
   assert.throws(() => readCalibrationErrorReport({ rmsPixels: 1, perViewRmsPixels: Array(201).fill(1) }), /1–200/);
 });

@@ -318,7 +318,9 @@ calibrationReportInput.onchange=async()=>{
     const statusText=report.kind==='held-out'
       ?`Held-out ${report.passed?'PASS':'FAIL'} · pooled RMS ${report.rmsPixels.toFixed(3)} px against ${report.thresholdPixels!.toFixed(3)} px threshold.`
       :`Calibration fit · RMS ${report.rmsPixels.toFixed(3)} px.`;
-    calibrationReportStatus.textContent=`${statusText} Median ${report.medianRmsPixels.toFixed(3)} px · p95 ${report.p95RmsPixels.toFixed(3)} px · max ${report.maxRmsPixels.toFixed(3)} px · ${report.perViewRmsPixels.length} views.`;
+    const overlapText=report.sourceOverlapCheck==='verified'?'Source-frame overlap checked.':
+      report.sourceOverlapCheck==='unavailable for legacy calibration profile'?'Source-frame overlap unverified (legacy profile).':'';
+    calibrationReportStatus.textContent=`${statusText} Median ${report.medianRmsPixels.toFixed(3)} px · p95 ${report.p95RmsPixels.toFixed(3)} px · max ${report.maxRmsPixels.toFixed(3)} px · ${report.perViewRmsPixels.length} views. ${overlapText}`;
     const list=document.createElement('ol');list.setAttribute('aria-label','Per-view checkerboard reprojection RMS errors');
     const scale=Math.max(0.1,report.maxRmsPixels);
     for(const [index,error] of report.perViewRmsPixels.entries()){

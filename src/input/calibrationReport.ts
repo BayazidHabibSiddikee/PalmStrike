@@ -6,6 +6,7 @@ export interface CalibrationErrorReport {
   maxRmsPixels: number;
   thresholdPixels: number | null;
   passed: boolean | null;
+  sourceOverlapCheck: 'verified' | 'unavailable for legacy calibration profile' | null;
   perViewRmsPixels: number[];
   warnings: string[];
 }
@@ -34,6 +35,11 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
   const heldOut = typeof data.passed === 'boolean' && finiteNonNegative(data.thresholdPixels);
   if (data.passed !== undefined && !heldOut) throw new Error('Held-out report threshold and pass state are invalid.');
   if (data.thresholdPixels !== undefined && !heldOut) throw new Error('Report threshold is invalid.');
+  const sourceOverlapCheck = data.sourceOverlapCheck;
+  if (sourceOverlapCheck !== undefined && sourceOverlapCheck !== 'verified' &&
+      sourceOverlapCheck !== 'unavailable for legacy calibration profile') {
+    throw new Error('Report source-overlap status is invalid.');
+  }
   const warnings = data.warnings === undefined ? [] : data.warnings;
   if (!Array.isArray(warnings) || warnings.length > 100 || !warnings.every(item => typeof item === 'string' && item.length <= 500)) {
     throw new Error('Report warnings are malformed.');
@@ -46,6 +52,7 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
     maxRmsPixels: finiteNonNegative(data.maxRmsPixels) ? data.maxRmsPixels : sorted[sorted.length - 1],
     thresholdPixels: heldOut ? data.thresholdPixels as number : null,
     passed: heldOut ? data.passed as boolean : null,
+    sourceOverlapCheck: sourceOverlapCheck === undefined ? null : sourceOverlapCheck,
     perViewRmsPixels: [...perView],
     warnings: [...warnings] as string[],
   };
