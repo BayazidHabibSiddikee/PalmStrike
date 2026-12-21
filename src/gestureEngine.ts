@@ -12,7 +12,7 @@ import {
   HandPose,
   MoveType,
 } from './types.ts';
-import { MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
+import { associateMarkers, MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { cameraFailureStatus } from './input/cameraErrors.ts';
@@ -650,12 +650,13 @@ export class GestureEngine {
     const tags = this.useMarker && !inferred && (leftLm || rightLm) ? this.readMarkers() : [];
     const leftGrip = leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence };
     const rightGrip = rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence };
-    const leftTag = tags.filter(tag => leftGrip && Math.hypot(tag.x-leftGrip.x, tag.y-leftGrip.y) <= 0.27)
-      .sort((a,b) => Math.hypot(a.x-leftGrip!.x,a.y-leftGrip!.y)-Math.hypot(b.x-leftGrip!.x,b.y-leftGrip!.y))[0] ?? null;
-    const rightCandidates = tags.filter(tag => tag !== leftTag && rightGrip && Math.hypot(tag.x-rightGrip.x, tag.y-rightGrip.y) <= 0.27);
-    const rightTag = rightCandidates.sort((a,b) => Math.hypot(a.x-rightGrip!.x,a.y-rightGrip!.y)-Math.hypot(b.x-rightGrip!.x,b.y-rightGrip!.y))[0] ?? null;
-    const leftMarker = this.leftMarkerTracker.update(leftTag, leftGrip, rightGrip, now);
-    const rightMarker = this.rightMarkerTracker.update(rightTag, leftGrip, rightGrip, now);
+    const recent = now >= this.lastSnapshot.timestamp && now - this.lastSnapshot.timestamp <= 220;
+    const paired = associateMarkers(tags,leftGrip,rightGrip,recent ? {
+      left:this.lastSnapshot.trackedHands.left?.marker?.weaponId,
+      right:this.lastSnapshot.trackedHands.right?.marker?.weaponId,
+    } : {});
+    const leftMarker = this.leftMarkerTracker.update(paired.left, leftGrip, null, now);
+    const rightMarker = this.rightMarkerTracker.update(paired.right, null, rightGrip, now);
     if (leftMarker && (leftMarker.confidence ?? 0) < 0.7) leftMarker.weaponId = undefined;
     if (rightMarker && (rightMarker.confidence ?? 0) < 0.7) rightMarker.weaponId = undefined;
     const marker = leftMarker?.swing ? leftMarker : rightMarker?.swing ? rightMarker : leftMarker ?? rightMarker;

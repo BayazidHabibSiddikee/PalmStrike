@@ -19,6 +19,38 @@ export interface MarkerDetectorOptions {
 export interface MarkerDetectorMetrics { durationMs: number; pixelsScanned: number; detections: number }
 export interface MarkerTrackerOptions { lossGraceMs?: number }
 
+/** Jointly associate up to two detections with anatomical grips. Previous IDs provide
+ * a small continuity preference, while the reach limit still permits real transfers. */
+export function associateMarkers(
+  tags: readonly MarkerPoint[], left: MarkerGrip | null, right: MarkerGrip | null,
+  previous: Partial<Record<AnatomicalHandSide, MarkerWeaponId>> = {},
+): { left: MarkerPoint | null; right: MarkerPoint | null } {
+  if(tags.length===1 && left && right && left.confidence>=0.65 && right.confidence>=0.65) {
+    const tag=tags[0], l=Math.hypot(tag.x-left.x,tag.y-left.y), r=Math.hypot(tag.x-right.x,tag.y-right.y);
+    const known=tag.weaponId && (tag.confidence??0)>=0.7;
+    const leftMatch=known && previous.left===tag.weaponId, rightMatch=known && previous.right===tag.weaponId;
+    if(l<=0.27 && r<=0.27 && Math.abs(l-r)<0.045 && !!leftMatch===!!rightMatch) return {left:null,right:null};
+  }
+  const choices: Array<MarkerPoint | null> = [null, ...tags.slice(0, 2)];
+  let bestLeft: MarkerPoint | null=null, bestRight: MarkerPoint | null=null, bestCount=-1, bestCost=Infinity;
+  const cost=(tag:MarkerPoint | null, grip:MarkerGrip | null, side:AnatomicalHandSide):number => {
+    if(!tag)return 0;
+    if(!grip || grip.confidence<0.65)return Infinity;
+    const distance=Math.hypot(tag.x-grip.x,tag.y-grip.y);
+    if(distance>0.27)return Infinity;
+    const known=previous[side] && tag.weaponId && (tag.confidence??0)>=0.7;
+    return distance + (known ? (previous[side]===tag.weaponId ? -0.12 : 0.12) : 0);
+  };
+  for(const l of choices) for(const r of choices) {
+    if(l && l===r)continue;
+    const value=cost(l,left,'left')+cost(r,right,'right');
+    if(!Number.isFinite(value))continue;
+    const count=Number(!!l)+Number(!!r);
+    if(count>bestCount || (count===bestCount && value<bestCost)){bestCount=count;bestCost=value;bestLeft=l;bestRight=r;}
+  }
+  return {left:bestLeft,right:bestRight};
+}
+
 function normalizeAngle(angle: number): number {
   return ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
 }

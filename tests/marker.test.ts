@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MarkerDetector, MarkerTracker } from '../src/input/weaponMarker.ts';
+import { associateMarkers, MarkerDetector, MarkerTracker } from '../src/input/weaponMarker.ts';
 
 function image(cx: number, cy: number, rx: number, ry: number, solid = false) {
   const data = new Uint8ClampedArray(320 * 240 * 4);
@@ -206,6 +206,21 @@ test('marker association keeps anatomical hand identity through a wrist crossing
   assert.equal(tracker.update(marker(0.48), grip(0.49), grip(0.51), 50)?.side, 'left');
   assert.equal(tracker.update(marker(0.50), grip(0.49), grip(0.51), 100)?.side, 'left');
   assert.equal(tracker.update(marker(0.59), grip(0.66), grip(0.60), 150)?.side, 'right');
+});
+
+test('joint marker assignment avoids greedy loss and respects recent identity',()=>{
+  const a={x:0.40,y:0.5,radius:0.04,weaponId:'chevalier_sword' as const,confidence:0.95};
+  const b={x:0.65,y:0.5,radius:0.04,weaponId:'soulsucker_sword' as const,confidence:0.95};
+  const grip=(x:number)=>({x,y:0.5,confidence:0.95});
+  const pair=associateMarkers([a,b],grip(0.51),grip(0.20));
+  assert.equal(pair.left,b);assert.equal(pair.right,a);
+  const closeA={...a,x:0.48},closeB={...b,x:0.52};
+  const crossing=associateMarkers([closeB,closeA],grip(0.51),grip(0.49),{left:a.weaponId,right:b.weaponId});
+  assert.equal(crossing.left,closeA);assert.equal(crossing.right,closeB);
+  assert.deepEqual(associateMarkers([closeA],grip(0.49),grip(0.47)),{left:null,right:null});
+  assert.equal(associateMarkers([closeA],grip(0.49),grip(0.47),{left:a.weaponId}).left,closeA);
+  const transfer=associateMarkers([a,b],grip(0.65),grip(0.4),{left:a.weaponId,right:b.weaponId});
+  assert.equal(transfer.left,b);assert.equal(transfer.right,a);
 });
 
 for (const side of ['left', 'right'] as const) {

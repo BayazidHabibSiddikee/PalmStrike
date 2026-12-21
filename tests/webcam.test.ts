@@ -147,6 +147,12 @@ test('two marker identities attach to separate anatomical hands', () => {
   snap = frame(100, ['Left', 0.66, 0.6, 0], ['Right', 0.34, 0.6, 0]);
   assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
   assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
+  tags[0].x=0.48; tags[1].x=0.52;
+  snap = frame(150, ['Right', 0.51, 0.6, 0], ['Left', 0.49, 0.6, 0]);
+  assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
+  assert.equal(snap.trackedHands.left?.marker?.side, 'left');
+  assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
+  assert.equal(snap.trackedHands.right?.marker?.side, 'right');
 });
 
 test('a missing frame cannot rearm a continuing punch on either side', () => {

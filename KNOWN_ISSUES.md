@@ -10,6 +10,7 @@
 - Arena admission uses per-isolate counters unless both Cloudflare rate-limit bindings are configured. Shared NAT fairness and deployed quotas require staging validation.
 - Marker confidence is a heuristic based on synthetic ring/code contrast. It is not calibrated against a real-camera dataset and should not be interpreted as probability.
 - Multiple separated markers are supported through `MarkerDetector.detectAll` and per-hand tracking. Tracking identity continuity across longer occlusions remains conservative and needs real-camera validation.
+- Joint marker-to-hand association uses distance and recent decoded identity as heuristics. Physical crossings, false marker IDs and transfers need real-camera validation; this is not a persistent visual object tracker.
 - Markerless weapon recognition is not implemented. The bundled MediaPipe model detects hands, not swords.
 - No labelled sword image dataset or weapon inference model is present in the repository, so markerless accuracy and licence suitability cannot yet be established.
 - A local Trivy scan of `bun.lock` found 0 known dependency vulnerabilities on 2026-12-21; this result ages as advisories change and does not replace application security testing.

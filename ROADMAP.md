@@ -16,5 +16,6 @@ Imported calibration can be saved and reset locally per camera and capture resol
 A separate local camera workbench supports explicit video recording and replay with marker detection; calibration and richer tracking diagnostics remain open.
 The workbench can optionally load the bundled hand model and overlay anatomical hand skeletons; it samples hand inference at most ten times per second.
 Marker scans reuse their masking buffer; end-to-end camera and device performance still requires measurement.
+Marker assignment now considers both anatomical grips together and recent weapon IDs; physical crossing and occlusion tests remain open.
 
 Evidence and known limits are tracked in `TASKS.md`, `PROGRESS.md`, and `KNOWN_ISSUES.md`.
