@@ -12,6 +12,57 @@ export interface CalibrationFrameQuality {
   warnings: string[];
 }
 
+export interface CalibrationPoint { x: number; y: number }
+
+/** Measure image quality inside the detected board hull, ignoring the background. */
+export function analyzeCalibrationBoardFrame(
+  rgba: Uint8ClampedArray, width: number, height: number, corners: readonly CalibrationPoint[],
+): CalibrationFrameQuality & { coverage: number } {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 9 || height < 9 || rgba.length !== width * height * 4) {
+    throw new Error('Invalid calibration frame dimensions.');
+  }
+  if (corners.length < 4 || corners.some(({x,y}) => !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height)) {
+    throw new Error('Invalid checkerboard corner geometry.');
+  }
+  const points = corners.map(point => ({x:point.x,y:point.y})).sort((a,b)=>a.x-b.x || a.y-b.y);
+  const cross = (o:CalibrationPoint,a:CalibrationPoint,b:CalibrationPoint)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+  const lower:CalibrationPoint[]=[],upper:CalibrationPoint[]=[];
+  for(const point of points){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],point)<=0)lower.pop();lower.push(point);}
+  for(let i=points.length-1;i>=0;i--){const point=points[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],point)<=0)upper.pop();upper.push(point);}
+  lower.pop();upper.pop();const hull=[...lower,...upper];
+  if(hull.length<4)throw new Error('Checkerboard corners do not form a valid board region.');
+  const minX=Math.max(1,Math.floor(Math.min(...hull.map(p=>p.x)))),maxX=Math.min(width-2,Math.ceil(Math.max(...hull.map(p=>p.x))));
+  const minY=Math.max(1,Math.floor(Math.min(...hull.map(p=>p.y)))),maxY=Math.min(height-2,Math.ceil(Math.max(...hull.map(p=>p.y))));
+  const luminance=(x:number,y:number)=>{const i=(y*width+x)*4;return 0.2126*rgba[i]+0.7152*rgba[i+1]+0.0722*rgba[i+2];};
+  const inside=(x:number,y:number)=>{let hit=false;for(let i=0,j=hull.length-1;i<hull.length;j=i++){
+    const a=hull[i],b=hull[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)hit=!hit;
+  }return hit;};
+  let sum=0,sumSquared=0,clipped=0,count=0,lapSum=0,lapSquared=0,lapCount=0;
+  for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++)if(inside(x,y)){
+    const value=luminance(x,y);sum+=value;sumSquared+=value*value;count++;if(value<4||value>251)clipped++;
+    const response=4*value-luminance(x-1,y)-luminance(x+1,y)-luminance(x,y-1)-luminance(x,y+1);
+    lapSum+=response;lapSquared+=response*response;lapCount++;
+  }
+  if(count<16||lapCount===0)throw new Error('Detected checkerboard region is too small to assess.');
+  const meanLuminance=sum/count,clippedFraction=clipped/count;
+  const contrast=Math.sqrt(Math.max(0,sumSquared/count-meanLuminance*meanLuminance));
+  const laplacianVariance=Math.max(0,lapSquared/lapCount-(lapSum/lapCount)**2);
+  const warnings:string[]=[];
+  if(laplacianVariance<18)warnings.push('Checkerboard edge sharpness is low; check focus and motion blur.');
+  if(meanLuminance<24)warnings.push('Checkerboard is very dark.');
+  if(meanLuminance>232)warnings.push('Checkerboard is very bright.');
+  // Printed calibration boards intentionally contain black and white cells. A high clipped
+  // fraction is actionable only when the image has also lost checker contrast.
+  if(clippedFraction>0.98&&contrast<20)warnings.push('Checkerboard is nearly flat and clipped; reduce glare or adjust exposure.');
+  const grid:number[]=[];
+  for(let gy=0;gy<8;gy++)for(let gx=0;gx<9;gx++){
+    const x=Math.round(minX+(maxX-minX)*(gx+0.5)/9),y=Math.round(minY+(maxY-minY)*(gy+0.5)/8);
+    grid.push(luminance(x,y));
+  }
+  let fingerprint='';for(let y=0;y<8;y++)for(let x=0;x<8;x++)fingerprint+=grid[y*9+x]>grid[y*9+x+1]?'1':'0';
+  return {laplacianVariance,meanLuminance,clippedFraction,fingerprint,warnings,coverage:count/(width*height)};
+}
+
 export function analyzeCalibrationFrame(rgba: Uint8ClampedArray, width: number, height: number): CalibrationFrameQuality {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 9 || height < 9 || rgba.length !== width * height * 4) {
     throw new Error('Invalid calibration frame dimensions.');

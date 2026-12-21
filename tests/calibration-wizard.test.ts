@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings } from '../src/input/calibrationWizard.ts';
+import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings } from '../src/input/calibrationWizard.ts';
 
 function checkerboard(width = 72, height = 64): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(width * height * 4);
@@ -47,4 +47,37 @@ test('frame checks flag blur, darkness and saturation and fingerprint repeated v
   assert.ok(analyzeCalibrationFrame(saturated, 72, 64).warnings.some(warning => warning.includes('clipped')));
   assert.equal(fingerprintDistance(sharp.fingerprint, 'bad'), Infinity);
   assert.throws(() => analyzeCalibrationFrame(new Uint8ClampedArray(4), 1, 1));
+});
+
+test('checkerboard quality measures the detected board region rather than a clear background', () => {
+  const width=96,height=80,pixels=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const inBoard=x>=24&&x<72&&y>=16&&y<64;
+    const value=inBoard?(Math.floor((x-24)/6)%2===Math.floor((y-16)/6)%2?255:0):128;
+    const i=(y*width+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=value;pixels[i+3]=255;
+  }
+  const corners=[{x:24,y:16},{x:71,y:16},{x:71,y:63},{x:24,y:63}];
+  const quality=analyzeCalibrationBoardFrame(pixels,width,height,corners);
+  assert.ok(quality.coverage>0.2&&quality.coverage<0.4);
+  assert.ok(quality.clippedFraction>0.5);
+  assert.equal(quality.warnings.length,0,'printed black and white checker cells are expected');
+  assert.ok(quality.laplacianVariance>18,'sharp checkerboard edges should remain measurable');
+  for(let y=16;y<64;y++)for(let x=24;x<72;x++){const i=(y*width+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=255;}
+  const overexposed=analyzeCalibrationBoardFrame(pixels,width,height,corners);
+  assert.ok(overexposed.warnings.some(warning=>warning.includes('very bright')));
+  assert.ok(overexposed.warnings.some(warning=>warning.includes('flat and clipped')));
+  assert.throws(()=>analyzeCalibrationBoardFrame(pixels,width,height,[{x:NaN,y:0}]),/corner geometry/);
+});
+
+test('checkerboard-region quality catches blur hidden by sharp background detail', () => {
+  const width=96,height=80,pixels=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const inBoard=x>=24&&x<72&&y>=16&&y<64;
+    const value=inBoard?126:((x<12||x>83||y<12||y>67)?(x%2?25:230):126);
+    const i=(y*width+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=value;pixels[i+3]=255;
+  }
+  const quality=analyzeCalibrationBoardFrame(pixels,width,height,[{x:24,y:16},{x:71,y:16},{x:71,y:63},{x:24,y:63}]);
+  assert.ok(quality.laplacianVariance<18);
+  assert.ok(quality.warnings.some(warning=>warning.includes('sharpness')));
+  assert.ok(quality.meanLuminance>120&&quality.meanLuminance<132);
 });
