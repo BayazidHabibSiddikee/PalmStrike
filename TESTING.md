@@ -10,5 +10,6 @@ Install locked dependencies with `bun install --frozen-lockfile`.
 - `node scripts/pack-motions.mjs --check` verifies generated animation packs.
 - `bun run benchmark:marker` measures 50 warmed coded-marker scans at 320×240 for both one marker and two markers. It reports median and p95 and remains a local CPU microbenchmark, not an end-to-end camera benchmark.
 - CI runs a Chromium Sword Duel startup and marker artwork smoke test.
+- `node --import tsx --test tests/arena-admission.test.ts tests/camera-calibration.test.ts` checks admission with mocked bindings and synthetic calibrated ray projection; neither substitutes for staging or physical-camera validation.
 
 Marker unit fixtures are in `tests/marker.test.ts`. They cover five-position asymmetric codes for two identities, four planar angles, legacy three-mark codes, damaged-code rejection, synthetic ellipse foreshortening, scale variation, moderate luminance gradients, small ring occlusion, mild blur, unmarked-ring rejection, confidence thresholds, circular angle smoothing, swing rearming, ambiguous hands and brief loss. Confidence is heuristic and these synthetic fixtures do not establish camera accuracy under real perspective, motion blur, hand occlusion or varied lighting. Use physical-camera recordings and report measured latency before making those claims.

@@ -7,4 +7,6 @@
 5. Improve onboarding, camera recovery, accessibility and performance.
 6. Complete security, dependency and release audits.
 
+Arena admission limits are implemented; staging bindings, shared-network validation and deployment remain open. Camera calibration math is a foundation only: capture calibration, reliable correspondences, 6DoF solving and local replay remain to be implemented and validated.
+
 Evidence and known limits are tracked in `TASKS.md`, `PROGRESS.md`, and `KNOWN_ISSUES.md`.

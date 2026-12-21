@@ -21,7 +21,9 @@
 - [x] Audit source privacy, server authority, socket limits, dependencies, workflow permissions and GitHub repository controls. Findings are in `docs/SECURITY_AUDIT.md`.
 - [ ] Configure GitHub branch protection and restrict allowed Actions (external repository settings).
 - [x] Pin quality workflow actions to immutable commit SHAs and enable weekly GitHub Actions Dependabot updates.
-- [ ] Add edge rate limiting for room and connection creation.
+- [x] Implement edge admission limits for room creation and connections, including bounded isolate fallback and local tests.
+- [ ] Configure and validate both Cloudflare rate-limit bindings in staging, including shared NAT and reconnect storms; the isolate fallback is not a global limit.
+- [ ] Connect tested camera projection/distortion primitives to calibrated marker correspondences and a pose solver; implement calibration collection, persistence, wizard and replay workbench.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
