@@ -43,7 +43,9 @@ async function check() {
     const automaticDownload=page.waitForEvent('download');
     await page.check('#auto-capture');
     const automaticFrame=await automaticDownload;
-    const automaticPath=join(directory,'checkerboard-auto.png');await automaticFrame.saveAs(automaticPath);
+    if(process.env.PALMSTRIKE_PROFILE_SMOKE_ONLY!=='1'){
+      const automaticPath=join(directory,'checkerboard-auto.png');await automaticFrame.saveAs(automaticPath);
+    }
     const autoMatch=automaticFrame.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-01\.png$/);
     if(!autoMatch || !(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Stable auto capture did not save exactly the first checkerboard view');
     await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('waiting for a distinct calibrated board pose'), null, { timeout: 10000 });
@@ -64,9 +66,11 @@ async function check() {
       const match=capture.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-(\d{2})\.png$/);
       if(!match || match[2]!==String(i+1).padStart(2,'0') || (sessionId && sessionId!==match[1]))throw new Error('Unexpected guided calibration filename');
       sessionId=match[1];
-      const capturePath=join(directory,`checkerboard-${i+1}.png`);await capture.saveAs(capturePath);
-      const captured=await readFile(capturePath);
-      if(captured.readUInt32BE(16)!==320 || captured.readUInt32BE(20)!==240)throw new Error('Calibration frame resolution changed');
+      if(process.env.PALMSTRIKE_PROFILE_SMOKE_ONLY!=='1'){
+        const capturePath=join(directory,`checkerboard-${i+1}.png`);await capture.saveAs(capturePath);
+        const captured=await readFile(capturePath);
+        if(captured.readUInt32BE(16)!==320 || captured.readUInt32BE(20)!==240)throw new Error('Calibration frame resolution changed');
+      }
     }
     const calibrationCommand=await page.locator('#wizard-command').inputValue();
     if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
@@ -105,6 +109,11 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Removed saved 320 × 240 camera profile'));
     if(await page.locator('#calibration-profile option').count()!==1 || await page.locator('#calibration-profile').inputValue()!=='')
       throw new Error('Deleted camera calibration profile remained in the profile list');
+    if(process.env.PALMSTRIKE_PROFILE_SMOKE_ONLY==='1'){
+      if(errors.length)throw new Error('Browser errors: '+errors.join('; '));
+      console.log('Production Chromium calibration profile list/load/delete passed.');
+      return;
+    }
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.evaluate(() => window.__setPoseMarker('both'));

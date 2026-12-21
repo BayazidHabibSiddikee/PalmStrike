@@ -70,3 +70,15 @@ test('reacquisition resumes from the predicted path without a marker-identity tr
   assert.ok(Math.abs(reacquired.cameraPosition[0]-predicted.cameraPosition[0])<0.1);
   assert.equal(reacquired.held,false);
 });
+
+test('brief impossible translation and planar rotation flips are held instead of snapping',()=>{
+  const filter=new PoseFilter(80,300,80);filter.update(pose(0),id,0);
+  const translation=filter.update(pose(0,0.5),id,16)!;
+  assert.equal(translation.measurementRejected,'translation');assert.equal(translation.held,true);
+  const flip=filter.update(pose(Math.PI),id,32)!;
+  assert.equal(flip.measurementRejected,'rotation');assert.equal(flip.held,true);
+  assert.ok(flip.cameraQuaternion[3]>0.99,'rejected 180-degree ambiguity must retain the prior orientation');
+  const valid=filter.update(pose(0,0.02),id,48)!;
+  assert.equal(valid.measurementRejected,undefined);assert.equal(valid.held,false);
+  assert.ok(Math.abs(valid.cameraQuaternion[3])>0.99,'valid reacquisition should resume without a rotation flip');
+});

@@ -49,6 +49,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [ ] Validate square-marker identity continuity through physical hand crossings, lighting changes and occlusions.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, bounded speed-adaptive response, short-loss translation/orientation prediction and marked hold/expiry to workbench and local weapon-hand control; preserve shortest-arc reacquisition.
+- [x] Reject short-interval calibrated pose translation outliers and near-180° rotation flips while preserving bounded prediction/hold and normal reacquisition.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
 - [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
 - [x] Improve planar pose numerical conditioning with scaled, column-pivoted Householder QR and synthetic scale/rank-deficiency regressions.

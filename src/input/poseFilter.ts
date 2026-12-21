@@ -7,6 +7,7 @@ export interface FilteredPose {
   weaponId:MarkerWeaponId; cameraPosition:Vector; cameraQuaternion:Quaternion;
   threePosition:Vector; threeQuaternion:Quaternion; held:boolean; ageMs:number; reprojectionErrorPx:number;
   predictionMs?:number; smoothingTauMs?:number;
+  measurementRejected?:'translation'|'rotation';
   /** Filled by FighterRig from webcam-camera coordinates; local rendering only. */
   rigPosition?:Vector; worldQuaternion?:Quaternion;
 }
@@ -69,7 +70,17 @@ export class PoseFilter {
     const dt=now-this.lastTime;this.lastTime=now;
     if(id && this.state && this.state.id!==id)this.state=null;
     const q=pose && id ? quaternion(pose):null;
-    if(q && pose && id){
+    let measurementRejected:FilteredPose['measurementRejected'];
+    if(q&&pose&&id&&this.state&&this.state.id===id){
+      const elapsed=Math.max(0,now-this.state.seen)/1000;
+      const displacement=Math.hypot(pose.translation[0]-this.state.measuredPosition[0],pose.translation[1]-this.state.measuredPosition[1],pose.translation[2]-this.state.measuredPosition[2]);
+      const orientationDot=Math.min(1,Math.abs(dot(q,this.state.orientation)));
+      const angularDisplacement=2*Math.acos(orientationDot);
+      if(displacement>0.08+elapsed*10)measurementRejected='translation';
+      else if(angularDisplacement>0.5+elapsed*24)measurementRejected='rotation';
+    }
+    const acceptedMeasurement=!!q&&!!pose&&!!id&&!measurementRejected;
+    if(acceptedMeasurement&&q&&pose&&id){
       if(!this.state || this.state.id!==id || now-this.state.seen>this.holdMs){
         this.state={id,position:[...pose.translation],orientation:q,measuredPosition:[...pose.translation],velocity:[0,0,0],angularVelocity:[0,0,0],error:pose.reprojectionErrorPx,seen:now,smoothingTauMs:this.tauMs};
       }else{
@@ -92,13 +103,13 @@ export class PoseFilter {
     }
     const state=this.state;if(!state)return null;
     const age=now-state.seen;if(age>this.holdMs){this.state=null;return null;}
-    const predictionMs=!q?Math.min(age,Math.max(0,this.predictionMs)):0;
+    const predictionMs=!acceptedMeasurement?Math.min(age,Math.max(0,this.predictionMs)):0;
     const posePosition:Vector=[state.position[0]+state.velocity[0]*predictionMs/1000,state.position[1]+state.velocity[1]*predictionMs/1000,state.position[2]+state.velocity[2]*predictionMs/1000];
     const poseOrientation=!q?predictQuaternion(state.orientation,state.angularVelocity,predictionMs/1000):state.orientation;
     const [x,y,z,w]=poseOrientation, [px,py,pz]=posePosition;
     // Camera coordinates use +Y down and +Z forward. Rotate by pi about X
     // to obtain Three.js camera coordinates (+Y up, -Z forward).
     return {weaponId:state.id,cameraPosition:[px,py,pz],cameraQuaternion:[x,y,z,w],
-      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!q,ageMs:age,reprojectionErrorPx:state.error,predictionMs,smoothingTauMs:state.smoothingTauMs};
+      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!acceptedMeasurement,ageMs:age,reprojectionErrorPx:state.error,predictionMs,smoothingTauMs:state.smoothingTauMs,measurementRejected};
   }
 }
