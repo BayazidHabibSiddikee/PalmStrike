@@ -8,7 +8,7 @@ import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
-import { CALIBRATION_VIEWS, calibrationCommand, validBoardSettings } from './input/calibrationWizard.ts';
+import { analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality } from './input/calibrationWizard.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -43,9 +43,12 @@ let captureCount=0;
 const wizardStart=el<HTMLButtonElement>('wizard-start'), wizardReset=el<HTMLButtonElement>('wizard-reset');
 const wizardStep=el<HTMLElement>('wizard-step'), wizardProgress=el<HTMLProgressElement>('wizard-progress');
 const wizardCount=el<HTMLElement>('wizard-count'), boardQuality=el<HTMLInputElement>('board-quality');
+const qualityOverride=el<HTMLInputElement>('quality-override'), qualityStatus=el<HTMLElement>('quality-status');
 const wizardCommand=el<HTMLInputElement>('wizard-command');
 let wizardIndex=-1;
 let wizardSession='';
+let capturedFingerprints:string[]=[];
+let latestFrameQuality:CalibrationFrameQuality | undefined;
 function updateWizard():void {
   const active=wizardIndex>=0 && wizardIndex<CALIBRATION_VIEWS.length;
   wizardProgress.value=Math.max(0,Math.min(wizardIndex,CALIBRATION_VIEWS.length));
@@ -55,6 +58,8 @@ function updateWizard():void {
       'Start the camera, then enter the measured checkerboard square size and internal corner counts.';
   boardQuality.disabled=!active;
   boardQuality.checked=false;
+  qualityOverride.disabled=!active;
+  qualityOverride.checked=false;
   captureButton.disabled=!active || !boardQuality.checked;
   wizardReset.disabled=wizardIndex<0;
   if(wizardIndex>=CALIBRATION_VIEWS.length){
@@ -96,6 +101,7 @@ function tick():void {
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const pixels=ctx.getImageData(0,0,320,240).data;
+    if(frames%3===0){try{latestFrameQuality=analyzeCalibrationFrame(pixels,320,240);qualityStatus.textContent=`Frame check: edge sharpness ${latestFrameQuality.laplacianVariance.toFixed(1)}, brightness ${latestFrameQuality.meanLuminance.toFixed(0)}/255, clipped ${(latestFrameQuality.clippedFraction*100).toFixed(1)}%${latestFrameQuality.warnings.length?` · ${latestFrameQuality.warnings.join(' ')}`:' · no basic image-quality warning'}`;}catch{latestFrameQuality=undefined;}}
     const points=detector.detectAll(pixels,2);
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
     if(visible && !points.length) losses++; visible=points.length>0;
@@ -192,7 +198,7 @@ wizardStart.onclick=()=>{
   const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
   if(!stream){wizardStep.textContent='Start a camera before beginning the capture guide.';return;}
   if(!validBoardSettings(settings)){wizardStep.textContent='Enter 3–50 internal corners per side and a measured square width from 0.1–1000 mm.';return;}
-  wizardIndex=0;wizardSession=Date.now().toString(36);updateWizard();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
+  wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];updateWizard();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
 };
 wizardReset.onclick=()=>{wizardIndex=-1;updateWizard();captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
 boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;};
@@ -203,14 +209,26 @@ captureButton.onclick=()=>{
   const context=frame.getContext('2d');if(!context){captureStatus.textContent='Frame capture is unavailable.';return;}
   try{
     context.drawImage(video,0,0);captureButton.disabled=true;
+    const checkCanvas=document.createElement('canvas');checkCanvas.width=160;checkCanvas.height=120;
+    const checkContext=checkCanvas.getContext('2d',{willReadFrequently:true});
+    if(!checkContext){captureButton.disabled=false;captureStatus.textContent='Could not inspect frame quality.';return;}
+    checkContext.drawImage(frame,0,0,160,120);
+    const quality=analyzeCalibrationFrame(checkContext.getImageData(0,0,160,120).data,160,120);
+    const duplicate=capturedFingerprints.some(previous=>fingerprintDistance(previous,quality.fingerprint)<=4);
+    if((quality.warnings.length || duplicate) && !qualityOverride.checked){
+      captureButton.disabled=false;
+      captureStatus.textContent=duplicate?'This view looks too similar to an earlier capture. Move or tilt the board, or use the manual override if the pose really changed.':`Frame quality needs review: ${quality.warnings.join(' ')} Capture anyway only if the board is clear. (Sharpness ${quality.laplacianVariance.toFixed(1)}, brightness ${quality.meanLuminance.toFixed(0)}/255.)`;
+      return;
+    }
     frame.toBlob(blob=>{
       if(request!==generation)return;
       captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;
       if(!blob){captureStatus.textContent='Could not encode the camera frame.';return;}
       const viewNumber=wizardIndex+1;
+      capturedFingerprints.push(quality.fingerprint);
       const url=URL.createObjectURL(blob), link=document.createElement('a');link.href=url;link.download=`palmstrike-checkerboard-${wizardSession}-${String(viewNumber).padStart(2,'0')}.png`;link.click();captureCount++;
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-      captureStatus.textContent=`View ${viewNumber} saved at ${frame.width} × ${frame.height}. Move and tilt the board as prompted; inspect focus before each capture.`;
+      captureStatus.textContent=`View ${viewNumber} saved at ${frame.width} × ${frame.height}; sharpness ${quality.laplacianVariance.toFixed(1)}, brightness ${quality.meanLuminance.toFixed(0)}/255, clipped ${(quality.clippedFraction*100).toFixed(1)}%. Move and tilt the board as prompted.`;
       wizardIndex++;updateWizard();
     },'image/png');
   }catch(error){captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}

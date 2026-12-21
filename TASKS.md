@@ -51,6 +51,8 @@
 - [x] Provide explicit local full-resolution checkerboard frame capture in the workbench for the offline calibrator.
 - [x] Add a no-refit held-out checkerboard calibration evaluator with per-view and aggregate reprojection reporting.
 - [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.
+- [x] Add objective frame sharpness, brightness/clipping diagnostics and near-duplicate capture rejection with an explicit manual override.
+- [ ] Automatically detect checkerboard corners in the live browser preview, refine them to subpixel precision and estimate pose/diversity before capture.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.

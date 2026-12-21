@@ -14,11 +14,12 @@ async function check() {
     await page.addInitScript(() => {
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d');let markerX=90,markerY=25;
         const image = new Image(), second = new Image(); image.src='/pose-marker-chevalier.svg';second.src='/pose-marker-soulsucker.svg';let both=false;
         window.__setPoseMarker = name => { both=name==='both'||name==='duplicates';image.src='/pose-marker-' + (both?'chevalier':name) + '.svg';second.src='/pose-marker-' + (name==='duplicates'?'chevalier':'soulsucker') + '.svg'; };
+        window.__setCapturePose = index => { markerX=20+(index%4)*70;markerY=15+Math.floor(index/4)*80; };
         await Promise.all([image.decode(),second.decode()]);
-        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth){if(both){ctx.drawImage(image,20,60,100,110);if(second.complete && second.naturalWidth)ctx.drawImage(second,200,60,100,110);}else ctx.drawImage(image,90,25,140,154);} }, 50);
+        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth){if(both){ctx.drawImage(image,20,60,100,110);if(second.complete && second.naturalWidth)ctx.drawImage(second,200,60,100,110);}else ctx.drawImage(image,markerX,markerY,140,154);} }, 50);
         const stream=canvas.captureStream(20), track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
         track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
         return stream;
@@ -33,6 +34,13 @@ async function check() {
     let sessionId;
     for(let i=0;i<9;i++){
       await page.check('#board-quality');
+      if(i===1){
+        await page.click('#capture-calibration');
+        if(!(await page.locator('#capture-status').textContent()).includes('too similar'))throw new Error('Repeated calibration frame was not rejected');
+      }
+      await page.evaluate(index=>window.__setCapturePose(index),i);
+      await page.waitForTimeout(100);
+      if(i>0)await page.check('#quality-override');
       const capturePending=page.waitForEvent('download');await page.click('#capture-calibration');
       const capture=await capturePending;
       const match=capture.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-(\d{2})\.png$/);
@@ -44,6 +52,7 @@ async function check() {
     }
     const calibrationCommand=await page.locator('#wizard-command').inputValue();
     if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
+    await page.evaluate(()=>window.__setCapturePose(0));await page.waitForTimeout(100);
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
     await page.evaluate(() => window.__setPoseMarker('soulsucker'));
