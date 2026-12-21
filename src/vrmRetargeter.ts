@@ -8,6 +8,7 @@ import {
 import type { FighterAnimState } from './fighterRig.ts';
 import type { TrackedHands } from './types.ts';
 import { trackedHandToVrmTarget } from './input/handMapping.ts';
+import { MarkerHandControl } from './input/markerHandControl.ts';
 
 export interface VrmRetargetStats {
   mappedRequired: number;
@@ -895,6 +896,15 @@ export class VrmSkeletalRetargeter {
   }
 
   private readonly cameraWeights = { left: 0, right: 0 };
+  private readonly markerHandControls = { left:new MarkerHandControl(), right:new MarkerHandControl() };
+  private readonly markerWristOffsets = { left:new THREE.Quaternion(), right:new THREE.Quaternion() };
+  private readonly markerWristIds: {left:string|undefined;right:string|undefined} = {left:undefined,right:undefined};
+  private readonly markerWristAligned = {left:false,right:false};
+  private readonly markerWorldQuaternion = new THREE.Quaternion();
+  private readonly markerParentWorldQuaternion = new THREE.Quaternion();
+  private readonly markerLocalQuaternion = new THREE.Quaternion();
+  private readonly markerCurrentHandWorldQuaternion = new THREE.Quaternion();
+  private readonly markerBaseTarget:[number,number,number]=[0,0,0];
 
   private readonly techniqueTarget = new THREE.Vector3();
   private readonly techniquePole: [number, number, number] = [0, 0, 0];
@@ -934,14 +944,30 @@ export class VrmSkeletalRetargeter {
       const weight = this.cameraWeights[side] += (confidence - this.cameraWeights[side]) * blend;
       const left = side === 'left';
       const fallback = left ? spec.leftTarget : spec.rightTarget;
+      const markerPose=hand?.marker?.pose;
+      const markerId=hand?.marker?.weaponId;
+      const mapped=hand?.valid?trackedHandToVrmTarget(side,hand):null;
+      const baseTarget=mapped??{x:fallback[0],y:fallback[1],z:fallback[2]};
+      this.markerBaseTarget[0]=baseTarget.x;this.markerBaseTarget[1]=baseTarget.y;this.markerBaseTarget[2]=baseTarget.z;
+      if(this.markerWristIds[side]!==markerId){this.markerHandControls[side].reset();this.markerWristAligned[side]=false;this.markerWristIds[side]=markerId;}
       if (weight < 0.001) {
         this.cameraWeights[side] = 0;
+        this.markerHandControls[side].reset();this.markerWristAligned[side]=false;
         target.set(...fallback);
         continue;
       }
+      let markerTarget:readonly number[]|null=null;
+      let markerReady=false;
+      if(hand?.valid && markerPose?.rigPosition && markerPose.reprojectionErrorPx<=3 && markerPose.ageMs<=260){
+        const markerControl=this.markerHandControls[side].update(markerPose.held?null:markerPose.rigPosition,this.markerBaseTarget,this.time*1000);
+        markerTarget=markerControl.target;markerReady=markerControl.ready;
+      }else{
+        const markerControl=this.markerHandControls[side].update(null,this.markerBaseTarget,this.time*1000);
+        markerTarget=markerControl.target;markerReady=markerControl.ready;
+        if(!markerControl.ready)this.markerWristAligned[side]=false;
+      }
       if (hand?.valid) {
-        const mapped = trackedHandToVrmTarget(side, hand);
-        target.lerp(this._vTmpA.set(mapped.x, mapped.y, mapped.z), blend);
+        target.lerp(markerTarget?this._vTmpA.set(markerTarget[0],markerTarget[1],markerTarget[2]):this._vTmpA.set(mapped!.x,mapped!.y,mapped!.z), blend);
       } else {
         target.lerp(this._vTmpA.set(...fallback), blend);
       }
@@ -952,6 +978,22 @@ export class VrmSkeletalRetargeter {
       const influence = committed ? weight * Math.max(0, 1 - Math.sin(Math.PI * progress) * 1.55) : weight;
       this.solveArmIK(side, target, left ? spec.leftPole : spec.rightPole,
         left ? spec.leftWristRoll : spec.rightWristRoll, influence);
+      if(hand?.valid && markerReady && markerPose?.worldQuaternion && markerPose.rigPosition && markerPose.reprojectionErrorPx<=3 && markerPose.ageMs<=260){
+        const wrist=this.bones.get(left?'leftHand':'rightHand');
+        if(wrist?.parent){
+          this.markerWorldQuaternion.set(...markerPose.worldQuaternion);
+          if(!this.markerWristAligned[side] && !markerPose.held){
+            wrist.getWorldQuaternion(this.markerCurrentHandWorldQuaternion);
+            this.markerWristOffsets[side].copy(this.markerWorldQuaternion).invert().multiply(this.markerCurrentHandWorldQuaternion);
+            this.markerWristAligned[side]=true;
+          }
+          if(this.markerWristAligned[side]){
+            wrist.parent.getWorldQuaternion(this.markerParentWorldQuaternion);
+            this.markerLocalQuaternion.copy(this.markerParentWorldQuaternion).invert().multiply(this.markerWorldQuaternion).multiply(this.markerWristOffsets[side]);
+            wrist.quaternion.slerp(this.markerLocalQuaternion,weight*blend);
+          }
+        }
+      }
       if (hand?.valid) {
         this.applyFingers(side, hand.pose === 'palm' ? 0.08 : hand.pose === 'neutral' ? 0.45 : 0.92, weight,
           hand.pose === 'point' ? 1 : hand.pose === 'two_fingers' ? 2 : 0);
@@ -960,6 +1002,7 @@ export class VrmSkeletalRetargeter {
   }
 
   public dispose(): void {
+    this.markerHandControls.left.reset();this.markerHandControls.right.reset();
     this.bones.clear();
   }
 }

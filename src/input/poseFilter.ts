@@ -5,7 +5,9 @@ type Quaternion = [number,number,number,number]; // x,y,z,w
 type Vector = [number,number,number];
 export interface FilteredPose {
   weaponId:MarkerWeaponId; cameraPosition:Vector; cameraQuaternion:Quaternion;
-  threePosition:Vector; threeQuaternion:Quaternion; held:boolean; ageMs:number;
+  threePosition:Vector; threeQuaternion:Quaternion; held:boolean; ageMs:number; reprojectionErrorPx:number;
+  /** Filled by FighterRig from webcam-camera coordinates; local rendering only. */
+  rigPosition?:Vector; worldQuaternion?:Quaternion;
 }
 const dot=(a:readonly number[],b:readonly number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 
@@ -38,7 +40,7 @@ function slerp(a:Quaternion,b:Quaternion,alpha:number):Quaternion {
 
 /** Smooth only accepted measurements; held samples are explicitly marked and expire. */
 export class PoseFilter {
-  private state:{id:MarkerWeaponId; position:Vector; orientation:Quaternion; seen:number}|null=null;
+  private state:{id:MarkerWeaponId; position:Vector; orientation:Quaternion; error:number; seen:number}|null=null;
   private lastTime=-Infinity;
   constructor(private readonly tauMs=180,private readonly holdMs=300){}
   reset():void {this.state=null;this.lastTime=-Infinity;}
@@ -49,11 +51,11 @@ export class PoseFilter {
     const q=pose && id ? quaternion(pose):null;
     if(q && pose && id){
       if(!this.state || this.state.id!==id || now-this.state.seen>this.holdMs){
-        this.state={id,position:[...pose.translation],orientation:q,seen:now};
+        this.state={id,position:[...pose.translation],orientation:q,error:pose.reprojectionErrorPx,seen:now};
       }else{
         const alpha=1-Math.exp(-Math.max(0,dt)/Math.max(1,this.tauMs));
         this.state.position=this.state.position.map((v,i)=>v+(pose.translation[i]-v)*alpha) as Vector;
-        this.state.orientation=slerp(this.state.orientation,q,alpha);this.state.seen=now;
+        this.state.orientation=slerp(this.state.orientation,q,alpha);this.state.error+= (pose.reprojectionErrorPx-this.state.error)*alpha;this.state.seen=now;
       }
     }
     const state=this.state;if(!state)return null;
@@ -62,6 +64,6 @@ export class PoseFilter {
     // Camera coordinates use +Y down and +Z forward. Rotate by pi about X
     // to obtain Three.js camera coordinates (+Y up, -Z forward).
     return {weaponId:state.id,cameraPosition:[px,py,pz],cameraQuaternion:[x,y,z,w],
-      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!q,ageMs:age};
+      threePosition:[px,-py,-pz],threeQuaternion:[w,-z,y,-x],held:!q,ageMs:age,reprojectionErrorPx:state.error};
   }
 }

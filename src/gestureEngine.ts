@@ -16,6 +16,9 @@ import { associateMarkers, MarkerDetector, MarkerTracker, type MarkerPoint } fro
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { cameraFailureStatus } from './input/cameraErrors.ts';
+import { loadCameraCalibration } from './input/calibrationStore.ts';
+import type { CameraCalibration } from './input/cameraCalibration.ts';
+import { CalibratedWeaponMarkerTracker } from './input/calibratedWeaponMarker.ts';
 
 interface HandHistory {
   rawX: number;
@@ -68,6 +71,8 @@ export class GestureEngine {
   private readonly rightMarkerTracker = new MarkerTracker();
   private detector?: MarkerDetector;
   private markerCtx?: CanvasRenderingContext2D | null;
+  private readonly calibratedMarkerTracker=new CalibratedWeaponMarkerTracker();
+  private cameraCalibration?:CameraCalibration;
   private lastMarkerTime = -Infinity;
 
   public setCombatProfile(style: FighterStyleId, swords: boolean): void {
@@ -76,23 +81,26 @@ export class GestureEngine {
     this.useMarker = swords;
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
+    this.calibratedMarkerTracker.reset();
     this.lastMarkerTime = -Infinity;
   }
 
   private readMarkers(): MarkerPoint[] {
     if (!this.useMarker) return [];
-    if (!this.detector) {
+    if (!this.markerCtx) {
       this.detector = new MarkerDetector();
       const canvas = document.createElement('canvas');
-      canvas.width = this.detector.width;
-      canvas.height = this.detector.height;
+      canvas.width = 320;
+      canvas.height = 240;
       this.markerCtx = canvas.getContext('2d', { willReadFrequently: true });
     }
-    if (!this.markerCtx) return [];
+    if (!this.markerCtx || !this.detector) return [];
     const { width, height } = this.detector;
     try {
       this.markerCtx.drawImage(this.video, 0, 0, width, height);
-      return this.detector.detectAll(this.markerCtx.getImageData(0, 0, width, height).data, 2);
+      const pixels=this.markerCtx.getImageData(0, 0, width, height).data;
+      const squareMarkers=this.calibratedMarkerTracker.detectAll(pixels,this.video.videoWidth,this.video.videoHeight,performance.now());
+      return squareMarkers.length?squareMarkers:this.detector.detectAll(pixels,2);
     } catch {
       return [];
     }
@@ -232,6 +240,12 @@ export class GestureEngine {
         this.stopStreamOnly();
         return;
       }
+      this.cameraCalibration=undefined;
+      try {
+        const deviceId=stream.getVideoTracks()[0]?.getSettings().deviceId??'';
+        this.cameraCalibration=loadCameraCalibration(localStorage,deviceId,this.video.videoWidth,this.video.videoHeight)??undefined;
+      } catch { this.cameraCalibration=undefined; }
+      this.calibratedMarkerTracker.setCalibration(this.cameraCalibration);
 
       if (!this.landmarker) {
         this.setStatus('loading', 'Loading Hand AI...');
@@ -304,6 +318,8 @@ export class GestureEngine {
     this.displayLandmarks.clear();
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
+    this.calibratedMarkerTracker.reset();
+    this.cameraCalibration=undefined;
     this.setStatus('unavailable', 'Camera Disconnected');
   }
 
@@ -335,6 +351,8 @@ export class GestureEngine {
     this.prevHands.clear();
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
+    this.calibratedMarkerTracker.reset();
+    this.cameraCalibration=undefined;
     this.lastMarkerTime = -Infinity;
     this.lastPunchTime = -Infinity;
     this.leftArmed = this.rightArmed = true;

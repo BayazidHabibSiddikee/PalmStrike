@@ -3140,7 +3140,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updateServerArena(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
-    this.playerRig.setTrackedHands(input.trackedHands);
+    this.playerRig.setTrackedHands(input.trackedHands, xb.core.camera);
     const srv = this.authClient.getSnapshot();
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
     this.roundTimer = srv.roundTimer;
@@ -3600,7 +3600,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const inputState = this.inputHub.poll(dt, nowMs);
-    this.playerRig.setTrackedHands(inputState.trackedHands);
+    this.playerRig.setTrackedHands(inputState.trackedHands, xb.core.camera);
 
     if (inputState.guardHeld && !this.playerHeldBlock) {
       this.sound.playGuardRaise(false);
@@ -4290,7 +4290,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updatePlayerExploration(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
-    this.playerRig.setTrackedHands(input.trackedHands);
+    this.playerRig.setTrackedHands(input.trackedHands, xb.core.camera);
     const f = input.moveZ;
     const s = input.moveX;
 

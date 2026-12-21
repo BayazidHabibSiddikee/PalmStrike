@@ -15,8 +15,7 @@ The styles share ordinary punches. In unarmed play each has a different pair of 
 
 ## Sword Duel
 
-1. Open Fighters and select Sword Duel. Print the [ring marker](../public/weapon-marker.svg) at actual size with its white border.
-2. Hold the paper beside one hand, facing the camera. Keep your fingers and wrist visible and the other hand farther from the tag. Use paper or soft foam only.
-3. Wait for the gold ring and the L or R blade badge. Pause briefly, then sweep across the frame. Pause again before the next slash. Open the free palm to block.
-
-One tag is supported. It triggers the selected weapon and does not determine the weapon model, orientation or damage. If both hands are equally close, separate them. After a tracking gap, hold still to reacquire the tag. Ordinary gesture controls resume after the tag disappears for 220 ms.
+1. Open Fighters and select Sword Duel. For calibrated positioning, print either [Chevalier](../public/pose-marker-chevalier.svg) or [Soulsucker](../public/pose-marker-soulsucker.svg) square marker at its 72 mm page size. The square identity selects the matching local sword. The [legacy ring marker](../public/weapon-marker.svg) remains supported for 2D selection and slash input.
+2. For metric depth and orientation, complete camera calibration in the [camera workbench](../camera-workbench.html), then return to Sword Duel using the same camera and resolution. Calibration is stored locally by camera ID and resolution. Without a matching profile the square marker still identifies the sword but does not provide metric pose control.
+3. Hold the marker beside the intended hand, facing the camera. Keep both hands visible and use paper or soft foam only. Wait for the weapon badge and hold still briefly while the hand pose baseline settles; then move the marker to steer that weapon hand. Pause before another slash. Open the free palm to block.
+4. If marker tracking is lost, keep the hand visible and hold the marker still to reacquire. The pose controller briefly holds its last position then yields back to hand tracking. Combat hit validation and multiplayer weapon authority remain server/gameplay controlled.

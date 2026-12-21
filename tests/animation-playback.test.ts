@@ -66,6 +66,39 @@ test('camera IK moves only the selected arm and releases smoothly after tracking
   assert.ok(bones.get('leftUpperArm')!.quaternion.equals(new THREE.Quaternion()));
 });
 
+test('calibrated square pose moves and rotates only its associated weapon hand',()=>{
+  const scene=new THREE.Group(),hips=new THREE.Group();hips.position.y=1;scene.add(hips);
+  const bones=new Map([['hips',hips]]);
+  for(const side of ['left','right']){
+    let parent=hips;
+    for(const [name,x,y] of [['UpperArm',0.16,0.44],['LowerArm',0.27,0],['Hand',0.24,0]] as const){
+      const joint=new THREE.Group();joint.position.set(side==='left'?x:-x,y,0);parent.add(joint);bones.set(side+name,joint);parent=joint;
+    }
+  }
+  const rig=new VrmSkeletalRetargeter({scene,humanoid:{resetNormalizedPose(){},getNormalizedBoneNode:(name:string)=>bones.get(name)}} as any);
+  const markerPose={weaponId:'chevalier_sword' as const,cameraPosition:[0,0,0.36] as [number,number,number],cameraQuaternion:[0,0,0,1] as [number,number,number,number],
+    threePosition:[0,0,-0.36] as [number,number,number],threeQuaternion:[1,0,0,0] as [number,number,number,number],held:false,ageMs:0,reprojectionErrorPx:0,
+    rigPosition:[0,0,0] as [number,number,number],worldQuaternion:[0,0,0,1] as [number,number,number,number]};
+  const hand={valid:true,confidence:1,power:0,pose:'fist' as const,position:{x:0.35,y:0.35,z:0},velocity:{x:0,y:0,z:0},
+    marker:{x:0.35,y:0.35,radius:0.1,confidence:0.96,weaponId:'chevalier_sword' as const,side:'left' as const,speed:0,swing:false,pose:markerPose}};
+  const tick=()=>{rig.update(1/60,'idle',0,0);rig.applyTrackedHands(1/60,'idle',0,0,{left:hand,right:null});scene.updateMatrixWorld(true);};
+  for(let i=0;i<24;i++)tick();
+  assert.equal((rig as any).markerHandControls.left.ready,true,'marker baseline should settle before measured movement');
+  const leftHand=bones.get('leftHand')!;
+  const targetBefore=(rig as any).cameraTargets.left.clone() as THREE.Vector3;
+  const positionBefore=leftHand.getWorldPosition(new THREE.Vector3()),rotationBefore=leftHand.getWorldQuaternion(new THREE.Quaternion());
+  const targetRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),0.65);
+  markerPose.worldQuaternion=[targetRotation.x,targetRotation.y,targetRotation.z,targetRotation.w];
+  markerPose.rigPosition=[0.05,0,0];
+  for(let i=0;i<14;i++)tick();
+  const positionAfter=leftHand.getWorldPosition(new THREE.Vector3()),rotationAfter=leftHand.getWorldQuaternion(new THREE.Quaternion());
+  assert.ok((rig as any).cameraTargets.left.distanceTo(targetBefore)>0.025,'metric pose must update the associated fighter-local target');
+  assert.ok(positionAfter.distanceTo(positionBefore)>0.025,`metric translation should drive the associated wrist (${positionAfter.distanceTo(positionBefore)})`);
+  assert.ok(rotationAfter.angleTo(rotationBefore)>0.18,'marker orientation should rotate the associated wrist');
+  assert.equal((rig as any).markerHandControls.right.ready,false,'the unmarked hand must not inherit the left pose baseline');
+  assert.equal((rig as any).markerWristAligned.right,false,'the opposite wrist must not inherit the left marker rotation');
+});
+
 import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { retargetAnimationClipToVrm } from '../src/vrmRetargeter.ts';
@@ -302,6 +335,27 @@ test('fallback joints preserve anatomy, smooth loss and ground each boot', async
     control.dispose();
   }
   texture.dispose();
+});
+
+test('FighterRig converts calibrated marker pose from camera coordinates into its world frame',async()=>{
+  const { FighterRig }=await import('../src/fighterRig.ts');
+  const { PLAYER_BASE_PALETTE }=await import('../src/constants.ts');
+  const texture=new THREE.Texture(),rig=new FighterRig(PLAYER_BASE_PALETTE,{fabricBump:texture,contactShadow:texture} as any);
+  const world=new THREE.Group();world.add(rig.root);rig.root.position.set(1.2,0.1,-0.4);rig.root.rotation.y=0.35;
+  const camera=new THREE.PerspectiveCamera();camera.position.set(-0.2,1.4,3);camera.rotation.set(-0.08,0.12,0);
+  world.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  const markerPose={weaponId:'chevalier_sword' as const,cameraPosition:[0.1,-0.03,0.75] as [number,number,number],cameraQuaternion:[0,0,0,1] as [number,number,number,number],
+    threePosition:[0.1,0.03,-0.75] as [number,number,number],threeQuaternion:[1,0,0,0] as [number,number,number,number],held:false,ageMs:0,reprojectionErrorPx:0};
+  const hand={valid:true,confidence:1,power:0,pose:'fist' as const,position:{x:0.4,y:0.4,z:0},velocity:{x:0,y:0,z:0},
+    marker:{x:0.4,y:0.4,radius:0.1,side:'left' as const,speed:0,swing:false,weaponId:'chevalier_sword' as const,pose:markerPose}};
+  const expectedWorld=camera.localToWorld(new THREE.Vector3(...markerPose.threePosition));
+  const expectedRig=rig.root.worldToLocal(expectedWorld.clone());
+  const cameraWorldQuaternion=camera.getWorldQuaternion(new THREE.Quaternion());
+  const expectedOrientation=cameraWorldQuaternion.multiply(new THREE.Quaternion(...markerPose.threeQuaternion));
+  rig.setTrackedHands({left:hand,right:null},camera);
+  assert.ok(new THREE.Vector3(...markerPose.rigPosition!).distanceTo(expectedRig)<1e-6);
+  assert.ok(new THREE.Quaternion(...markerPose.worldQuaternion!).angleTo(expectedOrientation)<1e-6);
+  rig.dispose();texture.dispose();
 });
 
 test('all compact clips retain the complete core skeleton without gameplay translation', async () => {

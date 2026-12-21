@@ -74,6 +74,11 @@ export class FighterRig {
   private readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly shieldMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
   private readonly footPosition = new THREE.Vector3();
+  private readonly markerPoseWorldPosition = new THREE.Vector3();
+  private readonly markerPoseRigPosition = new THREE.Vector3();
+  private readonly markerCameraWorldPosition = new THREE.Vector3();
+  private readonly markerCameraWorldQuaternion = new THREE.Quaternion();
+  private readonly markerPoseWorldQuaternion = new THREE.Quaternion();
   private readonly contacts: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly shadowMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly telegraphHalo: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
@@ -990,7 +995,26 @@ export class FighterRig {
     }
   }
 
-  public setTrackedHands(hands: TrackedHands | null): void {
+  public setTrackedHands(hands: TrackedHands | null, camera?:THREE.Camera): void {
+    if(hands && camera){
+      camera.updateWorldMatrix(true,false);
+      camera.getWorldPosition(this.markerCameraWorldPosition);
+      camera.getWorldQuaternion(this.markerCameraWorldQuaternion);
+      this.root.updateWorldMatrix(true,false);
+      for(const side of ['left','right'] as const){
+        const pose=hands[side]?.marker?.pose;
+        if(!pose)continue;
+        this.markerPoseWorldPosition.set(...pose.threePosition).applyQuaternion(this.markerCameraWorldQuaternion).add(this.markerCameraWorldPosition);
+        this.markerPoseRigPosition.copy(this.markerPoseWorldPosition);
+        this.root.worldToLocal(this.markerPoseRigPosition);
+        pose.rigPosition ??= [0,0,0];
+        pose.rigPosition[0]=this.markerPoseRigPosition.x;pose.rigPosition[1]=this.markerPoseRigPosition.y;pose.rigPosition[2]=this.markerPoseRigPosition.z;
+        this.markerPoseWorldQuaternion.set(...pose.threeQuaternion).premultiply(this.markerCameraWorldQuaternion);
+        pose.worldQuaternion ??= [0,0,0,1];
+        pose.worldQuaternion[0]=this.markerPoseWorldQuaternion.x;pose.worldQuaternion[1]=this.markerPoseWorldQuaternion.y;
+        pose.worldQuaternion[2]=this.markerPoseWorldQuaternion.z;pose.worldQuaternion[3]=this.markerPoseWorldQuaternion.w;
+      }
+    }
     this.trackedHands = hands;
   }
 

@@ -1,11 +1,13 @@
 # Engineering tasks
 
+Latest verified milestone: calibrated square-marker poses now drive local Sword Duel weapon-hand visuals; see `PROGRESS.md`. Physical-camera calibration/pose validation remains a blocker to production claims.
+
 ## In progress
 - [x] Add distinct printed codes for both registered sword markers.
 - [x] Decode marker identity and in-plane orientation in the camera detector.
 - [x] Add synthetic rotation and identity regression tests.
 - [x] Feed stable high-confidence marker identity into local sword selection with a stability window.
-- [ ] Add calibrated camera intrinsics and full 6DoF marker pose; current ellipse-axis code projection is tested synthetically only.
+- [x] Integrate calibrated 72 mm square marker identity and metric pose into local Sword Duel using matching saved camera intrinsics, smoothed translation/quaternion and a legacy ring fallback. Physical accuracy, planar ambiguity and target-device validation remain open.
 - [x] Add a multi-marker detection API while preserving the legacy single-marker method.
 - [x] Expose configurable contrast, size, ring-match, code-confidence and result-count thresholds plus scan timing metrics.
 - [x] Show decoded marker identity, confidence and angle in the webcam debug preview.
@@ -28,7 +30,8 @@
 - [x] Pin quality workflow actions to immutable commit SHAs and enable weekly GitHub Actions Dependabot updates.
 - [x] Implement edge admission limits for room creation and connections, including bounded isolate fallback and local tests.
 - [ ] Configure and validate both Cloudflare rate-limit bindings in staging, including shared NAT and reconnect storms; the isolate fallback is not a global limit.
-- [ ] Connect tested camera projection/distortion primitives to calibrated marker correspondences and a pose solver; implement calibration collection, persistence, wizard and replay workbench.
+- [x] Connect calibrated square marker correspondences and the existing planar solver to the local Sword Duel weapon-hand pipeline; apply camera-to-world and fighter-local transforms, stable relative hand translation and per-wrist orientation.
+- [ ] Improve four-corner pose ambiguity/outlier handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
 - [ ] Extend workbench with calibrated pose and reprojection error, frame-drop and identity-switch metrics, repeatable labelled fixtures and real-camera measurements.
@@ -42,8 +45,8 @@
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, explicit short-loss hold and camera-to-Three.js coordinate conversion to experimental workbench output.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
-- [ ] Validate quaternion pose, smoothing latency and tracking loss against physical recordings before connecting it to weapon rendering.
-- [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity, validate with physical cameras and integrate with gameplay. The experimental four-corner estimator is not production 6DoF tracking.
+- [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
+- [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity and validate with physical cameras. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
 - [x] Add an offline checkerboard calibration command producing workbench-compatible intrinsics, fit diagnostics and a no-overwrite output.

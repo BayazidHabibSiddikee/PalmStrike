@@ -523,7 +523,7 @@ export class GameHUD {
                 <span>MAKE IT YOURS</span>
               </div>
               <div class="ps-pack-grid" id="ps-pack-grid"></div>
-              <p id="ps-marker-guide" hidden>Hold the <a href="/weapon-marker.svg" target="_blank" rel="noopener">printable marker</a> near either hand. Pause for the gold ring, then sweep to slash. Use paper or soft foam.</p>
+              <p id="ps-marker-guide" hidden>In Sword Duel, hold the <a href="/pose-marker-chevalier.svg" target="_blank" rel="noopener">Chevalier</a> or <a href="/pose-marker-soulsucker.svg" target="_blank" rel="noopener">Soulsucker</a> 72 mm square marker by either hand. Pause for the lock, then sweep to slash. For metric depth and wrist orientation, save matching camera intrinsics in the <a href="/camera-workbench.html" target="_blank" rel="noopener">camera workbench</a>. The <a href="/weapon-marker.svg" target="_blank" rel="noopener">legacy ring marker</a> remains supported without 6DoF calibration. Print on paper or soft foam.</p>
               <div class="ps-hub-btn-row">
                 <button class="ps-btn-secondary" id="ps-open-roster" type="button">Fighter Roster</button>
                 <button class="ps-btn-secondary" id="ps-open-abilities" type="button">Ability Designer</button>
