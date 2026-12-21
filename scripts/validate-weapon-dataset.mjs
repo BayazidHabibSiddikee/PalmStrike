@@ -52,8 +52,12 @@ export async function validateDataset(manifestPath) {
       const webp=bytes.length>=12 && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP';
       if(!png && !jpeg && !webp){errors.push(`${label}: image must be PNG, JPEG or WebP.`);continue;}
       const digest=createHash('sha256').update(bytes).digest('hex');
-      if(hashes.has(digest) && hashes.get(digest)!==image.split)errors.push(`${label}: identical image bytes appear in multiple splits.`);
-      else if(splits.has(image.split))hashes.set(digest,image.split);
+      if(hashes.has(digest)){
+        const previousSplit=hashes.get(digest);
+        errors.push(previousSplit===image.split
+          ?`${label}: identical image bytes are duplicated within the ${image.split} split.`
+          :`${label}: identical image bytes appear in multiple splits.`);
+      }else if(splits.has(image.split))hashes.set(digest,image.split);
     } catch(error){errors.push(`${label}: image cannot be read (${error.code??'error'}).`);}
   }
   for(const split of splits)if(counts[split]===0)errors.push(`Split ${split} has no images.`);

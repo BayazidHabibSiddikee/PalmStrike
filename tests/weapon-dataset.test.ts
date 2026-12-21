@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateDataset } from '../scripts/validate-weapon-dataset.mjs';
@@ -28,6 +28,10 @@ test('dataset validator rejects leakage, invalid annotations and unsafe paths',a
     await write();report=await validateDataset(path);
     assert.equal(report.ok,false);
     for(const expected of ['sessionId appears','environmentId appears','normalized image bounds','consent attestation','identical image bytes'])assert.ok(report.errors.some((e:string)=>e.includes(expected)),expected);
+    const duplicate={...images[0],id:'train-duplicate',path:'train-duplicate.png',sessionId:'session-train-copy',environmentId:'site-train-copy'};
+    await writeFile(join(dir,duplicate.path),await readFile(join(dir,'train.png')));
+    images.push(duplicate);await write();report=await validateDataset(path);
+    assert.ok(report.errors.some((e:string)=>e.includes('duplicated within the train split')));
     await writeFile(join(parent,'outside.png'),header);await symlink(join(parent,'outside.png'),join(dir,'escape.png'));
     images[2].path='escape.png';await write();report=await validateDataset(path);
     assert.ok(report.errors.some((e:string)=>e.includes('escapes the dataset directory')));
