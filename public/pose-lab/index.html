@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' blob:; connect-src 'none'; style-src 'unsafe-inline'">
+<title>PalmStrike · Pose lab</title>
+<style>
+body{background:#10141b;color:#e6ecf3;font:16px/1.55 system-ui;margin:4vh auto;width:min(94%,960px)}
+h1{letter-spacing:-1px;margin:0} a,small,output{color:#65ecd1}
+section,fieldset{background:#19202c;border:1px solid #344051;padding:16px;border-radius:12px;margin:14px 0}
+button,input{background:#293649;color:white;font:inherit;padding:7px;border:1px solid #526176;border-radius:6px;margin:4px}
+button{cursor:pointer}button:first-child{background:#65ecd1;color:#10141b}button:disabled{opacity:.5}
+input[type=number]{width:6em}label{display:inline-block}canvas{width:100%;background:#080c11;border-radius:10px;max-height:60vh;object-fit:contain}
+pre{white-space:pre-wrap}input[type=file]{max-width:90%}
+</style>
+<small>PALMSTRIKE / CAMERA TOOLS</small>
+<h1>Pose lab</h1>
+<p><a href="target.svg" target="_blank">Print the colour target</a> at actual size. Measure adjacent centres. Keep all four dots visible against a neutral background. Use an unmirrored source.</p>
+<fieldset id="settings"><legend>Camera calibration</legend>
+Enter pixel intrinsics at the original video resolution. Blank values use a rough centred estimate. Radial coefficients default to zero.
+<div>
+<label>fx <input type="number" id="fx" step="any"></label>
+<label>fy <input type="number" id="fy" step="any"></label>
+<label>cx <input type="number" id="cx" step="any"></label>
+<label>cy <input type="number" id="cy" step="any"></label>
+<label>k1 <input type="number" id="k1" step="any" value="0"></label>
+<label>k2 <input type="number" id="k2" step="any" value="0"></label>
+<label>Side (mm) <input type="number" id="side" value="80" min="1" step="any"></label>
+</div></fieldset>
+<section>
+<button id="start">Start camera</button>
+<button id="stop">Stop</button>
+<button id="save" disabled>Export pose JSON</button>
+<br><label>Replay local video <input id="clip" type="file" accept="video/*"></label>
+<p>Processing stays in this tab. Export includes point coordinates and pose data only. Select the same file again to restart.</p>
+<output id="status">Ready</output>
+</section>
+<video muted playsinline hidden></video>
+<canvas width="800" height="400"></canvas>
+<pre id="stats"></pre>
+<script type="module" src="./lab.mjs"></script>
+</html>
