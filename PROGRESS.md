@@ -1,5 +1,6 @@
 # Verified progress
 
+- Aligned the offline OpenCV calibration report with the guided wizard by checking horizontal and vertical board-center spans independently; one-axis-only captures now produce an actionable warning for the missing axis. The offline calibration suite passes 6/6 and the full repository suite passes 152/152. Synthetic coverage tests only; real camera calibration remains unverified.
 - Tightened the guided calibration acceptance gate: positional coverage now requires both horizontal and vertical spread for metric board poses and uncalibrated image-space signatures. Added regressions proving a one-axis-only sequence cannot pass. Focused diversity tests pass 5/5 and the full suite passes 152/152. This improves view selection quality but does not replace the offline fit/held-out report or physical-camera validation.
 
 - Resolved the AdSense/Google Fonts privacy review. Removed the unused AdSense script (no ad slots exist; kept only the publisher verification meta tag), self-hosted the existing Cinzel, JetBrains Mono and Space Grotesk Latin variable WOFF2 files with their complete OFL 1.1 licenses, and added a Chromium assertion for loaded local fonts and zero requests to the Google Fonts/AdSense hosts. Production game Chromium passed with all local fonts and no requests to those hosts.

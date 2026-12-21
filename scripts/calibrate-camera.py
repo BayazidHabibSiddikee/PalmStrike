@@ -47,6 +47,18 @@ def solve_calibration(object_points, image_points, image_size):
     return result
 
 
+def calibration_coverage_warnings(coverage):
+    """Require checkerboard observations to span both image position axes."""
+    warnings = []
+    if coverage['centerSpanX'] < 0.1:
+        warnings.append('Board centers cover a narrow horizontal image region; capture more left/right positions.')
+    if coverage['centerSpanY'] < 0.1:
+        warnings.append('Board centers cover a narrow vertical image region; capture more top/bottom positions.')
+    if coverage['maxBoardAreaFraction'] < coverage['minBoardAreaFraction'] * 1.2:
+        warnings.append('Board sizes vary little; capture views at different distances.')
+    return warnings
+
+
 def calibrate(paths, cols, rows, square_mm, max_rms):
     if not 3 <= cols <= 50 or not 3 <= rows <= 50 or not math.isfinite(square_mm) or square_mm <= 0 or not math.isfinite(max_rms) or max_rms <= 0:
         raise ValueError('Checkerboard dimensions must be 3–50; square size and RMS threshold must be positive.')
@@ -111,10 +123,7 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
                           'minBoardAreaFraction': float(min(sizes)),
                           'maxBoardAreaFraction': float(max(sizes))}
     result['warnings'] = []
-    if max(result['coverage']['centerSpanX'], result['coverage']['centerSpanY']) < 0.1:
-        result['warnings'].append('Board centers cover a narrow image region; capture more positions.')
-    if max(sizes) < min(sizes) * 1.2:
-        result['warnings'].append('Board sizes vary little; capture views at different distances.')
+    result['warnings'].extend(calibration_coverage_warnings(result['coverage']))
     if result['maximumTiltDegrees'] < 10:
         result['warnings'].append('Detected boards show little perspective tilt; tilt the board in both directions.')
     if result['tiltSpanDegrees'] < 8:

@@ -18,6 +18,25 @@ validation_spec.loader.exec_module(validation)
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_offline_quality_report_requires_both_position_axes(self):
+        horizontal_only = calibration.calibration_coverage_warnings({
+            'centerSpanX': 0.4, 'centerSpanY': 0.02,
+            'minBoardAreaFraction': 0.1, 'maxBoardAreaFraction': 0.2,
+        })
+        self.assertEqual(len(horizontal_only), 1)
+        self.assertIn('vertical', horizontal_only[0])
+        vertical_only = calibration.calibration_coverage_warnings({
+            'centerSpanX': 0.03, 'centerSpanY': 0.35,
+            'minBoardAreaFraction': 0.1, 'maxBoardAreaFraction': 0.2,
+        })
+        self.assertEqual(len(vertical_only), 1)
+        self.assertIn('horizontal', vertical_only[0])
+        two_axis = calibration.calibration_coverage_warnings({
+            'centerSpanX': 0.2, 'centerSpanY': 0.2,
+            'minBoardAreaFraction': 0.1, 'maxBoardAreaFraction': 0.2,
+        })
+        self.assertEqual(two_axis, [])
+
     def test_held_out_views_are_evaluated_without_refitting_intrinsics(self):
         camera = np.array([[620., 0., 320.], [0., 615., 240.], [0., 0., 1.]])
         distortion = np.array([-0.12, 0.025, 0.001, -0.001, 0.0])

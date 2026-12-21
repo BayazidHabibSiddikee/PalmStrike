@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Make the offline OpenCV calibration report warn independently on insufficient horizontal and vertical board-center coverage; add regressions for both one-axis-only cases.
 - [x] Require guided calibration views to cover both horizontal and vertical position, not a one-axis sweep; regression-test metric and uncalibrated image-space assessments.
 - [x] Add distinct printed codes for both registered sword markers.
 - [x] Decode marker identity and in-plane orientation in the camera detector.
