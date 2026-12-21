@@ -1,6 +1,6 @@
 // CI installs Playwright outside the application dependency tree.
 const { chromium } = require('playwright');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, readFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -37,6 +37,13 @@ async function check() {
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     await page.click('#freeze');
+    async function exportMetrics(name) {
+      const pending=page.waitForEvent('download');await page.locator('#export').evaluate(el=>el.click());
+      const path=join(directory,name);await (await pending).saveAs(path);return JSON.parse(await readFile(path,'utf8'));
+    }
+    const frozenMetrics=await exportMetrics('before.json');await page.waitForTimeout(300);
+    const laterMetrics=await exportMetrics('after.json');
+    if(frozenMetrics.activeSeconds!==laterMetrics.activeSeconds)throw new Error('Frozen time changed active metrics');
     await page.locator('#view').scrollIntoViewIfNeeded();
     for (const [x,y] of [[140,100],[180,100],[180,140],[140,140]]) {
       const box=await page.locator('#view').boundingBox();

@@ -4,6 +4,7 @@ import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
 import { loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
+import { WorkbenchTiming } from './input/workbenchTiming.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -18,7 +19,9 @@ let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity
 let handResult:ReturnType<HandLandmarker['detectForVideo']> | undefined;
 let previousHands:Partial<Record<AnatomicalHandSide,number>>={};
 let stream:MediaStream | undefined, recorder:MediaRecorder | undefined, sourceUrl:string | undefined, downloadUrl:string | undefined;
-let animation=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, started=0, processing=0, maxProcessing=0;
+let animation=0, videoCallback=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, processing=0, maxProcessing=0;
+let timing=new WorkbenchTiming();
+const videoCallbackSupported=typeof video.requestVideoFrameCallback==='function';
 let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, frozen=false;
 let activeDeviceId='';
 let selected:Array<{x:number;y:number}>=[];
@@ -26,6 +29,7 @@ const poseStatus=el<HTMLElement>('pose-status');
 
 function stop():void {
   generation++;
+  pauseTiming();
   frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';
   poseStatus.textContent='No calibration loaded for this source.';
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
@@ -37,9 +41,20 @@ function stop():void {
   if(sourceUrl) URL.revokeObjectURL(sourceUrl); sourceUrl=undefined;
   record.disabled=true; endRecord.disabled=true;
 }
-function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; started=performance.now(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
-function metrics() { return {frames, elapsedSeconds:(performance.now()-started)/1000, processedFps:frames/Math.max(0.001,(performance.now()-started)/1000), trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose}; }
+function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; timing=new WorkbenchTiming(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
+function pauseTiming():void { timing.pause(performance.now());if(videoCallbackSupported && videoCallback){video.cancelVideoFrameCallback(videoCallback);videoCallback=0;} }
+function startTiming():void {
+  timing.start(performance.now());
+  if(videoCallbackSupported && !videoCallback){
+    const observe:VideoFrameRequestCallback=(_now,metadata)=>{videoCallback=0;timing.video(metadata.presentedFrames);videoCallback=video.requestVideoFrameCallback(observe);};
+    videoCallback=video.requestVideoFrameCallback(observe);
+  }
+}
+function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
+  observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose}; }
 function tick():void {
+  if(!frozen)timing.display();
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const points=detector.detectAll(ctx.getImageData(0,0,320,240).data,2);
@@ -73,7 +88,7 @@ function tick():void {
   }
   animation=requestAnimationFrame(tick);
 }
-async function play():Promise<void> { reset(); await video.play(); status.textContent='Processing frames locally.'; animation=requestAnimationFrame(tick); }
+async function play():Promise<void> { reset(); await video.play(); startTiming(); status.textContent='Processing frames locally.'; animation=requestAnimationFrame(tick); }
 handToggle.onchange=async()=>{
   const request=++handGeneration;
   if(!handToggle.checked){handResult=undefined;previousHands={};handModel?.close();handModel=undefined;return;}
@@ -111,9 +126,9 @@ el<HTMLButtonElement>('reset-calibration').onclick=()=>{
   if(!stream || !activeDeviceId){poseStatus.textContent='Start a camera to reset its saved calibration.';return;}
   try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
 };
-el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2){poseStatus.textContent='Start a video first.';return;}frozen=true;selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
-el<HTMLButtonElement>('resume').onclick=()=>{frozen=false;selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};
-el<HTMLButtonElement>('clear-points').onclick=()=>{selected=[];pose=null;poseStatus.textContent='Freeze a new frame to select corners again.';frozen=false;lastTime=-1;};
+el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2 || video.paused || video.ended){poseStatus.textContent='Start a video first.';return;}frozen=true;pauseTiming();selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
+el<HTMLButtonElement>('resume').onclick=()=>{if(frozen){frozen=false;startTiming();}selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};
+el<HTMLButtonElement>('clear-points').onclick=()=>{selected=[];pose=null;poseStatus.textContent='Freeze a new frame to select corners again.';if(frozen){frozen=false;startTiming();}lastTime=-1;};
 canvas.addEventListener('click',event=>{
   if(!frozen || selected.length>=4)return;
   const rect=canvas.getBoundingClientRect();selected.push({x:(event.clientX-rect.left)*320/rect.width,y:(event.clientY-rect.top)*240/rect.height});
@@ -129,7 +144,7 @@ canvas.addEventListener('click',event=>{
   display.textContent=JSON.stringify(metrics(),null,2);
 });
 file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();}catch(e){status.textContent=`Cannot play video: ${String(e)}`;} };
-video.addEventListener('ended',()=>{cancelAnimationFrame(animation);status.textContent='Replay finished.';});
+video.addEventListener('ended',()=>{pauseTiming();cancelAnimationFrame(animation);status.textContent='Replay finished.';display.textContent=JSON.stringify(metrics(),null,2);});
 record.onclick=()=>{
   if(!stream || typeof MediaRecorder==='undefined') return;
   try {
