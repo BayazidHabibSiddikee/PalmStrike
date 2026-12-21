@@ -8,6 +8,7 @@ import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
+import { CALIBRATION_VIEWS, calibrationCommand, validBoardSettings } from './input/calibrationWizard.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -39,6 +40,28 @@ let selected:Array<{x:number;y:number}>=[];
 const poseStatus=el<HTMLElement>('pose-status');
 const captureButton=el<HTMLButtonElement>('capture-calibration'), captureStatus=el<HTMLElement>('capture-status');
 let captureCount=0;
+const wizardStart=el<HTMLButtonElement>('wizard-start'), wizardReset=el<HTMLButtonElement>('wizard-reset');
+const wizardStep=el<HTMLElement>('wizard-step'), wizardProgress=el<HTMLProgressElement>('wizard-progress');
+const wizardCount=el<HTMLElement>('wizard-count'), boardQuality=el<HTMLInputElement>('board-quality');
+const wizardCommand=el<HTMLInputElement>('wizard-command');
+let wizardIndex=-1;
+let wizardSession='';
+function updateWizard():void {
+  const active=wizardIndex>=0 && wizardIndex<CALIBRATION_VIEWS.length;
+  wizardProgress.value=Math.max(0,Math.min(wizardIndex,CALIBRATION_VIEWS.length));
+  wizardCount.textContent=`${wizardProgress.value} of ${CALIBRATION_VIEWS.length} views`;
+  wizardStep.textContent=active?`View ${wizardIndex+1}: ${CALIBRATION_VIEWS[wizardIndex]}`
+    :wizardIndex>=CALIBRATION_VIEWS.length?'Capture guide complete. Review all nine downloaded images, then run the command below.':
+      'Start the camera, then enter the measured checkerboard square size and internal corner counts.';
+  boardQuality.disabled=!active;
+  boardQuality.checked=false;
+  captureButton.disabled=!active || !boardQuality.checked;
+  wizardReset.disabled=wizardIndex<0;
+  if(wizardIndex>=CALIBRATION_VIEWS.length){
+    const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
+    try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
+  }else wizardCommand.value='';
+}
 
 function stop():void {
   generation++;
@@ -54,6 +77,7 @@ function stop():void {
   if(sourceUrl) URL.revokeObjectURL(sourceUrl); sourceUrl=undefined;
   record.disabled=true; endRecord.disabled=true;
   captureButton.disabled=true;captureCount=0;captureStatus.textContent='Start a camera to capture frames.';
+  wizardIndex=-1;wizardStart.disabled=true;updateWizard();
 }
 function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; timing=new WorkbenchTiming(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
 function pauseTiming():void { timing.pause(performance.now());if(videoCallbackSupported && videoCallback){video.cancelVideoFrameCallback(videoCallback);videoCallback=0;} }
@@ -160,25 +184,36 @@ handToggle.onchange=async()=>{
 squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
-  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';captureButton.disabled=false;captureStatus.textContent='Ready to save a checkerboard frame.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
+  try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';wizardStart.disabled=false;wizardStep.textContent='Camera ready. Enter your board dimensions and measured square width, then start the guide.';captureStatus.textContent='Start the capture guide when the checkerboard is ready.';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
   catch(e) { if(request===generation){stop();status.textContent=`Camera unavailable: ${e instanceof Error?e.message:String(e)}`;} }
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
+wizardStart.onclick=()=>{
+  const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
+  if(!stream){wizardStep.textContent='Start a camera before beginning the capture guide.';return;}
+  if(!validBoardSettings(settings)){wizardStep.textContent='Enter 3–50 internal corners per side and a measured square width from 0.1–1000 mm.';return;}
+  wizardIndex=0;wizardSession=Date.now().toString(36);updateWizard();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
+};
+wizardReset.onclick=()=>{wizardIndex=-1;updateWizard();captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
+boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;};
 captureButton.onclick=()=>{
   if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
+  if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
   const request=generation, frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;
   const context=frame.getContext('2d');if(!context){captureStatus.textContent='Frame capture is unavailable.';return;}
   try{
     context.drawImage(video,0,0);captureButton.disabled=true;
     frame.toBlob(blob=>{
       if(request!==generation)return;
-      captureButton.disabled=false;
+      captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;
       if(!blob){captureStatus.textContent='Could not encode the camera frame.';return;}
-      const url=URL.createObjectURL(blob), link=document.createElement('a');link.href=url;link.download=`palmstrike-checkerboard-${++captureCount}.png`;link.click();
+      const viewNumber=wizardIndex+1;
+      const url=URL.createObjectURL(blob), link=document.createElement('a');link.href=url;link.download=`palmstrike-checkerboard-${wizardSession}-${String(viewNumber).padStart(2,'0')}.png`;link.click();captureCount++;
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-      captureStatus.textContent=`Frame ${captureCount} prepared at ${frame.width} × ${frame.height}. Move the board before the next capture.`;
+      captureStatus.textContent=`View ${viewNumber} saved at ${frame.width} × ${frame.height}. Move and tilt the board as prompted; inspect focus before each capture.`;
+      wizardIndex++;updateWizard();
     },'image/png');
-  }catch(error){captureButton.disabled=false;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}
+  }catch(error){captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;captureStatus.textContent=`Frame capture failed: ${String(error)}`;}
 };
 el<HTMLInputElement>('calibration').onchange=async e=>{
   const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();

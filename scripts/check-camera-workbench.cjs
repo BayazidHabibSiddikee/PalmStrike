@@ -27,11 +27,23 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
-    await page.locator('summary').click();
-    const capturePending=page.waitForEvent('download');await page.click('#capture-calibration');
-    const capturePath=join(directory,'checkerboard.png');await (await capturePending).saveAs(capturePath);
-    const captured=await readFile(capturePath);
-    if(captured.readUInt32BE(16)!==320 || captured.readUInt32BE(20)!==240)throw new Error('Calibration frame resolution changed');
+    await page.locator('summary').filter({hasText:'Manual calibrated pose diagnostic'}).click();
+    await page.locator('#calibration-wizard summary').click();
+    await page.click('#wizard-start');
+    let sessionId;
+    for(let i=0;i<9;i++){
+      await page.check('#board-quality');
+      const capturePending=page.waitForEvent('download');await page.click('#capture-calibration');
+      const capture=await capturePending;
+      const match=capture.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-(\d{2})\.png$/);
+      if(!match || match[2]!==String(i+1).padStart(2,'0') || (sessionId && sessionId!==match[1]))throw new Error('Unexpected guided calibration filename');
+      sessionId=match[1];
+      const capturePath=join(directory,`checkerboard-${i+1}.png`);await capture.saveAs(capturePath);
+      const captured=await readFile(capturePath);
+      if(captured.readUInt32BE(16)!==320 || captured.readUInt32BE(20)!==240)throw new Error('Calibration frame resolution changed');
+    }
+    const calibrationCommand=await page.locator('#wizard-command').inputValue();
+    if(!calibrationCommand.includes('--cols 9 --rows 6 --square-mm 25') || !calibrationCommand.includes(`palmstrike-checkerboard-${sessionId}-*.png`))throw new Error('Calibration command missing board settings or unique session filter');
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
     await page.evaluate(() => window.__setPoseMarker('soulsucker'));

@@ -50,7 +50,8 @@
 - [x] Reject near-identical detected checkerboard views even when their image bytes differ.
 - [x] Provide explicit local full-resolution checkerboard frame capture in the workbench for the offline calibrator.
 - [x] Add a no-refit held-out checkerboard calibration evaluator with per-view and aggregate reprojection reporting.
-- [ ] Implement an in-browser calibration collection wizard and validate intrinsics with held-out physical-camera recordings.
+- [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.
+- [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
