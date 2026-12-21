@@ -35,6 +35,8 @@
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
+- [x] Detect two separated square marker identities and expose independently filtered workbench poses; suppress filtering for duplicate visible IDs.
+- [ ] Support persistent tracking of multiple copies of the same square ID and validate marker crossings and occlusions on physical cameras.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, explicit short-loss hold and camera-to-Three.js coordinate conversion to experimental workbench output.
 - [ ] Validate quaternion pose, smoothing latency and tracking loss against physical recordings before connecting it to weapon rendering.

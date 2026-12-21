@@ -46,6 +46,24 @@ test('square detector accepts a moderate trapezoid and rejects blank frames',()=
   assert.equal(detector.detect(emptyCode),null,'a plain border must not acquire a weapon identity');
 });
 
+test('detectAll returns two separated markers without modifying the frame',()=>{
+  const images=[frame('chevalier_sword'),frame('soulsucker_sword',1)];
+  const rgba=new Uint8ClampedArray(320*240*4);
+  for(let i=0;i<rgba.length;i+=4)rgba[i]=rgba[i+1]=rgba[i+2]=235,rgba[i+3]=255;
+  for(let n=0;n<2;n++)for(let y=0;y<90;y++)for(let x=0;x<90;x++){
+    const sx=100+Math.floor(x*120/90),sy=60+Math.floor(y*120/90),dest=((75+y)*320+35+n*155+x)*4,src=(sy*320+sx)*4;
+    rgba.set(images[n].subarray(src,src+4),dest);
+  }
+  const before=rgba.slice(),detector=new SquareMarkerDetector();
+  const markers=detector.detectAll(rgba);
+  assert.equal(markers.length,2);
+  assert.deepEqual(new Set(markers.map(m=>m.weaponId)),new Set(['chevalier_sword','soulsucker_sword']));
+  assert.equal(detector.detectAll(rgba,1).length,1);
+  assert.equal(detector.detectAll(rgba,0).length,0);
+  assert.ok(detector.detect(rgba));
+  assert.deepEqual(rgba,before);
+});
+
 test('square corners recover a synthetic tilted metric plane',()=>{
   const calibration={width:320,height:240,fx:600,fy:600,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0};
   const ay=0.35,ax=0.2, cy=Math.cos(ay),sy=Math.sin(ay),cx=Math.cos(ax),sx=Math.sin(ax);

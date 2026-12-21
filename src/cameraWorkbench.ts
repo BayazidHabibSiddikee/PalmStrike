@@ -1,4 +1,4 @@
-import { MarkerDetector } from './input/weaponMarker.ts';
+import { MarkerDetector, type MarkerWeaponId } from './input/weaponMarker.ts';
 import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/handMapping.ts';
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
@@ -17,7 +17,11 @@ const download=el<HTMLAnchorElement>('download'), file=el<HTMLInputElement>('fil
 const detector=new MarkerDetector(320,240);
 const squareDetector=new SquareMarkerDetector(320,240), squareToggle=el<HTMLInputElement>('square-marker');
 let squareMarker:SquareMarker | null=null, squarePose:PlanarPose | null=null, lastSquareMs=-Infinity, squareDetectionMs:number | null=null;
-const squarePoseFilter=new PoseFilter();let smoothedSquarePose:FilteredPose | null=null;
+const squareIds:MarkerWeaponId[]=['chevalier_sword','soulsucker_sword'];
+const squarePoseFilters:Record<MarkerWeaponId,PoseFilter>={chevalier_sword:new PoseFilter(),soulsucker_sword:new PoseFilter()};
+let squareObservations:Array<{marker:SquareMarker;pose:PlanarPose | null}>=[];
+let smoothedSquarePoses:Partial<Record<MarkerWeaponId,FilteredPose>>={};let smoothedSquarePose:FilteredPose | null=null;
+function resetSquareFilters():void {for(const id of squareIds)squarePoseFilters[id].reset();smoothedSquarePoses={};smoothedSquarePose=null;}
 const handToggle=el<HTMLInputElement>('hands');
 const edges: Array<[number,number]> = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity, handInferenceFrames=0;
@@ -35,7 +39,7 @@ const poseStatus=el<HTMLElement>('pose-status');
 function stop():void {
   generation++;
   pauseTiming();
-  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;lastSquareMs=-Infinity;squareDetectionMs=null;squarePoseFilter.reset();smoothedSquarePose=null;
+  frozen=false;selected=[];pose=null;calibration=undefined;activeDeviceId='';squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();
   poseStatus.textContent='No calibration loaded for this source.';
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
   handToggle.checked=false; handToggle.disabled=false; previousHands={};
@@ -57,7 +61,7 @@ function startTiming():void {
 }
 function metrics() { const rate=timing.snapshot(performance.now(),frames);return {frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, squareMarker, squarePose, smoothedSquarePose, squareDetectionMs}; }
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, squareDetectionMs}; }
 function tick():void {
   if(!frozen)timing.display();
   if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
@@ -67,18 +71,30 @@ function tick():void {
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
     if(visible && !points.length) losses++; visible=points.length>0;
     if(squareToggle.checked && performance.now()-lastSquareMs>=200){
-      lastSquareMs=performance.now();squareMarker=squareDetector.detect(pixels);squareDetectionMs=performance.now()-lastSquareMs;squarePose=null;
-      if(squareMarker && calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
-        const sx=320/calibration.width,sy=240/calibration.height,h=0.036;
-        const scaled={...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy};
-        const corners=[[-h,-h],[h,-h],[h,h],[-h,h]];
-        squarePose=estimatePlanarPose(scaled,squareMarker.corners.map((point,i)=>({objectX:corners[i][0],objectY:corners[i][1],pixelX:point.x,pixelY:point.y})));
+      lastSquareMs=performance.now();const markers=squareDetector.detectAll(pixels,2);squareDetectionMs=performance.now()-lastSquareMs;
+      squareObservations=markers.map(marker=>{
+        let candidate:PlanarPose | null=null;
+        if(calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight){
+          const sx=320/calibration.width,sy=240/calibration.height,h=0.036;
+          const scaled={...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy};
+          const corners=[[-h,-h],[h,-h],[h,h],[-h,h]];
+          candidate=estimatePlanarPose(scaled,marker.corners.map((point,i)=>({objectX:corners[i][0],objectY:corners[i][1],pixelX:point.x,pixelY:point.y})));
+        }
+        return {marker,pose:candidate};
+      });
+      smoothedSquarePoses={};
+      for(const id of squareIds){
+        const matches=squareObservations.filter(observation=>observation.marker.weaponId===id);
+        if(matches.length>1){squarePoseFilters[id].reset();continue;}
+        const filtered=squarePoseFilters[id].update(matches[0]?.pose??null,matches[0]?.marker.weaponId??null,lastSquareMs);
+        if(filtered)smoothedSquarePoses[id]=filtered;
       }
-      smoothedSquarePose=squarePoseFilter.update(squarePose,squareMarker?.weaponId??null,lastSquareMs);
+      squareMarker=squareObservations[0]?.marker??null;squarePose=squareObservations[0]?.pose??null;
+      smoothedSquarePose=squareMarker?smoothedSquarePoses[squareMarker.weaponId]??null:null;
     }
-    if(squareToggle.checked && squareMarker){
-      ctx.strokeStyle='#e7a6ff';ctx.lineWidth=2;ctx.beginPath();squareMarker.corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
-      ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`square ${squareMarker.weaponId}`,squareMarker.corners[0].x,squareMarker.corners[0].y-4);
+    if(squareToggle.checked)for(const {marker} of squareObservations){
+      ctx.strokeStyle='#e7a6ff';ctx.lineWidth=2;ctx.beginPath();marker.corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
+      ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(`square ${marker.weaponId}`,marker.corners[0].x,marker.corners[0].y-4);
     }
     if(handModel && handToggle.checked && performance.now()-lastHandMs>=100) {
       lastHandMs=performance.now();
@@ -125,7 +141,7 @@ handToggle.onchange=async()=>{
   } catch(e) { if(request===handGeneration){handToggle.checked=false;status.textContent=`Hand tracking unavailable: ${String(e)}`;} }
   finally { if(request===handGeneration)handToggle.disabled=false; }
 };
-squareToggle.onchange=()=>{squareMarker=null;squarePose=null;lastSquareMs=-Infinity;squareDetectionMs=null;squarePoseFilter.reset();smoothedSquarePose=null;};
+squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters();};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
   try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation){record.disabled=typeof MediaRecorder==='undefined';activeDeviceId=acquired.getVideoTracks()[0]?.getSettings().deviceId??'';try{calibration=loadCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight)??undefined;}catch{calibration=undefined;}if(calibration)poseStatus.textContent=`Saved calibration loaded: ${calibration.width} × ${calibration.height}.`; } }
@@ -133,7 +149,7 @@ el<HTMLButtonElement>('camera').onclick=async()=>{
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
 el<HTMLInputElement>('calibration').onchange=async e=>{
-  const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squarePoseFilter.reset();smoothedSquarePose=null;
+  const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();
   if(!f)return;
   const request=generation;
   try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(request!==generation)return;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}.`; }
@@ -145,7 +161,7 @@ el<HTMLButtonElement>('save-calibration').onclick=()=>{
 };
 el<HTMLButtonElement>('reset-calibration').onclick=()=>{
   if(!stream || !activeDeviceId){poseStatus.textContent='Start a camera to reset its saved calibration.';return;}
-  try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;squarePose=null;squarePoseFilter.reset();smoothedSquarePose=null;}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
+  try{const ok=resetCameraCalibration(localStorage,activeDeviceId,video.videoWidth,video.videoHeight);if(ok){calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();}poseStatus.textContent=ok?'Saved camera calibration removed.':'Could not remove calibration.';}catch{poseStatus.textContent='Local storage is unavailable.';}
 };
 el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2 || video.paused || video.ended){poseStatus.textContent='Start a video first.';return;}frozen=true;pauseTiming();selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
 el<HTMLButtonElement>('resume').onclick=()=>{if(frozen){frozen=false;startTiming();}selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};

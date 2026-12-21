@@ -45,13 +45,18 @@ export class SquareMarkerDetector {
     this.gray=new Uint8Array(width*height);this.visited=new Uint8Array(width*height);this.queue=new Int32Array(width*height);
   }
   detect(rgba:Uint8ClampedArray):SquareMarker | null {
+    return this.detectAll(rgba,1)[0]??null;
+  }
+  /** Find separated coded components, ordered by image area. */
+  detectAll(rgba:Uint8ClampedArray,maxMarkers=2):SquareMarker[] {
     const {width:w,height:h,gray,visited,queue}=this;
-    if(rgba.length!==w*h*4)return null;
+    const limit=Number.isFinite(maxMarkers)?Math.max(0,Math.min(8,Math.floor(maxMarkers))):0;
+    if(rgba.length!==w*h*4 || limit===0)return [];
     let low=255,high=0;
     for(let i=0;i<gray.length;i++){const v=(rgba[4*i]+2*rgba[4*i+1]+rgba[4*i+2])>>2;gray[i]=v;low=Math.min(low,v);high=Math.max(high,v);}
-    if(high-low<75)return null;
+    if(high-low<75)return [];
     const threshold=(low+high)/2;visited.fill(0);
-    let best:SquareMarker | null=null, bestArea=0;
+    const found:Array<{marker:SquareMarker;area:number}>=[];
     for(let start=0;start<gray.length;start++){
       if(visited[start] || gray[start]>=threshold)continue;
       let head=0,tail=0;queue[tail++]=start;visited[start]=1;
@@ -93,8 +98,10 @@ export class SquareMarkerDetector {
         if(!winner || errors<winner.errors){if(winner)second=Math.min(second,winner.errors);winner={weaponId:id,corners:[0,1,2,3].map(i=>corners[(i+turn)%4]) as [Point,Point,Point,Point],errors};}
         else second=Math.min(second,errors);
       }
-      if(winner && winner.errors<=1 && second-winner.errors>=2 && area>bestArea){best=winner;bestArea=area;}
+      if(winner && winner.errors<=1 && second-winner.errors>=2){
+        found.push({marker:winner,area});found.sort((a,b)=>b.area-a.area);if(found.length>limit)found.pop();
+      }
     }
-    return best;
+    return found.map(item=>item.marker);
   }
 }

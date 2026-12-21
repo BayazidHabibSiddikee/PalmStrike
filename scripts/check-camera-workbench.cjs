@@ -15,10 +15,10 @@ async function check() {
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
         const ctx = canvas.getContext('2d');
-        const image = new Image(); image.src='/pose-marker-chevalier.svg';
-        window.__setPoseMarker = name => { image.src='/pose-marker-' + name + '.svg'; };
-        await image.decode();
-        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth)ctx.drawImage(image,90,25,140,154); }, 50);
+        const image = new Image(), second = new Image(); image.src='/pose-marker-chevalier.svg';second.src='/pose-marker-soulsucker.svg';let both=false;
+        window.__setPoseMarker = name => { both=name==='both'||name==='duplicates';image.src='/pose-marker-' + (both?'chevalier':name) + '.svg';second.src='/pose-marker-' + (name==='duplicates'?'chevalier':'soulsucker') + '.svg'; };
+        await Promise.all([image.decode(),second.decode()]);
+        setInterval(() => { ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 320, 240); if(image.complete && image.naturalWidth){if(both){ctx.drawImage(image,20,60,100,110);if(second.complete && second.naturalWidth)ctx.drawImage(second,200,60,100,110);}else ctx.drawImage(image,90,25,140,154);} }, 50);
         const stream=canvas.captureStream(20), track=stream.getVideoTracks()[0], settings=track.getSettings.bind(track);
         track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
         return stream;
@@ -44,9 +44,13 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('calibration removed'));
     await page.setInputFiles('#calibration', calibration);
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
+    await page.evaluate(() => window.__setPoseMarker('both'));
     await page.check('#square-marker');
+    await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.smoothedSquarePoses?.chevalier_sword && m.smoothedSquarePoses?.soulsucker_sword;});
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
     await page.waitForFunction(() => { const p=JSON.parse(document.querySelector('#metrics').textContent || '{}').smoothedSquarePose;return p && p.held===false && p.threePosition[2]<0; });
+    await page.evaluate(() => window.__setPoseMarker('duplicates'));
+    await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.squareObservations.every(o=>o.marker.weaponId==='chevalier_sword') && !m.smoothedSquarePoses?.chevalier_sword;});
     await page.uncheck('#square-marker');
     await page.click('#freeze');
     async function exportMetrics(name) {
