@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings } from '../src/input/calibrationWizard.ts';
+import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, assessCalibrationGrid, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings } from '../src/input/calibrationWizard.ts';
 
 function checkerboard(width = 72, height = 64): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(width * height * 4);
@@ -18,6 +18,21 @@ test('guided calibration covers positions, distance and two board tilts', () => 
   assert.ok(CALIBRATION_VIEWS.some(view => /closer/.test(view)));
   assert.ok(CALIBRATION_VIEWS.some(view => /farther/.test(view)));
   assert.equal(CALIBRATION_VIEWS.filter(view => /Tilt/.test(view)).length, 2);
+});
+
+test('checkerboard grid assessment accepts projective spacing but flags folded and incomplete lattices', () => {
+  const columns=9,rows=6;
+  const projected=Array.from({length:rows},(_,v)=>Array.from({length:columns},(_,u)=>{
+    const z=1+u*0.07;
+    return {u,v,x:30+u*18/z,y:24+v*18/z,score:1};
+  })).flat();
+  const quality=assessCalibrationGrid(projected,columns,rows);
+  assert.equal(quality.warnings.length,0);
+  assert.ok(quality.spacingCoefficientOfVariation>0.05,'perspective should be reported rather than rejected');
+  const folded=projected.map(point=>point.v===3&&point.u===4?{...point,x:point.x+28}:point);
+  assert.ok(assessCalibrationGrid(folded,columns,rows).warnings.some(warning=>warning.includes('geometry')));
+  assert.throws(()=>assessCalibrationGrid(projected.slice(1),columns,rows),/dimensions/);
+  assert.throws(()=>assessCalibrationGrid([...projected,{...projected[0]}],columns,rows),/dimensions/);
 });
 
 test('checkerboard settings are bounded and command preserves measured board geometry', () => {

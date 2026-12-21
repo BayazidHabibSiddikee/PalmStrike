@@ -14,6 +14,61 @@ export interface CalibrationFrameQuality {
 
 export interface CalibrationPoint { x: number; y: number }
 
+export interface CalibrationGridQuality {
+  medianSpacingPx: number;
+  spacingCoefficientOfVariation: number;
+  lineResidualRatio: number;
+  warnings: string[];
+}
+
+/** Reject incomplete, folded, or badly ordered grids before trusting image quality. */
+export function assessCalibrationGrid(
+  corners: readonly (CalibrationPoint & { u: number; v: number; score?: number })[], columns: number, rows: number,
+): CalibrationGridQuality {
+  if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 3 || rows < 3 || corners.length !== columns * rows) {
+    throw new Error('Invalid checkerboard grid dimensions.');
+  }
+  const grid = new Array<typeof corners[number] | undefined>(columns * rows);
+  for (const corner of corners) {
+    if (!Number.isInteger(corner.u) || !Number.isInteger(corner.v) || corner.u < 0 || corner.u >= columns || corner.v < 0 || corner.v >= rows ||
+      !Number.isFinite(corner.x) || !Number.isFinite(corner.y) || (corner.score !== undefined && !Number.isFinite(corner.score))) {
+      throw new Error('Invalid checkerboard corner coordinates.');
+    }
+    const index = corner.v * columns + corner.u;
+    if (grid[index]) throw new Error('Duplicate checkerboard grid coordinate.');
+    grid[index] = corner;
+  }
+  if (grid.some(corner => !corner)) throw new Error('Checkerboard grid has missing coordinates.');
+  const at = (u: number, v: number) => grid[v * columns + u]!;
+  const spacing: number[] = [];
+  for (let v = 0; v < rows; v++) for (let u = 0; u < columns; u++) {
+    const point = at(u, v);
+    if (u + 1 < columns) spacing.push(Math.hypot(at(u + 1, v).x - point.x, at(u + 1, v).y - point.y));
+    if (v + 1 < rows) spacing.push(Math.hypot(at(u, v + 1).x - point.x, at(u, v + 1).y - point.y));
+  }
+  const sorted = [...spacing].sort((a, b) => a - b);
+  const medianSpacingPx = sorted[Math.floor(sorted.length / 2)];
+  const mean = spacing.reduce((sum, value) => sum + value, 0) / spacing.length;
+  const spacingCoefficientOfVariation = Math.sqrt(spacing.reduce((sum, value) => sum + (value - mean) ** 2, 0) / spacing.length) / Math.max(mean, 1e-6);
+  let residualSquared = 0, residualCount = 0;
+  // Projective spacing is nonuniform, so measure perpendicular distance to the
+  // row/column line instead of comparing with linear interpolation.
+  for (let v = 0; v < rows; v++) for (let u = 1; u < columns - 1; u++) {
+    const a = at(0, v), b = at(columns - 1, v), p = at(u, v), length = Math.hypot(b.x-a.x,b.y-a.y);
+    residualSquared += ((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)) ** 2 / Math.max(1e-6,length*length); residualCount++;
+  }
+  for (let u = 0; u < columns; u++) for (let v = 1; v < rows - 1; v++) {
+    const a = at(u, 0), b = at(u, rows - 1), p = at(u, v), length = Math.hypot(b.x-a.x,b.y-a.y);
+    residualSquared += ((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)) ** 2 / Math.max(1e-6,length*length); residualCount++;
+  }
+  const lineResidualRatio = Math.sqrt(residualSquared / Math.max(1, residualCount)) / Math.max(medianSpacingPx, 1e-6);
+  const warnings: string[] = [];
+  if (medianSpacingPx < 2.5) warnings.push('Checkerboard corners are too close together for reliable calibration.');
+  if (spacingCoefficientOfVariation > 1.25) warnings.push('Checkerboard spacing is extremely inconsistent; check partial occlusion or a false grid detection.');
+  if (lineResidualRatio > 0.22) warnings.push('Checkerboard grid geometry is irregular; keep the board flat and fully visible.');
+  return { medianSpacingPx, spacingCoefficientOfVariation, lineResidualRatio, warnings };
+}
+
 /** Measure image quality inside the detected board hull, ignoring the background. */
 export function analyzeCalibrationBoardFrame(
   rgba: Uint8ClampedArray, width: number, height: number, corners: readonly CalibrationPoint[],
