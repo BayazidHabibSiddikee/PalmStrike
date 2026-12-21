@@ -132,6 +132,59 @@ class CalibrationTests(unittest.TestCase):
         self.assertLess(result['rmsPixels'], 0.01)
         self.assertEqual(result['views'], 12)
 
+    def test_live_checkerboard_pose_agrees_with_independent_opencv_pnp(self):
+        camera = np.array([[620., 0., 320.], [0., 615., 240.], [0., 0., 1.]])
+        distortion = np.array([-0.12, 0.025, 0.001, -0.001, 0.0])
+        objects = np.zeros((54, 3), np.float32)
+        objects[:, :2] = np.mgrid[0:9, 0:6].T.reshape(-1, 2) * 0.025
+        calibration_json = {'width': 640, 'height': 480, 'fx': 620, 'fy': 615, 'cx': 320, 'cy': 240,
+                            'k1': -0.12, 'k2': 0.025, 'p1': 0.001, 'p2': -0.001, 'k3': 0.0}
+        views, references = [], []
+        for index in range(9):
+            rotation = np.array([0.04 + index * 0.035, -0.31 + (index % 5) * 0.075,
+                                 -0.08 + (index % 3) * 0.055], dtype=np.float64)
+            translation = np.array([-0.13 + (index % 3) * 0.055,
+                                    -0.08 + (index % 4) * 0.04,
+                                    0.66 + (index % 5) * 0.045], dtype=np.float64)
+            projected, _ = cv.projectPoints(objects, rotation, translation, camera, distortion)
+            image_points = projected.reshape(-1, 2)
+            solved, reference_rotation, reference_translation = cv.solvePnP(
+                objects, image_points.astype(np.float32), camera, distortion, flags=cv.SOLVEPNP_ITERATIVE)
+            self.assertTrue(solved)
+            reference_matrix, _ = cv.Rodrigues(reference_rotation)
+            views.append([{'u': corner_index % 9, 'v': corner_index // 9,
+                           'x': float(point[0]), 'y': float(point[1])}
+                          for corner_index, point in enumerate(image_points)])
+            references.append({'translation': reference_translation.reshape(3), 'rotation': reference_matrix})
+        node_source = r"""
+import { estimateCheckerboardPose } from './src/input/checkerboardPose.ts';
+let input=''; for await (const chunk of process.stdin) input += chunk;
+const data=JSON.parse(input);
+const results=data.views.map(corners=>estimateCheckerboardPose(data.calibration,corners,9,6,25,640,480,640,480));
+process.stdout.write(JSON.stringify(results));
+"""
+        root = Path(__file__).resolve().parents[1]
+        checked = subprocess.run(['node', '--import', 'tsx', '--input-type=module', '-e', node_source],
+                                 input=json.dumps({'calibration': calibration_json, 'views': views}),
+                                 capture_output=True, text=True, cwd=root, timeout=30)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        results = json.loads(checked.stdout)
+        self.assertEqual(len(results), 9)
+        live_tilts, reference_tilts = [], []
+        for live_result, reference in zip(results, references):
+            self.assertIsNotNone(live_result)
+            live = live_result['pose']
+            self.assertLess(np.linalg.norm(np.array(live['translation']) - reference['translation']), 0.002)
+            live_rotation = np.column_stack(live['rotationColumns'])
+            relative = live_rotation @ reference['rotation'].T
+            angle = np.arccos(np.clip((np.trace(relative) - 1) / 2, -1, 1))
+            self.assertLess(np.degrees(angle), 0.5)
+            self.assertLess(live['reprojectionErrorPx'], 0.05)
+            live_tilts.append(live_result['tiltDegrees'])
+            reference_tilts.append(np.degrees(np.arccos(np.clip(abs(reference['rotation'][2, 2]), 0, 1))))
+        self.assertLess(abs((max(live_tilts) - min(live_tilts)) -
+                            (max(reference_tilts) - min(reference_tilts))), 0.5)
+
     def test_duplicate_and_mixed_resolution_images_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'dimensions'):
             calibration.calibrate([], 100000, 6, 25, 1.5)
