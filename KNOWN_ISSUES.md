@@ -2,7 +2,8 @@
 
 - Marker code decoding now has synthetic tests for scale, ellipse foreshortening, moderate lighting gradients, mild blur and a small ring occlusion. It still lacks physical-camera validation for perspective, motion blur, lighting extremes and hand occlusion.
 - The detector reports an approximate planar angle, not camera-calibrated 6DoF object pose.
-- Camera projection and distortion inversion primitives exist, but are not connected to capture, calibration collection, pose estimation or rendering.
+- Camera projection and distortion inversion primitives are used by the isolated pose estimator, but are not connected to capture, calibration collection or rendering.
+- An isolated planar pose estimator consumes supplied point correspondences, but it lacks robust outlier fitting, ambiguity resolution and real-camera validation; it is not connected to the detector or renderer.
 - Arena admission uses per-isolate counters unless both Cloudflare rate-limit bindings are configured. Shared NAT fairness and deployed quotas require staging validation.
 - Marker confidence is a heuristic based on synthetic ring/code contrast. It is not calibrated against a real-camera dataset and should not be interpreted as probability.
 - Multiple separated markers are supported through `MarkerDetector.detectAll` and per-hand tracking. Tracking identity continuity across longer occlusions remains conservative and needs real-camera validation.
