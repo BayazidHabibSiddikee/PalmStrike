@@ -1,18 +1,18 @@
 # PalmStrike roadmap
 
-1. Advanced marker identity and orientation, then pose calibration.
+1. Advanced marker identity/orientation and guided calibration with metric view-diversity checks when matching intrinsics exist.
 2. Temporal prop tracking, confidence, occlusion recovery and multi-marker support.
 3. Evaluate markerless vision on supported devices using measured size, latency and data availability.
-4. Calibrated square-marker pose is wired to local weapon-hand rendering; validate on physical recordings, resolve planar ambiguity and harden recovery.
+4. Calibrated square-marker pose is wired to local weapon-hand rendering and checkerboard pose diversity; validate both on physical recordings, resolve planar ambiguity and harden recovery.
 5. Improve onboarding, camera recovery, accessibility and performance.
 6. Complete security, dependency and release audits.
 
-Arena admission limits are implemented; staging bindings, shared-network validation and deployment remain open. Camera calibration math is a foundation only: capture calibration, reliable correspondences, 6DoF solving and local replay remain to be implemented and validated.
+Arena admission limits are implemented; staging bindings, shared-network validation and deployment remain open. Camera calibration includes guided frame capture, checkerboard detection, offline fitting and held-out evaluation. Matching-intrinsics pose and diversity paths are synthetic-validated; physical validation remains open.
 
 An initial planar pose estimate is available for explicit correspondences, with bounded outlier consensus when at least six points are supplied. The four-corner square-marker path is integrated into local Sword Duel rendering; ambiguity handling and real-world validation remain outstanding.
-The workbench can import externally measured intrinsics and estimate a pose from manually selected corners or an experimental square marker. Corner extraction now covers diagonal synthetic rotations; robust automatic tracking and a calibration wizard remain open.
-An optional offline OpenCV tool estimates intrinsics from local checkerboard photos and rejects near-identical detected views; physical validation and the in-browser collection wizard remain open.
-The workbench can explicitly save unmirrored camera frames for offline calibration; automatic capture guidance and calibration remain open.
+The workbench can import intrinsics and estimate checkerboard and square-marker poses; an optional offline OpenCV tool fits checkerboard intrinsics and evaluates held-out views. Physical validation remains open.
+The browser wizard guides nine local checkerboard captures, measures basic image quality, overlays corners, and gates repeats by metric pose when a matching profile exists (image-space heuristics otherwise). The first-time calibration path has no trusted intrinsics, so its view-diversity check is still heuristic until the offline fit.
+The workbench can explicitly save unmirrored full-resolution camera frames for offline calibration and automatically capture stable, distinct views when the available profile supports pose checks.
 Experimental square poses have quaternion smoothing, an explicitly marked short-loss hold and Three.js camera-coordinate conversion. Local VRM sword-hand translation and orientation consume these poses when calibration matches. Physical validation remains open.
 The workbench detects two separated square identities with independent smoothing; duplicate printed IDs require a future persistent tracking scheme.
 Calibrated experimental poses can be inspected as projected marker axes in the workbench; validate alignment on physical camera recordings before use in gameplay.

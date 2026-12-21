@@ -37,3 +37,19 @@ test('detected corner grid yields a bounded normalized board signature',()=>{
   assert.ok(signature.areaFraction>0.2 && signature.areaFraction<0.5);
   assert.equal(calibrationViewSignature(corners.slice(1),9,6,320,240,4),null);
 });
+
+test('matching intrinsics use metric translation and rotation for duplicate and diversity checks',()=>{
+  const corners=Array.from({length:54},(_,index)=>({u:index%9,v:Math.floor(index/9),x:30+(index%9)*20,y:25+Math.floor(index/9)*21}));
+  const pose=(x:number,z:number,tilt:number)=>({translation:[x,0,z] as [number,number,number],rotationColumns:[
+    [Math.cos(tilt),0,-Math.sin(tilt)],[0,1,0],[Math.sin(tilt),0,Math.cos(tilt)],
+  ] as [[number,number,number],[number,number,number],[number,number,number]]});
+  const first=calibrationViewSignature(corners,9,6,320,240,0,pose(0,0.8,0));
+  const repeated=calibrationViewSignature(corners,9,6,320,240,0,pose(0.001,0.805,0.01));
+  const changed=calibrationViewSignature(corners,9,6,320,240,0,pose(0.15,1.25,0.36));
+  assert.ok(first&&repeated&&changed);
+  assert.equal(isDistinctCalibrationView(repeated,[first]),false,'small calibrated pose noise is not a new board view');
+  assert.equal(isDistinctCalibrationView(changed,[first]),true,'metric translation, distance and tilt establish a distinct view even with identical image proxies');
+  const assessment=assessCalibrationViewDiversity([first,changed,calibrationViewSignature(corners,9,6,320,240,0,pose(-0.15,0.65,-0.3))!]);
+  assert.equal(assessment.sufficient,true);
+  assert.ok(assessment.scaleRangeRatio>1.8);
+});

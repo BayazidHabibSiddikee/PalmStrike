@@ -110,12 +110,16 @@ function startCalibrationVision():void {
       const boardPose=calibrationDetection.pose;
       const poseSummary=boardPose?` · calibrated pose x ${boardPose.pose.translation[0].toFixed(3)} m, y ${boardPose.pose.translation[1].toFixed(3)} m, z ${boardPose.pose.translation[2].toFixed(3)} m, tilt ${boardPose.tiltDegrees.toFixed(1)}°, reprojection ${boardPose.pose.reprojectionErrorPx.toFixed(2)} px`:' · pose needs matching camera intrinsics';
       chessStatus.textContent=`Found ${expected} subpixel corners · corner coverage ${(calibrationDetection.coverage*100).toFixed(1)}% · perspective scale change ${calibrationDetection.perspectiveScaleChange.toFixed(1)}%${poseSummary} · ${observation.durationMs.toFixed(1)} ms · ${stableCalibrationFrames>=3?'stable':`stability ${stableCalibrationFrames}/3`}.`;
-      const signature=calibrationViewSignature(observation.corners,observation.columns,observation.rows,observation.width,observation.height,calibrationDetection.perspectiveScaleChange);
+      const signature=calibrationViewSignature(observation.corners,observation.columns,observation.rows,observation.width,observation.height,
+        calibrationDetection.perspectiveScaleChange,boardPose?.pose);
       const newView=!!signature && isDistinctCalibrationView(signature,capturedViewSignatures);
-      if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && latestFrameQuality?.warnings.length===0 && newView){
+      const matchingIntrinsics=!!calibration && calibration.width===observation.sourceWidth && calibration.height===observation.sourceHeight;
+      if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && latestFrameQuality?.warnings.length===0 &&
+        (!matchingIntrinsics||!!boardPose) && newView){
         const repeated=capturedFingerprints.some(hash=>fingerprintDistance(hash,latestFrameQuality!.fingerprint)<=4);
         if(!repeated)captureCalibrationFrame(true);
-      }else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=' · waiting for a distinct board view';
+      }else if(autoCapture.checked && stableCalibrationFrames>=3 && matchingIntrinsics&&!boardPose)chessStatus.textContent+=' · waiting for a valid calibrated pose';
+      else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=` · waiting for a distinct ${matchingIntrinsics?'calibrated board pose':'board view'}`;
     };
     worker.onerror=(event)=>{
       if(worker!==calibrationVisionWorker)return;
@@ -174,9 +178,10 @@ function updateWizard():void {
   if(wizardIndex>=CALIBRATION_VIEWS.length){
     const diversity=assessCalibrationViewDiversity(capturedViewSignatures);
     const missing=[!diversity.hasPositionSpread?'position':null,!diversity.hasDistanceSpread?'distance/scale':null,!diversity.hasTiltSpread?'tilt/perspective':null].filter(Boolean);
+    const metric= capturedViewSignatures.length>0&&capturedViewSignatures.every(view=>!!view.pose);
     wizardStep.textContent=diversity.sufficient
-      ?'Nine views saved. Position, distance and tilt cues vary; review the images and offline-fit warnings before trusting calibration.'
-      :`Nine views saved, but diversity appears insufficient in ${missing.join(', ')}. Reposition, move closer/farther and tilt the board, then restart capture.`;
+      ?`Nine views saved. ${metric?'Calibrated board translation and orientation':'Image position, scale and perspective cues'} vary; review the images and offline-fit warnings before trusting calibration.`
+      :`Nine views saved, but ${metric?'calibrated pose':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition, move closer/farther and tilt the board, then restart capture.`;
     const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
   }else wizardCommand.value='';
@@ -322,10 +327,11 @@ boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=
 function captureCalibrationFrame(automatic=false):void {
   if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
   if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || (!automatic && !boardQuality.checked)){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
-  if(automatic && (automaticCapturePending || !autoCapture.checked || !calibrationDetection || calibrationDetection.corners.length!==Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value) || stableCalibrationFrames<3 || latestFrameQuality?.warnings.length)){return;}
+  const matchingIntrinsics=!!calibration && !!stream && calibration.width===video.videoWidth && calibration.height===video.videoHeight;
+  if(automatic && (automaticCapturePending || !autoCapture.checked || !calibrationDetection || calibrationDetection.corners.length!==Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value) || stableCalibrationFrames<3 || latestFrameQuality?.warnings.length || (matchingIntrinsics&&!calibrationDetection.pose))){return;}
   if(automatic)automaticCapturePending=true;
   const signature=calibrationDetection?calibrationViewSignature(calibrationDetection.corners,calibrationDetection.columns,calibrationDetection.rows,
-    calibrationDetection.width,calibrationDetection.height,calibrationDetection.perspectiveScaleChange):null;
+    calibrationDetection.width,calibrationDetection.height,calibrationDetection.perspectiveScaleChange,calibrationDetection.pose?.pose):null;
   const request=generation, frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;
   const context=frame.getContext('2d');if(!context){automaticCapturePending=false;captureStatus.textContent='Frame capture is unavailable.';return;}
   try{
