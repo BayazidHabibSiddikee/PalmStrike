@@ -12,9 +12,62 @@ import numpy as np
 spec = importlib.util.spec_from_file_location('palm_camera_calibration', Path(__file__).resolve().parents[1] / 'scripts' / 'calibrate-camera.py')
 calibration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(calibration)
+validation_spec = importlib.util.spec_from_file_location('palm_camera_validation', Path(__file__).resolve().parents[1] / 'scripts' / 'validate-camera-calibration.py')
+validation = importlib.util.module_from_spec(validation_spec)
+validation_spec.loader.exec_module(validation)
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_held_out_views_are_evaluated_without_refitting_intrinsics(self):
+        camera = np.array([[620., 0., 320.], [0., 615., 240.], [0., 0., 1.]])
+        distortion = np.array([-0.12, 0.025, 0.001, -0.001, 0.0])
+        board = np.full((7 * 80, 10 * 80), 255, np.uint8)
+        for y in range(7):
+            for x in range(10):
+                if (x + y) % 2 == 0:
+                    board[y*80:(y+1)*80, x*80:(x+1)*80] = 0
+        outer = np.array([[0, 0, 0], [0.25, 0, 0], [0.25, 0.175, 0], [0, 0.175, 0]], np.float32)
+        source = np.array([[0, 0], [799, 0], [799, 559], [0, 559]], np.float32)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            intrinsic_path = root / 'intrinsics.json'
+            intrinsic_path.write_text(json.dumps({'width': 640, 'height': 480, 'fx': 620, 'fy': 615,
+                'cx': 320, 'cy': 240, 'k1': -0.12, 'k2': 0.025, 'p1': 0.001, 'p2': -0.001, 'k3': 0}))
+            paths = []
+            for i in range(5):
+                rotation = np.array([0.08 + i * 0.07, -0.25 + i * 0.08, -0.1 + i * 0.03])
+                translation = np.array([-0.1 + i * 0.025, -0.07 + i * 0.02, 0.72 + i * 0.04])
+                target, _ = cv.projectPoints(outer, rotation, translation, camera, distortion)
+                transform = cv.getPerspectiveTransform(source, target.reshape(4, 2).astype(np.float32))
+                path = root / f'heldout-{i}.png'
+                self.assertTrue(cv.imwrite(str(path), cv.warpPerspective(board, transform, (640, 480), borderValue=255)))
+                paths.append(path)
+            result = validation.evaluate(paths, intrinsic_path, 9, 6, 25, 1.5, 3)
+            self.assertTrue(result['passed'], result)
+            self.assertLess(result['rmsPixels'], 0.7)
+            self.assertEqual(result['views'], 5)
+            self.assertIn('not refit', result['method'])
+            report = root / 'held-out-report.json'
+            args = [sys.executable, str(Path(__file__).resolve().parents[1] / 'scripts' / 'validate-camera-calibration.py'),
+                    '--calibration', str(intrinsic_path), '--cols', '9', '--rows', '6', '--square-mm', '25',
+                    '--output', str(report), *map(str, paths)]
+            checked = subprocess.run(args, capture_output=True, text=True, timeout=30)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertTrue(json.loads(report.read_text())['passed'])
+            self.assertNotEqual(subprocess.run(args, capture_output=True, text=True, timeout=30).returncode, 0)
+            wrong = json.loads(intrinsic_path.read_text())
+            wrong['fx'] *= 1.5
+            wrong_path = root / 'wrong.json'
+            wrong_path.write_text(json.dumps(wrong))
+            bad_result = validation.evaluate(paths, wrong_path, 9, 6, 25, 0.2, 3)
+            self.assertFalse(bad_result['passed'])
+            wrong_resolution = json.loads(intrinsic_path.read_text())
+            wrong_resolution['width'] = 1280
+            wrong_resolution_path = root / 'wrong-resolution.json'
+            wrong_resolution_path.write_text(json.dumps(wrong_resolution))
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                validation.evaluate(paths, wrong_resolution_path, 9, 6, 25, 1.5, 3)
+
     def test_checkerboard_images_calibrate_end_to_end(self):
         camera = np.array([[620., 0., 320.], [0., 615., 240.], [0., 0., 1.]])
         board = np.full((7 * 80, 10 * 80), 255, np.uint8)
