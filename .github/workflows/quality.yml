@@ -92,7 +92,7 @@ jobs:
               curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/hand_landmarker.task
               curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/wasm/vision_wasm_internal.wasm
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-browser.cjs
-              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-workbench.cjs
+              PALMSTRIKE_CAPTURE_DOWNLOADS_IN_PAGE=1 NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-workbench.cjs
               exit 0
             fi
 

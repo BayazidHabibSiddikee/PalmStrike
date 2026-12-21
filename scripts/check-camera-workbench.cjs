@@ -1,6 +1,6 @@
 // CI installs Playwright outside the application dependency tree.
 const { chromium } = require('playwright');
-const { mkdtemp, readFile, rm } = require('node:fs/promises');
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -11,7 +11,29 @@ async function check() {
     const page = await browser.newPage({ acceptDownloads: true });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => {
+    await page.addInitScript((captureDownloads) => {
+      if(captureDownloads){
+        window.__downloadCaptures=[];
+        const captureAnchor=anchor=>{
+          const filename=anchor.download,href=anchor.href;
+          fetch(href).then(response=>response.arrayBuffer()).then(buffer=>{
+            const bytes=new Uint8Array(buffer);let binary='';
+            for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));
+            window.__downloadCaptures.push({filename,base64:btoa(binary)});
+          }).catch(error=>window.__downloadCaptures.push({filename,error:String(error)}));
+        };
+        const nativeAnchorClick=HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click=function(){
+          if(this.hasAttribute('download')){captureAnchor(this);return;}
+          return nativeAnchorClick.call(this);
+        };
+        document.addEventListener('click',event=>{
+          const anchor=event.target instanceof Element?event.target.closest('a[download]'):null;
+          if(!(anchor instanceof HTMLAnchorElement))return;
+          event.preventDefault();event.stopImmediatePropagation();
+          captureAnchor(anchor);
+        },true);
+      }
       navigator.mediaDevices.getUserMedia = async () => {
         const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 240;
         const ctx = canvas.getContext('2d');let markerX=90,markerY=25,boardX=20,boardY=35,showBoard=false;
@@ -25,7 +47,23 @@ async function check() {
         track.getSettings=()=>({...settings(),deviceId:'synthetic-camera'});
         return stream;
       };
-    });
+    },process.env.PALMSTRIKE_CAPTURE_DOWNLOADS_IN_PAGE==='1');
+    if(process.env.PALMSTRIKE_CAPTURE_DOWNLOADS_IN_PAGE==='1'){
+      let nextDownload=0;
+      const playwrightWaitForEvent=page.waitForEvent.bind(page);
+      page.waitForEvent=(event,...args)=>{
+        if(event!=='download')return playwrightWaitForEvent(event,...args);
+        const index=nextDownload++;
+        return page.waitForFunction(i=>window.__downloadCaptures?.length>i,index,{timeout:30000}).catch(async error=>{
+          const diagnostic=await page.evaluate(()=>({captures:window.__downloadCaptures,links:[...document.querySelectorAll('a[download]')].map(anchor=>({href:anchor.href,download:anchor.download}))}));
+          throw new Error(`${error.message}; in-page download capture: ${JSON.stringify(diagnostic)}`);
+        }).then(async()=>{
+          const captured=await page.evaluate(i=>window.__downloadCaptures[i],index);
+          if(captured.error)throw new Error(`Browser could not materialize ${captured.filename}: ${captured.error}`);
+          return {suggestedFilename:()=>captured.filename,saveAs:async destination=>writeFile(destination,Buffer.from(captured.base64,'base64'))};
+        });
+      };
+    }
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
@@ -156,7 +194,8 @@ async function check() {
     const path = join(directory, 'recording.webm'); await (await pending).saveAs(path);
     await page.click('#stop'); await page.setInputFiles('#file', path);
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
-    await page.waitForFunction(() => !document.querySelector('#replay-controls').disabled && Number(document.querySelector('#replay-timeline').max)>0.2);
+    try{await page.waitForFunction(() => !document.querySelector('#replay-controls').disabled && Number(document.querySelector('#replay-timeline').max)>0.2,null,{timeout:30000});}
+    catch(error){const diagnostics=await page.evaluate(()=>({duration:document.querySelector('#video').duration,timelineMax:document.querySelector('#replay-timeline').max,controlsDisabled:document.querySelector('#replay-controls').disabled,status:document.querySelector('#status').textContent}));throw new Error(`Replay metadata did not become usable: ${JSON.stringify(diagnostics)}; ${error.message}`);}
     const replayDuration=await page.locator('#replay-timeline').evaluate(el=>Number(el.max));
     await page.evaluate(()=>{const video=document.querySelector('#video');video.pause();video.currentTime=Math.min(0.2,video.duration/3);});
     const beforeStep=await page.locator('#video').evaluate(video=>video.currentTime);
