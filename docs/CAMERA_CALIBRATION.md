@@ -1,0 +1,17 @@
+# Offline camera calibration
+
+The workbench accepts intrinsics measured for the exact camera and resolution. The optional local tool estimates them from checkerboard photographs. It never opens the camera or uploads images. You need Python, NumPy and OpenCV in a separate environment; the game and its browser build do not require them. CI exercises Python 3.12 with `numpy==2.2.6` and `opencv-python-headless==4.12.0.88`.
+
+1. Print a flat checkerboard and measure one square in millimetres. Count **internal corners**, not squares: for a 10-by-7 square board, use `--cols 9 --rows 6`.
+2. With explicit permission from anyone visible, take at least eight distinct, sharp photos at the exact resolution and orientation you will use in the workbench. Fill different parts of the frame, vary distance, and tilt the board in different directions; keep all corners visible. Prefer more views and review them for blur or cropping. Keep photographs local.
+3. In an environment with OpenCV and NumPy installed, run:
+
+   ```sh
+   python3 scripts/calibrate-camera.py --cols 9 --rows 6 --square-mm 25 --output camera-calibration.json /path/to/photos/*.jpg
+   ```
+
+   Replace `25` with the measured square size. The command accepts 8–200 images, rejects exact duplicate files and mixed resolutions, and requires at least eight usable boards. It defaults to a maximum 1.5 pixel fit RMS, configurable with `--max-rms`. It refuses to overwrite an existing output file.
+4. Review `rmsPixels`, `perViewRmsPixels`, `coverage` and `warnings` in the JSON. A low training reprojection error alone does not prove accurate intrinsics; capture more varied views, inspect large per-view errors and validate on independently held-out images. Coverage warnings are simple heuristics, not a calibration-quality certificate.
+5. Open `/camera-workbench.html`, start the same camera at the same resolution, import the JSON and save it for that camera if desired. The workbench can project experimental marker axes over video. Check their alignment across independently recorded positions and rotations. Browser device IDs can change when permissions or site data change.
+
+For implementation details see the [OpenCV camera calibration tutorial](https://github.com/opencv/opencv/blob/5.x/doc/py_tutorials/py_calib3d/py_calibration/py_calibration.markdown). `tests/camera-calibration-offline.py` generates synthetic checkerboard views and projected points; it does not validate real hardware or prove readiness for gameplay. The browser capture wizard and automatic calibration collection remain unimplemented.

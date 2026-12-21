@@ -11,6 +11,7 @@ Current marker pose is 2D center, approximate radius and in-plane angle. New pri
 Separately, the workbench has an opt-in experimental square fiducial detector (`src/input/squareMarker.ts`). It identifies up to two printed 72 mm codes and returns four ordered image corners per marker. When matching external calibration is available, those corners feed independent pose filters. Duplicate visible IDs are not treated as separately identifiable tracks. This path is not connected to gameplay and its four-point estimate does not resolve planar ambiguity. Synthetic and rasterized-artwork tests are not physical-camera validation.
 The workbench retains the raw pose and separately exposes a quaternion-smoothed pose with a 300 ms marked hold and a conversion from camera (+X right, +Y down, +Z forward) to Three.js camera coordinates (+X right, +Y up, -Z forward). These are experimental diagnostics, not authoritative fighter movement.
 The workbench projects filtered marker-local axes through the imported camera intrinsics and distortion model onto its unmirrored preview. These overlays depend on the same experimental pose and calibration; they do not independently verify either.
+An optional offline OpenCV command estimates camera intrinsics from local checkerboard photos and exports workbench-compatible JSON. It is not bundled in the browser and does not perform camera capture. See `docs/CAMERA_CALIBRATION.md`.
 
 ## Vision model boundary
 

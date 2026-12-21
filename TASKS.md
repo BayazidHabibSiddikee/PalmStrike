@@ -46,7 +46,8 @@
 - [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity, validate with physical cameras and integrate with gameplay. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
-- [ ] Implement camera calibration collection and wizard; the diagnostic currently requires external calibration and manual point selection.
+- [x] Add an offline checkerboard calibration command producing workbench-compatible intrinsics, fit diagnostics and a no-overwrite output.
+- [ ] Implement an in-browser calibration collection wizard and validate intrinsics with held-out physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
