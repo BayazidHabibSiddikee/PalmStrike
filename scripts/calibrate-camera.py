@@ -27,12 +27,24 @@ def solve_calibration(object_points, image_points, image_size):
         projected, _ = cv.projectPoints(obj, rotation, translation, matrix, distortion)
         delta = observed.reshape(-1, 2) - projected.reshape(-1, 2)
         view_errors.append(float(np.sqrt(np.mean(np.sum(delta * delta, axis=1)))))
-    return {'width': image_size[0], 'height': image_size[1],
+    result = {'width': image_size[0], 'height': image_size[1],
             'fx': float(matrix[0, 0]), 'fy': float(matrix[1, 1]),
             'cx': float(matrix[0, 2]), 'cy': float(matrix[1, 2]),
             'k1': float(dist[0]), 'k2': float(dist[1]), 'p1': float(dist[2]),
             'p2': float(dist[3]), 'k3': float(dist[4]),
             'rmsPixels': float(rms), 'perViewRmsPixels': view_errors, 'views': len(view_errors)}
+    tilts = []
+    for obj in object_points:
+        found, rotation, _translation = cv.solvePnP(obj, image_points[len(tilts)], matrix, distortion, flags=cv.SOLVEPNP_ITERATIVE)
+        if not found:
+            raise ValueError('Could not estimate checkerboard orientation after calibration.')
+        rotation_matrix, _ = cv.Rodrigues(rotation)
+        normal = rotation_matrix[:, 2]
+        tilts.append(float(math.degrees(math.acos(float(np.clip(abs(normal[2]), 0, 1))))))
+    result['perViewTiltDegrees'] = tilts
+    result['tiltSpanDegrees'] = float(max(tilts) - min(tilts))
+    result['maximumTiltDegrees'] = float(max(tilts))
+    return result
 
 
 def calibrate(paths, cols, rows, square_mm, max_rms):
@@ -42,7 +54,7 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
         raise ValueError('Provide between 8 and 200 checkerboard images.')
     grid = np.zeros((rows * cols, 3), np.float32)
     grid[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000)
-    objects, observations, seen = [], [], set()
+    objects, observations, quality, seen = [], [], [], set()
     size = None
     rejected = 0
     for path in paths:
@@ -75,10 +87,21 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
                 raise ValueError('Near-duplicate checkerboard views detected; capture distinct positions and angles.')
         objects.append(grid.copy())
         observations.append(refined)
+        polygon = cv.convexHull(np.round(current_points).astype(np.int32))
+        mask = np.zeros(image.shape, np.uint8)
+        cv.fillConvexPoly(mask, polygon, 255)
+        laplacian = cv.Laplacian(image, cv.CV_64F, ksize=3)
+        _mean, deviation = cv.meanStdDev(laplacian, mask=mask)
+        board_mean = float(cv.mean(image, mask=mask)[0])
+        board_pixels = max(1, cv.countNonZero(mask))
+        clipped = cv.countNonZero(cv.bitwise_or(cv.inRange(image, 0, 4), cv.inRange(image, 251, 255)) & mask)
+        quality.append({'laplacianVariance': float(deviation[0, 0] ** 2),
+                        'meanLuminance': board_mean, 'clippedFraction': float(clipped / board_pixels)})
     if len(observations) < 8:
         raise ValueError(f'Only {len(observations)} usable views; at least 8 are required.')
     result = solve_calibration(objects, observations, size)
     result['rejectedViews'] = rejected
+    result['perViewQuality'] = quality
     bounds = [cv.boundingRect(points) for points in observations]
     centers_x = [(x + w / 2) / size[0] for x, y, w, h in bounds]
     centers_y = [(y + h / 2) / size[1] for x, y, w, h in bounds]
@@ -92,6 +115,14 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
         result['warnings'].append('Board centers cover a narrow image region; capture more positions.')
     if max(sizes) < min(sizes) * 1.2:
         result['warnings'].append('Board sizes vary little; capture views at different distances.')
+    if result['maximumTiltDegrees'] < 10:
+        result['warnings'].append('Detected boards show little perspective tilt; tilt the board in both directions.')
+    if result['tiltSpanDegrees'] < 8:
+        result['warnings'].append('Board tilt varies little across views; include both front-facing and angled views.')
+    if min(item['laplacianVariance'] for item in quality) < 18:
+        result['warnings'].append('At least one detected board has low Laplacian sharpness; inspect for blur or missed focus.')
+    if max(item['clippedFraction'] for item in quality) > 0.8:
+        result['warnings'].append('At least one board region has extensive near-black/white clipping; inspect exposure and glare.')
     if result['fx'] <= 0 or result['fy'] <= 0 or result['rmsPixels'] > max_rms:
         raise ValueError(f"Calibration rejected: RMS {result['rmsPixels']:.3f} px exceeds limit or focal lengths are invalid.")
     return result

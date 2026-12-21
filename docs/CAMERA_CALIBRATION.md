@@ -11,7 +11,7 @@ The workbench accepts intrinsics measured for the exact camera and resolution. T
    ```
 
    Replace `25` and `SESSION` with the values from the completed workbench wizard. The command accepts 8–200 images, rejects exact duplicate files, detected checkerboards whose corresponding corners differ by less than 1 pixel RMS, and mixed resolutions, and requires at least eight usable boards. This heuristic does not guarantee sufficient view diversity. It defaults to a maximum 1.5 pixel fit RMS, configurable with `--max-rms`. It refuses to overwrite an existing output file.
-4. Review `rmsPixels`, `perViewRmsPixels`, `coverage` and `warnings` in the JSON. A low training reprojection error alone does not prove accurate intrinsics; capture more varied views, inspect large per-view errors and validate on independently held-out images. Coverage warnings are simple heuristics, not a calibration-quality certificate.
+4. Review `rmsPixels`, `perViewRmsPixels`, `perViewQuality`, `perViewTiltDegrees`, `tiltSpanDegrees`, `coverage` and `warnings` in the JSON. The fitter detects and subpixel-refines corners, then estimates each board tilt from its solved pose. Sharpness, clipping and view-diversity warnings are heuristics. A low fit error alone does not prove accurate intrinsics; inspect individual views and validate on independently held-out images.
 5. Evaluate the saved intrinsics against separate held-out photos. The validator solves each board's pose independently with the supplied intrinsics and reports reprojection errors; it does not adjust or refit those intrinsics:
 
    ```sh

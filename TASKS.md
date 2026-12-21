@@ -50,6 +50,7 @@
 - [x] Reject near-identical detected checkerboard views even when their image bytes differ.
 - [x] Provide explicit local full-resolution checkerboard frame capture in the workbench for the offline calibrator.
 - [x] Add a no-refit held-out checkerboard calibration evaluator with per-view and aggregate reprojection reporting.
+- [x] Add offline per-board sharpness, brightness/clipping, image coverage and solved tilt-diversity diagnostics.
 - [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.
 - [x] Add objective frame sharpness, brightness/clipping diagnostics and near-duplicate capture rejection with an explicit manual override.
 - [ ] Automatically detect checkerboard corners in the live browser preview, refine them to subpixel precision and estimate pose/diversity before capture.

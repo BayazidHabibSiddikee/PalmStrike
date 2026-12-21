@@ -92,6 +92,10 @@ class CalibrationTests(unittest.TestCase):
             self.assertGreaterEqual(result['views'], 8)
             self.assertLess(result['rmsPixels'], 1.5)
             self.assertLess(abs(result['fx'] - 620), 80)
+            self.assertEqual(len(result['perViewQuality']), result['views'])
+            self.assertTrue(all({'laplacianVariance', 'meanLuminance', 'clippedFraction'} <= view.keys() for view in result['perViewQuality']))
+            self.assertGreater(result['maximumTiltDegrees'], 10)
+            self.assertGreater(result['tiltSpanDegrees'], 8)
             duplicate = Path(directory) / 'reencoded.png'
             self.assertTrue(cv.imwrite(str(duplicate), cv.imread(str(paths[0])), [cv.IMWRITE_PNG_COMPRESSION, 9]))
             self.assertNotEqual(paths[0].read_bytes(), duplicate.read_bytes())
