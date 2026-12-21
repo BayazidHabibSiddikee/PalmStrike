@@ -64,7 +64,7 @@ export function evaluateTrackingFixture(value:unknown,matchRadius=0.08):Tracking
   const assignments=new Map<string,{trackId:number;wasMissing:boolean}>(),latency:number[]=[],intervals:number[]=[];
   for(let frameIndex=0;frameIndex<fixture.frames.length;frameIndex++){
     const frame=fixture.frames[frameIndex];
-    if(!frame||!finite(frame.timestampMs)||frame.timestampMs<lastTimestamp||!Number.isInteger(frame.sourceFrameIndex)||frame.sourceFrameIndex<0||
+    if(!frame||!finite(frame.timestampMs)||frame.timestampMs<lastTimestamp||!Number.isSafeInteger(frame.sourceFrameIndex)||frame.sourceFrameIndex<0||
       !Array.isArray(frame.expected)||!Array.isArray(frame.detections)||frame.expected.length>MAX_TARGETS||frame.detections.length>MAX_TARGETS||
       (frame.processingMs!==undefined&&(!finite(frame.processingMs)||frame.processingMs<0)))throw new Error(`Invalid tracking frame ${frameIndex}.`);
     if(previousIndex>=0){if(frame.sourceFrameIndex<=previousIndex)throw new Error(`Source frame indices must increase at frame ${frameIndex}.`);sourceFrameGaps+=Math.max(0,frame.sourceFrameIndex-previousIndex-1);}
@@ -77,7 +77,7 @@ export function evaluateTrackingFixture(value:unknown,matchRadius=0.08):Tracking
       ids.add(target.id);
     }
     for(const detection of frame.detections){
-      if(!detection||!Number.isInteger(detection.trackId)||detection.trackId<0||tracks.has(detection.trackId)||!finite(detection.x)||!finite(detection.y)||
+      if(!detection||!Number.isSafeInteger(detection.trackId)||detection.trackId<0||tracks.has(detection.trackId)||!finite(detection.x)||!finite(detection.y)||
         detection.x<0||detection.x>1||detection.y<0||detection.y>1||
         (detection.confidence!==undefined&&(!finite(detection.confidence)||detection.confidence<0||detection.confidence>1)))
         throw new Error(`Invalid or duplicate detection at frame ${frameIndex}.`);

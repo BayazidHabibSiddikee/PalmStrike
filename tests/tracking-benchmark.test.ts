@@ -32,6 +32,7 @@ test('unmatched extra tracks count as false positives and invalid fixtures are r
     detections:[{trackId:1,x:0.1,y:0.1},{trackId:2,x:0.9,y:0.9}]}]});
   assert.equal(result.falsePositive,1);assert.equal(result.precision,0.5);
   assert.throws(()=>evaluateTrackingFixture({version:1,frames:[{timestampMs:0,sourceFrameIndex:0,expected:[],detections:[{trackId:1,x:2,y:0}]}]}),/Invalid or duplicate detection/);
+  assert.throws(()=>evaluateTrackingFixture({version:1,frames:[{timestampMs:0,sourceFrameIndex:Number.MAX_SAFE_INTEGER+1,expected:[],detections:[]}]}),/Invalid tracking frame/);
   assert.throws(()=>evaluateTrackingFixture({version:2,frames:[]}),/version/);
   assert.throws(()=>evaluateTrackingFixture({version:1,frames:[{timestampMs:1,sourceFrameIndex:2,expected:[],detections:[]},{timestampMs:1,sourceFrameIndex:2,expected:[],detections:[]}]}),/increase/);
   const empty=evaluateTrackingFixture({version:1,frames:[{timestampMs:0,sourceFrameIndex:0,expected:[],detections:[]}]});
