@@ -1,0 +1,28 @@
+# Annotated replay tracking benchmark
+
+Use the offline evaluator to compare detector output with a locally annotated replay. It reads only the supplied JSON and prints an aggregate report; it does not open a camera, read a video, upload data, or train a model.
+
+```sh
+npm run benchmark:tracking -- camera-tracking-fixture.json --match-radius 0.08
+```
+
+Coordinates are normalized to the unmirrored frame (`0` to `1`). Expected target IDs must remain stable across the replay. `sourceFrameIndex` is the monotonically increasing frame number from the recorded/replayed source; gaps report source frames absent from the annotations. This is not proof that a camera sensor dropped those frames. Detection `trackId` values are the IDs emitted by the tracker. Processing latency is optional and should come from the same measured processing boundary for every frame.
+
+```json
+{
+  "version": 1,
+  "frames": [
+    {
+      "timestampMs": 0,
+      "sourceFrameIndex": 100,
+      "expected": [{ "id": "left-marker", "x": 0.31, "y": 0.54 }],
+      "detections": [{ "trackId": 7, "x": 0.32, "y": 0.54, "confidence": 0.91 }],
+      "processingMs": 4.8
+    }
+  ]
+}
+```
+
+The evaluator reports visible-target matches, misses, false positives, precision/recall, track-ID changes after geometric assignment, reacquisitions, source-frame index gaps, median/p95 processing time, and median callback rate. IDs are matched by maximum-cardinality assignment within the configured normalized distance before identity continuity is scored. Empty precision/recall denominators are `null`. Fixtures are bounded to 30,000 frames and eight expected targets/detections per frame; the CLI caps input files at 64 MiB.
+
+Metrics are only as valid as the annotations, coordinate convention, and timing boundary. Markers that overlap within the match radius can still make identity evaluation ambiguous. Use reviewed annotations and preserve source-frame indices when building physical-camera replay sets. Synthetic tests verify evaluator behavior; no physical-camera accuracy or performance result is implied.
