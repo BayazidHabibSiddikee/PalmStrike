@@ -67,7 +67,8 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] When matching intrinsics are loaded, sample a spread 3×3 grid of detected checkerboard corners and report metric translation, estimated tilt and reprojection error in the workbench and benchmark export. This is conditional on existing intrinsics and inherits the experimental planar solver's ambiguity limitations.
 - [x] Cross-check live nine-point checkerboard pose and tilt spread against independent OpenCV PnP across nine identical distorted synthetic views, comparing translation, orientation and reprojection error.
 - [x] Track live checkerboard views using solved metric translation and full rotation-matrix differences when matching intrinsics are available; gate automatic capture on a valid pose and assess final position, distance and tilt spread. Retain image-space fallback for first-time calibration without intrinsics.
-- [ ] Compare live calibrated pose diversity against independently fitted OpenCV per-view poses and validate all calibration stages using physical-camera recordings.
+- [x] Compare live calibrated checkerboard pose and tilt diversity against independently fitted OpenCV poses across nine identical distorted synthetic views; translation, orientation, reprojection and tilt-span tolerances pass. This is algorithm cross-validation, not camera validation.
+- [ ] Validate all calibration stages and live-versus-OpenCV pose diversity using physical-camera recordings.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
 - [ ] Review third-party AdSense and Google Fonts loading against the product privacy and consent policy.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
