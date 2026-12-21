@@ -6,7 +6,7 @@ export interface CameraCalibration {
 }
 
 export function validCalibration(c: CameraCalibration): boolean {
-  return Object.values(c).every(Number.isFinite) && Number.isInteger(c.width) &&
+  return [c.width,c.height,c.fx,c.fy,c.cx,c.cy,c.k1,c.k2,c.p1,c.p2,c.k3].every(Number.isFinite) && Number.isInteger(c.width) &&
     Number.isInteger(c.height) && c.width > 0 && c.height > 0 && c.fx > 0 && c.fy > 0;
 }
 

@@ -1,6 +1,8 @@
 import { MarkerDetector } from './input/weaponMarker.ts';
 import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/handMapping.ts';
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
+import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
+import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -16,9 +18,13 @@ let handResult:ReturnType<HandLandmarker['detectForVideo']> | undefined;
 let previousHands:Partial<Record<AnatomicalHandSide,number>>={};
 let stream:MediaStream | undefined, recorder:MediaRecorder | undefined, sourceUrl:string | undefined, downloadUrl:string | undefined;
 let animation=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, started=0, processing=0, maxProcessing=0;
+let calibration:CameraCalibration | undefined, pose:PlanarPose | null=null, frozen=false;
+let selected:Array<{x:number;y:number}>=[];
+const poseStatus=el<HTMLElement>('pose-status');
 
 function stop():void {
   generation++;
+  frozen=false;selected=[];pose=null;
   handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
   handToggle.checked=false; handToggle.disabled=false; previousHands={};
   cancelAnimationFrame(animation);
@@ -29,9 +35,9 @@ function stop():void {
   record.disabled=true; endRecord.disabled=true;
 }
 function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; started=performance.now(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
-function metrics() { return {frames, elapsedSeconds:(performance.now()-started)/1000, processedFps:frames/Math.max(0.001,(performance.now()-started)/1000), trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics}; }
+function metrics() { return {frames, elapsedSeconds:(performance.now()-started)/1000, processedFps:frames/Math.max(0.001,(performance.now()-started)/1000), trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose}; }
 function tick():void {
-  if(video.readyState>=2 && video.currentTime!==lastTime) {
+  if(!frozen && video.readyState>=2 && video.currentTime!==lastTime) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const points=detector.detectAll(ctx.getImageData(0,0,320,240).data,2);
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
@@ -87,6 +93,29 @@ el<HTMLButtonElement>('camera').onclick=async()=>{
   catch(e) { if(request===generation){stop();status.textContent=`Camera unavailable: ${e instanceof Error?e.message:String(e)}`;} }
 };
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
+el<HTMLInputElement>('calibration').onchange=async e=>{
+  const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;
+  if(!f)return;
+  try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}.`; }
+  catch(error){poseStatus.textContent=`Calibration rejected: ${String(error)}`;}
+};
+el<HTMLButtonElement>('freeze').onclick=()=>{if(video.readyState<2){poseStatus.textContent='Start a video first.';return;}frozen=true;selected=[];pose=null;poseStatus.textContent='Select four square corners in marker order.';};
+el<HTMLButtonElement>('resume').onclick=()=>{frozen=false;selected=[];pose=null;lastTime=-1;poseStatus.textContent='Preview resumed.';};
+el<HTMLButtonElement>('clear-points').onclick=()=>{selected=[];pose=null;poseStatus.textContent='Freeze a new frame to select corners again.';frozen=false;lastTime=-1;};
+canvas.addEventListener('click',event=>{
+  if(!frozen || selected.length>=4)return;
+  const rect=canvas.getBoundingClientRect();selected.push({x:(event.clientX-rect.left)*320/rect.width,y:(event.clientY-rect.top)*240/rect.height});
+  const p=selected[selected.length-1];ctx.fillStyle='#ffdf55';ctx.beginPath();ctx.arc(p.x,p.y,3,0,2*Math.PI);ctx.fill();
+  if(selected.length<4){poseStatus.textContent=`Selected ${selected.length}/4 corners.`;return;}
+  const size=Number(el<HTMLInputElement>('marker-size').value)/1000;
+  if(!calibration || calibration.width!==video.videoWidth || calibration.height!==video.videoHeight || !Number.isFinite(size) || size<0.001 || size>1){poseStatus.textContent='Calibration must match the video resolution and size must be 1–1000 mm.';return;}
+  const sx=320/calibration.width,sy=240/calibration.height;
+  const scaled={...calibration,width:320,height:240,fx:calibration.fx*sx,fy:calibration.fy*sy,cx:calibration.cx*sx,cy:calibration.cy*sy};
+  const h=size/2, corners=[[-h,-h],[h,-h],[h,h],[-h,h]];
+  pose=estimatePlanarPose(scaled,selected.map((point,i)=>({objectX:corners[i][0],objectY:corners[i][1],pixelX:point.x,pixelY:point.y})));
+  poseStatus.textContent=pose?`Experimental estimate (metres): ${pose.translation.map(v=>v.toFixed(3)).join(', ')}; reprojection RMS ${pose.reprojectionErrorPx.toFixed(2)} px. Planar ambiguity is unresolved.`:'Pose rejected. Check calibration, corner order and marker dimensions.';
+  display.textContent=JSON.stringify(metrics(),null,2);
+});
 file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();}catch(e){status.textContent=`Cannot play video: ${String(e)}`;} };
 video.addEventListener('ended',()=>{cancelAnimationFrame(animation);status.textContent='Replay finished.';});
 record.onclick=()=>{

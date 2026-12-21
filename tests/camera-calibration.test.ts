@@ -17,6 +17,7 @@ test('calibrated projection and distortion inversion round trip camera rays', ()
 
 test('invalid calibration and points behind the camera are rejected', () => {
   assert.equal(validCalibration({ ...calibration, fx: 0 }), false);
+  assert.equal(validCalibration({ width: 640, height: 480, fx: 600, fy: 610 } as typeof calibration), false);
   assert.equal(projectCameraPoint(calibration, 0, 0, -1), null);
   assert.equal(cameraRay(calibration, NaN, 1), null);
 });

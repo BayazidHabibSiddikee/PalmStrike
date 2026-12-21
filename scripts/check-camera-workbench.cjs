@@ -22,6 +22,19 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.locator('summary').click();
+    await page.setInputFiles('#calibration', { name: 'calibration.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({width:320,height:240,fx:300,fy:300,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0})) });
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
+    await page.click('#freeze');
+    await page.locator('#view').scrollIntoViewIfNeeded();
+    for (const [x,y] of [[140,100],[180,100],[180,140],[140,140]]) {
+      const box=await page.locator('#view').boundingBox();
+      await page.mouse.click(box.x + x * box.width / 320, box.y + y * box.height / 240);
+    }
+    await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('reprojection RMS'));
+    const pose = await page.locator('#pose-status').textContent();
+    if (!pose.includes('0.750')) throw new Error('Unexpected synthetic pose: ' + pose);
+    await page.click('#resume');
     await page.check('#hands');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').handInferenceFrames >= 1, null, { timeout: 120000 });
     await page.uncheck('#hands');
