@@ -19,6 +19,14 @@ validation_spec.loader.exec_module(validation)
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_held_out_gate_rejects_single_bad_view_even_when_pooled_error_passes(self):
+        summary = validation.summarize_errors([0.1] * 10 + [2.2], 1.5, 2.0)
+        self.assertLess(summary['rmsPixels'], summary['thresholdPixels'])
+        self.assertGreater(summary['maxRmsPixels'], summary['maxViewThresholdPixels'])
+        self.assertFalse(summary['passed'])
+        clean = validation.summarize_errors([0.1, 0.2, 0.3], 1.5, 2.0)
+        self.assertTrue(clean['passed'])
+
     def test_offline_quality_report_requires_both_position_axes(self):
         horizontal_only = calibration.calibration_coverage_warnings({
             'centerSpanX': 0.4, 'centerSpanY': 0.02,

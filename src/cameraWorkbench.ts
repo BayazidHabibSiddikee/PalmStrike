@@ -320,7 +320,7 @@ calibrationReportInput.onchange=async()=>{
   try{
     const report=readCalibrationErrorReport(JSON.parse(await file.text()));
     const statusText=report.kind==='held-out'
-      ?`Held-out ${report.passed?'PASS':'FAIL'} · pooled RMS ${report.rmsPixels.toFixed(3)} px against ${report.thresholdPixels!.toFixed(3)} px threshold.`
+      ?`Held-out ${report.passed?'PASS':'FAIL'} · pooled RMS ${report.rmsPixels.toFixed(3)} px against ${report.thresholdPixels!.toFixed(3)} px threshold${report.maxViewThresholdPixels===null?'':` · worst-view limit ${report.maxViewThresholdPixels.toFixed(3)} px`}.`
       :`Calibration fit · RMS ${report.rmsPixels.toFixed(3)} px.`;
     const overlapText=report.sourceOverlapCheck==='verified'?'Source-frame overlap checked.':
       report.sourceOverlapCheck==='unavailable for legacy calibration profile'?'Source-frame overlap unverified (legacy profile).':'';
@@ -331,7 +331,7 @@ calibrationReportInput.onchange=async()=>{
       const row=document.createElement('li'),label=document.createElement('span'),bar=document.createElement('span');
       label.textContent=`View ${index+1}: ${error.toFixed(3)} px `;
       bar.setAttribute('aria-hidden','true');bar.style.display='inline-block';bar.style.height='0.7em';bar.style.marginInlineStart='0.5em';
-      bar.style.width=`${Math.max(1,100*error/scale)}%`;bar.style.backgroundColor=report.thresholdPixels!==null&&error>report.thresholdPixels?'#c84f4f':'#4c9b75';
+      bar.style.width=`${Math.max(1,100*error/scale)}%`;bar.style.backgroundColor=(report.maxViewThresholdPixels??report.thresholdPixels)!==null&&error>(report.maxViewThresholdPixels??report.thresholdPixels)!?'#c84f4f':'#4c9b75';
       row.append(label,bar);list.append(row);
     }
     calibrationReportView.append(list);

@@ -128,10 +128,11 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Calibration loaded'));
     const report={name:'held-out-report.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
       width:320,height:240,views:3,rmsPixels:0.72,medianRmsPixels:0.61,p95RmsPixels:0.91,maxRmsPixels:0.95,
-      thresholdPixels:1.5,passed:true,sourceOverlapCheck:'verified',perViewRmsPixels:[0.42,0.95,0.61],rejectedViews:[],
+      thresholdPixels:1.5,maxViewThresholdPixels:1.0,passed:true,sourceOverlapCheck:'verified',perViewRmsPixels:[0.42,0.95,0.61],rejectedViews:[],
     }))};
     await page.setInputFiles('#calibration-report',report);
     await page.waitForFunction(()=>document.querySelector('#calibration-report-status').textContent.includes('Held-out PASS') &&
+      document.querySelector('#calibration-report-status').textContent.includes('worst-view limit 1.000 px') &&
       document.querySelector('#calibration-report-status').textContent.includes('Source-frame overlap checked') &&
       document.querySelectorAll('#calibration-report-view ol li').length===3);
     if(await page.locator('#calibration-report-view ol li').count()!==3)

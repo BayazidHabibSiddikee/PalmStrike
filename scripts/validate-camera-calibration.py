@@ -32,11 +32,23 @@ def load_calibration(path):
     return (width, height), matrix, distortion, set(source_hashes or [])
 
 
-def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views):
+def summarize_errors(errors, max_rms, max_view_rms):
+    if not errors or any(not math.isfinite(error) or error < 0 for error in errors):
+        raise ValueError('Held-out reprojection errors must be finite and non-negative.')
+    if not math.isfinite(max_rms) or max_rms <= 0 or not math.isfinite(max_view_rms) or max_view_rms <= 0:
+        raise ValueError('Pooled and per-view RMS thresholds must be positive.')
+    pooled = float(np.sqrt(np.mean(np.square(errors))))
+    maximum = float(max(errors))
+    return {'medianRmsPixels': float(np.median(errors)), 'p95RmsPixels': float(np.percentile(errors, 95)),
+            'maxRmsPixels': maximum, 'rmsPixels': pooled, 'thresholdPixels': max_rms,
+            'maxViewThresholdPixels': max_view_rms, 'passed': pooled <= max_rms and maximum <= max_view_rms}
+
+
+def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views, max_view_rms=3.0):
     if not 3 <= cols <= 50 or not 3 <= rows <= 50 or not math.isfinite(square_mm) or square_mm <= 0:
         raise ValueError('Checkerboard dimensions must be 3–50 and square size must be positive.')
-    if not math.isfinite(max_rms) or max_rms <= 0 or not 3 <= min_views <= 200:
-        raise ValueError('RMS threshold must be positive and minimum views must be 3–200.')
+    if not math.isfinite(max_rms) or max_rms <= 0 or not math.isfinite(max_view_rms) or max_view_rms <= 0 or not 3 <= min_views <= 200:
+        raise ValueError('RMS thresholds must be positive and minimum views must be 3–200.')
     resolution, matrix, distortion, source_hashes = load_calibration(calibration_path)
     grid = np.zeros((rows * cols, 3), np.float32)
     grid[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000)
@@ -70,12 +82,10 @@ def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views)
         errors.append(rms)
     if len(views) < min_views:
         raise ValueError(f'Only {len(views)} usable held-out views; at least {min_views} are required.')
-    pooled = float(np.sqrt(np.mean(np.square(errors))))
+    summary = summarize_errors(errors, max_rms, max_view_rms)
     result = {'width': resolution[0], 'height': resolution[1], 'views': len(views),
               'rejectedViews': rejected, 'perViewRmsPixels': errors,
-              'medianRmsPixels': float(np.median(errors)), 'p95RmsPixels': float(np.percentile(errors, 95)),
-              'maxRmsPixels': float(max(errors)), 'rmsPixels': pooled,
-              'thresholdPixels': max_rms, 'passed': pooled <= max_rms,
+              **summary,
               'method': 'independent checkerboard pose solve and reprojection; intrinsics were not refit',
               'sourceOverlapCheck': 'verified' if source_hashes else 'unavailable for legacy calibration profile'}
     return result
@@ -88,12 +98,13 @@ def main():
     parser.add_argument('--rows', type=int, required=True)
     parser.add_argument('--square-mm', type=float, required=True)
     parser.add_argument('--max-rms', type=float, default=1.5)
+    parser.add_argument('--max-view-rms', type=float, default=3.0, help='Maximum permitted RMS for any single held-out view')
     parser.add_argument('--min-views', type=int, default=3)
     parser.add_argument('--output', type=Path, help='Optional new JSON report path; existing files are not overwritten')
     parser.add_argument('images', nargs='+', type=Path, help='Independent local held-out checkerboard photos')
     args = parser.parse_args()
     try:
-        result = evaluate(args.images, args.calibration, args.cols, args.rows, args.square_mm, args.max_rms, args.min_views)
+        result = evaluate(args.images, args.calibration, args.cols, args.rows, args.square_mm, args.max_rms, args.min_views, args.max_view_rms)
         if args.output:
             with args.output.open('x', encoding='utf-8') as file:
                 json.dump(result, file, indent=2, allow_nan=False)

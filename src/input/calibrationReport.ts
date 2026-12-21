@@ -5,6 +5,7 @@ export interface CalibrationErrorReport {
   p95RmsPixels: number;
   maxRmsPixels: number;
   thresholdPixels: number | null;
+  maxViewThresholdPixels: number | null;
   passed: boolean | null;
   sourceOverlapCheck: 'verified' | 'unavailable for legacy calibration profile' | null;
   perViewRmsPixels: number[];
@@ -35,6 +36,9 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
   const heldOut = typeof data.passed === 'boolean' && finiteNonNegative(data.thresholdPixels);
   if (data.passed !== undefined && !heldOut) throw new Error('Held-out report threshold and pass state are invalid.');
   if (data.thresholdPixels !== undefined && !heldOut) throw new Error('Report threshold is invalid.');
+  if (data.maxViewThresholdPixels !== undefined && (!heldOut || !finiteNonNegative(data.maxViewThresholdPixels) || data.maxViewThresholdPixels <= 0)) {
+    throw new Error('Report per-view threshold is invalid.');
+  }
   const sourceOverlapCheck = data.sourceOverlapCheck;
   if (sourceOverlapCheck !== undefined && sourceOverlapCheck !== 'verified' &&
       sourceOverlapCheck !== 'unavailable for legacy calibration profile') {
@@ -51,6 +55,7 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
     p95RmsPixels: finiteNonNegative(data.p95RmsPixels) ? data.p95RmsPixels : percentile(sorted, 0.95),
     maxRmsPixels: finiteNonNegative(data.maxRmsPixels) ? data.maxRmsPixels : sorted[sorted.length - 1],
     thresholdPixels: heldOut ? data.thresholdPixels as number : null,
+    maxViewThresholdPixels: heldOut && finiteNonNegative(data.maxViewThresholdPixels) ? data.maxViewThresholdPixels : null,
     passed: heldOut ? data.passed as boolean : null,
     sourceOverlapCheck: sourceOverlapCheck === undefined ? null : sourceOverlapCheck,
     perViewRmsPixels: [...perView],

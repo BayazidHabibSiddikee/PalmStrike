@@ -19,8 +19,17 @@ test('held-out report preserves its threshold and evaluation result', () => {
   });
   assert.equal(report.kind, 'held-out');
   assert.equal(report.thresholdPixels, 1.5);
+  assert.equal(report.maxViewThresholdPixels, null,'older held-out reports stay readable');
   assert.equal(report.passed, true);
   assert.equal(report.sourceOverlapCheck, 'verified');
+});
+
+test('held-out report validates and preserves the independent per-view error ceiling',()=>{
+  const report=readCalibrationErrorReport({rmsPixels:0.8,medianRmsPixels:0.2,p95RmsPixels:1.8,maxRmsPixels:2.2,
+    thresholdPixels:1.5,maxViewThresholdPixels:2,passed:false,perViewRmsPixels:[0.1,2.2]});
+  assert.equal(report.maxViewThresholdPixels,2);
+  assert.equal(report.passed,false);
+  assert.throws(()=>readCalibrationErrorReport({rmsPixels:0.8,perViewRmsPixels:[0.1],thresholdPixels:1.5,passed:true,maxViewThresholdPixels:0}),/per-view threshold/);
 });
 
 test('malformed or oversized calibration reports are rejected', () => {
