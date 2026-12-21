@@ -12,5 +12,6 @@ Arena admission limits are implemented; staging bindings, shared-network validat
 An initial planar pose estimate is available for explicit correspondences; robust fitting, ambiguity handling and integration remain outstanding.
 
 A separate local camera workbench supports explicit video recording and replay with marker detection; calibration and richer tracking diagnostics remain open.
+The workbench can optionally load the bundled hand model and overlay anatomical hand skeletons; it samples hand inference at most ten times per second.
 
 Evidence and known limits are tracked in `TASKS.md`, `PROGRESS.md`, and `KNOWN_ISSUES.md`.

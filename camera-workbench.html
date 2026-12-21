@@ -4,5 +4,6 @@
 <body><h1>Camera workbench</h1><p>Test marker detection locally. Recordings are made only when you press Record and stay in this browser until you save them.</p>
 <button id="camera">Start camera</button><button id="stop">Stop</button><label>Replay local video <input id="file" type="file" accept="video/*"></label>
 <button id="record" disabled>Record</button><button id="end-record" disabled>Stop recording</button><a id="download" hidden>Save recording</a><button id="export">Export metrics</button>
+<label><input id="hands" type="checkbox"> Show hand skeletons (loads hand tracking model)</label>
 <p id="status" role="status">Choose a camera or local video.</p><video id="video" playsinline muted></video><canvas id="view" width="320" height="240" aria-label="Camera preview with marker detections"></canvas><pre id="metrics"></pre>
 <p><a href="/">Back to game</a></p><script type="module" src="/src/cameraWorkbench.ts"></script></body></html>

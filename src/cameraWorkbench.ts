@@ -1,4 +1,6 @@
 import { MarkerDetector } from './input/weaponMarker.ts';
+import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/handMapping.ts';
+import type { HandLandmarker } from '@mediapipe/tasks-vision';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video=el<HTMLVideoElement>('video'), canvas=el<HTMLCanvasElement>('view');
@@ -7,11 +9,18 @@ const status=el<HTMLElement>('status'), display=el<HTMLElement>('metrics');
 const record=el<HTMLButtonElement>('record'), endRecord=el<HTMLButtonElement>('end-record');
 const download=el<HTMLAnchorElement>('download'), file=el<HTMLInputElement>('file');
 const detector=new MarkerDetector(320,240);
+const handToggle=el<HTMLInputElement>('hands');
+const edges: Array<[number,number]> = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+let handModel:HandLandmarker | undefined, handGeneration=0, lastHandMs=-Infinity, handInferenceFrames=0;
+let handResult:ReturnType<HandLandmarker['detectForVideo']> | undefined;
+let previousHands:Partial<Record<AnatomicalHandSide,number>>={};
 let stream:MediaStream | undefined, recorder:MediaRecorder | undefined, sourceUrl:string | undefined, downloadUrl:string | undefined;
 let animation=0, generation=0, lastTime=-1, frames=0, losses=0, visible=false, started=0, processing=0, maxProcessing=0;
 
 function stop():void {
   generation++;
+  handGeneration++; handModel?.close(); handModel=undefined; handResult=undefined;
+  handToggle.checked=false; handToggle.disabled=false; previousHands={};
   cancelAnimationFrame(animation);
   if(recorder && recorder.state!=='inactive') recorder.stop();
   stream?.getTracks().forEach(track=>track.stop()); stream=undefined;
@@ -19,14 +28,33 @@ function stop():void {
   if(sourceUrl) URL.revokeObjectURL(sourceUrl); sourceUrl=undefined;
   record.disabled=true; endRecord.disabled=true;
 }
-function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; started=performance.now(); }
-function metrics() { return {frames, elapsedSeconds:(performance.now()-started)/1000, processedFps:frames/Math.max(0.001,(performance.now()-started)/1000), trackingLosses:losses, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics}; }
+function reset():void { lastTime=-1; frames=0; losses=0; visible=false; processing=0; maxProcessing=0; started=performance.now(); lastHandMs=-Infinity; handInferenceFrames=0; handResult=undefined; previousHands={}; }
+function metrics() { return {frames, elapsedSeconds:(performance.now()-started)/1000, processedFps:frames/Math.max(0.001,(performance.now()-started)/1000), trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics}; }
 function tick():void {
   if(video.readyState>=2 && video.currentTime!==lastTime) {
     lastTime=video.currentTime; ctx.drawImage(video,0,0,320,240);
     const points=detector.detectAll(ctx.getImageData(0,0,320,240).data,2);
     const ms=detector.metrics.durationMs; processing+=ms; maxProcessing=Math.max(maxProcessing,ms); frames++;
     if(visible && !points.length) losses++; visible=points.length>0;
+    if(handModel && handToggle.checked && performance.now()-lastHandMs>=100) {
+      lastHandMs=performance.now();
+      try { handResult=handModel.detectForVideo(video,lastHandMs); handInferenceFrames++; }
+      catch(e) { handToggle.checked=false; handResult=undefined; status.textContent=`Hand tracking failed: ${String(e)}`; }
+    }
+    if(handResult && handToggle.checked) {
+      const hands=handResult.landmarks.map((lm,i)=>({lm,classification:handResult?.handedness[i]?.[0]}))
+        .filter(h=>h.lm.length===21 && h.classification && h.classification.score>=0.55 && /^(left|right)$/i.test(h.classification.categoryName));
+      const sides=assignAnatomicalHandSides(hands.map(h=>h.classification!.categoryName),hands.map(h=>1-h.lm[9].x),previousHands);
+      const next:Partial<Record<AnatomicalHandSide,number>>={};
+      hands.forEach((hand,i)=>{
+        const side=sides[i]; if(!side)return;
+        next[side]=1-hand.lm[9].x;
+        ctx.strokeStyle=side==='left'?'#ffbc69':'#82c8ff';ctx.lineWidth=2;ctx.beginPath();
+        for(const [a,b] of edges){ctx.moveTo(hand.lm[a].x*320,hand.lm[a].y*240);ctx.lineTo(hand.lm[b].x*320,hand.lm[b].y*240);}ctx.stroke();
+        ctx.fillStyle=ctx.strokeStyle;ctx.font='12px sans-serif';ctx.fillText(`${side} ${(hand.classification!.score).toFixed(2)}`,hand.lm[0].x*320,hand.lm[0].y*240);
+      });
+      previousHands=next;
+    }
     for(const p of points) {
       const x=(1-p.x)*320,y=p.y*240,r=p.radius*320;
       ctx.strokeStyle='#00ffb3';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x,y,r,(p.radiusY??p.radius)*240,0,0,2*Math.PI);ctx.stroke();
@@ -37,6 +65,22 @@ function tick():void {
   animation=requestAnimationFrame(tick);
 }
 async function play():Promise<void> { reset(); await video.play(); status.textContent='Processing frames locally.'; animation=requestAnimationFrame(tick); }
+handToggle.onchange=async()=>{
+  const request=++handGeneration;
+  if(!handToggle.checked){handResult=undefined;previousHands={};handModel?.close();handModel=undefined;return;}
+  handToggle.disabled=true;status.textContent='Loading hand tracking model…';
+  try {
+    const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision');
+    const vision=await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+    const options={runningMode:'VIDEO' as const,numHands:2,minHandDetectionConfidence:0.55,minHandPresenceConfidence:0.55,minTrackingConfidence:0.5};
+    let model:HandLandmarker;
+    try { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:'/mediapipe/hand_landmarker.task',delegate:'GPU'}}); }
+    catch { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:'/mediapipe/hand_landmarker.task',delegate:'CPU'}}); }
+    if(request!==handGeneration){model.close();return;}
+    handModel=model;lastHandMs=-Infinity;status.textContent='Hand tracking ready.';
+  } catch(e) { if(request===handGeneration){handToggle.checked=false;status.textContent=`Hand tracking unavailable: ${String(e)}`;} }
+  finally { if(request===handGeneration)handToggle.disabled=false; }
+};
 el<HTMLButtonElement>('camera').onclick=async()=>{
   stop(); const request=generation; status.textContent='Requesting camera access…';
   try { const acquired=await navigator.mediaDevices.getUserMedia({video:true,audio:false});if(request!==generation){acquired.getTracks().forEach(track=>track.stop());return;} stream=acquired;video.srcObject=stream;await play();if(request===generation)record.disabled=typeof MediaRecorder==='undefined'; }
@@ -56,4 +100,4 @@ record.onclick=()=>{
 };
 endRecord.onclick=()=>{if(recorder?.state==='recording')recorder.stop();};
 el<HTMLButtonElement>('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(metrics(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='palmstrike-camera-metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-window.addEventListener('pagehide',()=>{stop();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
+window.addEventListener('pagehide',()=>{stop();handGeneration++;handModel?.close();handModel=undefined;if(downloadUrl)URL.revokeObjectURL(downloadUrl);});

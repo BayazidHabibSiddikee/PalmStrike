@@ -6,7 +6,7 @@ const { join } = require('node:path');
 
 async function check() {
   const directory = await mkdtemp(join(tmpdir(), 'palmstrike-workbench-'));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   try {
     const page = await browser.newPage({ acceptDownloads: true });
     const errors = [];
@@ -22,6 +22,9 @@ async function check() {
     await page.goto((process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173') + '/camera-workbench.html');
     await page.click('#camera');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
+    await page.check('#hands');
+    await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').handInferenceFrames >= 1, null, { timeout: 120000 });
+    await page.uncheck('#hands');
     await page.click('#record'); await page.waitForTimeout(1200); await page.click('#end-record');
     await page.waitForSelector('#download:visible');
     const pending = page.waitForEvent('download'); await page.click('#download');
