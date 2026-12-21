@@ -10,7 +10,7 @@
 Arena admission limits are implemented; staging bindings, shared-network validation and deployment remain open. Camera calibration math is a foundation only: capture calibration, reliable correspondences, 6DoF solving and local replay remain to be implemented and validated.
 
 An initial planar pose estimate is available for explicit correspondences, with bounded outlier consensus when at least six points are supplied. Ambiguity handling, real-world validation and integration remain outstanding.
-The workbench can import externally measured intrinsics and estimate a pose from manually selected corners or an experimental square marker. Robust automatic tracking and a calibration wizard remain open.
+The workbench can import externally measured intrinsics and estimate a pose from manually selected corners or an experimental square marker. Corner extraction now covers diagonal synthetic rotations; robust automatic tracking and a calibration wizard remain open.
 Imported calibration can be saved and reset locally per camera and capture resolution; recorded video requires an explicit calibration import.
 
 A separate local camera workbench supports explicit video recording and replay with marker detection; calibration and richer tracking diagnostics remain open.

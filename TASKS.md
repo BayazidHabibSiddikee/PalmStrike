@@ -35,6 +35,7 @@
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
+- [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [ ] Improve automatic correspondence robustness and numerical conditioning; resolve pose ambiguity, validate with physical cameras and integrate with gameplay. The experimental four-corner estimator is not production 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.

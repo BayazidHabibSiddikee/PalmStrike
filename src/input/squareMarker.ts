@@ -5,9 +5,38 @@ export interface SquareMarker { weaponId:MarkerWeaponId; corners:[Point,Point,Po
 const patterns:ReadonlyArray<readonly [MarkerWeaponId,readonly number[]]>=[
   ['chevalier_sword',[0,1,7,9,14]], ['soulsucker_sword',[0,2,5,11,13,15]],
 ];
+const directions=Array.from({length:16},(_,i)=>({x:Math.cos(i*Math.PI/8),y:Math.sin(i*Math.PI/8)}));
+const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+
+/** Reduce extrema from a connected component to four ordered convex corners. */
+function componentCorners(queue:Int32Array,count:number,width:number):Point[] | null {
+  const extrema:Point[]=directions.map(()=>({x:0,y:0})), scores=directions.map(()=>-Infinity);
+  for(let i=0;i<count;i++){
+    const x=queue[i]%width,y=Math.floor(queue[i]/width);
+    for(let d=0;d<directions.length;d++){
+      const score=x*directions[d].x+y*directions[d].y;
+      if(score>scores[d]){scores[d]=score;extrema[d]={x,y};}
+    }
+  }
+  const points=extrema.sort((a,b)=>a.x-b.x||a.y-b.y).filter((p,i,a)=>i===0||p.x!==a[i-1].x||p.y!==a[i-1].y);
+  if(points.length<4)return null;
+  const lower:Point[]=[],upper:Point[]=[];
+  for(const p of points){while(lower.length>=2 && cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+  for(let i=points.length-1;i>=0;i--){const p=points[i];while(upper.length>=2 && cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+  lower.pop();upper.pop();const hull=lower.concat(upper);
+  if(hull.length<4)return null;
+  while(hull.length>4){
+    let remove=0,minimum=Infinity;
+    for(let i=0;i<hull.length;i++){const area=Math.abs(cross(hull[(i+hull.length-1)%hull.length],hull[i],hull[(i+1)%hull.length]));if(area<minimum){minimum=area;remove=i;}}
+    hull.splice(remove,1);
+  }
+  if(hull.some((p,i)=>Math.hypot(p.x-hull[(i+1)%4].x,p.y-hull[(i+1)%4].y)<10))return null;
+  let start=0;for(let i=1;i<4;i++)if(hull[i].x+hull[i].y<hull[start].x+hull[start].y)start=i;
+  return [0,1,2,3].map(i=>hull[(start+i)%4]);
+}
 
 /** Experimental square fiducial detector. Returns raw, unmirrored image corners
- * in marker order. Rejects ambiguous payloads and highly rotated/skewed quads. */
+ * in marker order. Rejects ambiguous payloads and degenerate quads. */
 export class SquareMarkerDetector {
   private readonly gray:Uint8Array;
   private readonly visited:Uint8Array;
@@ -27,14 +56,9 @@ export class SquareMarkerDetector {
       if(visited[start] || gray[start]>=threshold)continue;
       let head=0,tail=0;queue[tail++]=start;visited[start]=1;
       let minX=w,maxX=0,minY=h,maxY=0;
-      const corners:Point[]=[{x:0,y:0},{x:0,y:0},{x:0,y:0},{x:0,y:0}];
-      const scores=[Infinity,-Infinity,-Infinity,Infinity];
       while(head<tail){
         const idx=queue[head++],x=idx%w,y=Math.floor(idx/w);
         minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
-        const sum=x+y,diff=x-y;
-        if(sum<scores[0]){scores[0]=sum;corners[0]={x,y};} if(diff>scores[1]){scores[1]=diff;corners[1]={x,y};}
-        if(sum>scores[2]){scores[2]=sum;corners[2]={x,y};} if(diff<scores[3]){scores[3]=diff;corners[3]={x,y};}
         if(x>0 && !visited[idx-1] && gray[idx-1]<threshold){visited[idx-1]=1;queue[tail++]=idx-1;}
         if(x+1<w && !visited[idx+1] && gray[idx+1]<threshold){visited[idx+1]=1;queue[tail++]=idx+1;}
         if(y>0 && !visited[idx-w] && gray[idx-w]<threshold){visited[idx-w]=1;queue[tail++]=idx-w;}
@@ -42,7 +66,7 @@ export class SquareMarkerDetector {
       }
       const area=(maxX-minX)*(maxY-minY);
       if(area<400 || area>w*h*0.7 || tail<80 || minX===0 || minY===0 || maxX===w-1 || maxY===h-1)continue;
-      if(corners.some((p,i)=>corners.some((q,j)=>i!==j && Math.hypot(p.x-q.x,p.y-q.y)<10)))continue;
+      const corners=componentCorners(queue,tail,w);if(!corners)continue;
       const [p0,p1,p2,p3]=corners;
       // Unit-square projective transform, including perspective (not bilinear interpolation).
       const dx1=p1.x-p2.x,dx2=p3.x-p2.x,dx3=p0.x-p1.x+p2.x-p3.x;
