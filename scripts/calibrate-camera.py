@@ -59,9 +59,18 @@ def calibration_coverage_warnings(coverage):
     return warnings
 
 
-def calibrate(paths, cols, rows, square_mm, max_rms):
-    if not 3 <= cols <= 50 or not 3 <= rows <= 50 or not math.isfinite(square_mm) or square_mm <= 0 or not math.isfinite(max_rms) or max_rms <= 0:
-        raise ValueError('Checkerboard dimensions must be 3–50; square size and RMS threshold must be positive.')
+def validate_fit_thresholds(result, max_rms, max_view_rms):
+    if result['fx'] <= 0 or result['fy'] <= 0 or result['rmsPixels'] > max_rms:
+        raise ValueError(f"Calibration rejected: pooled RMS {result['rmsPixels']:.3f} px exceeds limit or focal lengths are invalid.")
+    worst_view = max(result['perViewRmsPixels'])
+    if worst_view > max_view_rms:
+        raise ValueError(f'Calibration rejected: worst-view RMS {worst_view:.3f} px exceeds {max_view_rms:.3f} px limit.')
+
+
+def calibrate(paths, cols, rows, square_mm, max_rms, max_view_rms=3.0):
+    if (not 3 <= cols <= 50 or not 3 <= rows <= 50 or not math.isfinite(square_mm) or square_mm <= 0 or
+            not math.isfinite(max_rms) or max_rms <= 0 or not math.isfinite(max_view_rms) or max_view_rms <= 0):
+        raise ValueError('Checkerboard dimensions must be 3–50; square size and RMS thresholds must be positive.')
     if len(paths) < 8 or len(paths) > 200:
         raise ValueError('Provide between 8 and 200 checkerboard images.')
     grid = np.zeros((rows * cols, 3), np.float32)
@@ -136,8 +145,8 @@ def calibrate(paths, cols, rows, square_mm, max_rms):
         result['warnings'].append('At least one detected board has low Laplacian sharpness; inspect for blur or missed focus.')
     if max(item['clippedFraction'] for item in quality) > 0.8:
         result['warnings'].append('At least one board region has extensive near-black/white clipping; inspect exposure and glare.')
-    if result['fx'] <= 0 or result['fy'] <= 0 or result['rmsPixels'] > max_rms:
-        raise ValueError(f"Calibration rejected: RMS {result['rmsPixels']:.3f} px exceeds limit or focal lengths are invalid.")
+    result['maxViewRmsThresholdPixels'] = max_view_rms
+    validate_fit_thresholds(result, max_rms, max_view_rms)
     return result
 
 
@@ -147,15 +156,18 @@ def main():
     parser.add_argument('--rows', type=int, required=True, help='Number of internal checkerboard corners per column')
     parser.add_argument('--square-mm', type=float, required=True, help='Measured checkerboard square width in millimetres')
     parser.add_argument('--max-rms', type=float, default=1.5, help='Maximum fitted RMS reprojection error in pixels')
+    parser.add_argument('--max-view-rms', type=float, default=3.0, help='Maximum fitted RMS for any individual calibration image')
     parser.add_argument('--output', type=Path, required=True, help='New output JSON path; existing files are not overwritten')
     parser.add_argument('images', nargs='+', type=Path, help='Local checkerboard photographs at one camera resolution')
     args = parser.parse_args()
     try:
-        result = calibrate(args.images, args.cols, args.rows, args.square_mm, args.max_rms)
+        result = calibrate(args.images, args.cols, args.rows, args.square_mm, args.max_rms, args.max_view_rms)
         with args.output.open('x', encoding='utf-8') as file:
             json.dump(result, file, indent=2, allow_nan=False)
             file.write('\n')
-        print(json.dumps({'output': str(args.output), 'views': result['views'], 'rmsPixels': result['rmsPixels'], 'warnings': result['warnings']}))
+        print(json.dumps({'output': str(args.output), 'views': result['views'], 'rmsPixels': result['rmsPixels'],
+                          'maxViewRmsPixels': max(result['perViewRmsPixels']), 'maxViewRmsThresholdPixels': args.max_view_rms,
+                          'warnings': result['warnings']}))
     except (OSError, ValueError, cv.error) as error:
         print(f'Calibration failed: {error}', file=sys.stderr)
         return 1

@@ -19,6 +19,14 @@ validation_spec.loader.exec_module(validation)
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_fit_gate_checks_worst_source_view_independently_of_pooled_fit(self):
+        result = {'fx': 620, 'fy': 615, 'rmsPixels': 0.7, 'perViewRmsPixels': [0.1] * 10 + [2.2]}
+        calibration.validate_fit_thresholds(result, 1.5, 3.0)
+        with self.assertRaisesRegex(ValueError, 'worst-view RMS 2.200 px exceeds 2.000 px'):
+            calibration.validate_fit_thresholds(result, 1.5, 2.0)
+        with self.assertRaisesRegex(ValueError, 'pooled RMS'):
+            calibration.validate_fit_thresholds({**result, 'rmsPixels': 1.6}, 1.5, 3.0)
+
     def test_held_out_gate_rejects_single_bad_view_even_when_pooled_error_passes(self):
         summary = validation.summarize_errors([0.1] * 10 + [2.2], 1.5, 2.0)
         self.assertLess(summary['rmsPixels'], summary['thresholdPixels'])
@@ -134,6 +142,7 @@ class CalibrationTests(unittest.TestCase):
             self.assertLess(abs(result['fx'] - 620), 80)
             self.assertEqual(len(result['perViewQuality']), result['views'])
             self.assertEqual(len(result['sourceImageSha256']), result['views'])
+            self.assertEqual(result['maxViewRmsThresholdPixels'], 3.0)
             self.assertTrue(all(len(digest) == 64 for digest in result['sourceImageSha256']))
             self.assertTrue(all({'laplacianVariance', 'meanLuminance', 'clippedFraction'} <= view.keys() for view in result['perViewQuality']))
             self.assertGreater(result['maximumTiltDegrees'], 10)
@@ -147,7 +156,7 @@ class CalibrationTests(unittest.TestCase):
                 calibration.calibrate(paths, 9, 6, 25, 0.000001)
             output = Path(directory) / 'calibration.json'
             args = [sys.executable, str(Path(__file__).resolve().parents[1] / 'scripts' / 'calibrate-camera.py'),
-                    '--cols', '9', '--rows', '6', '--square-mm', '25', '--output', str(output), *map(str, paths)]
+                    '--cols', '9', '--rows', '6', '--square-mm', '25', '--max-view-rms', '3.0', '--output', str(output), *map(str, paths)]
             first = subprocess.run(args, capture_output=True, text=True, timeout=30)
             self.assertEqual(first.returncode, 0, first.stderr)
             content = output.read_text()
