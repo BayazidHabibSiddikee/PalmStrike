@@ -15,6 +15,7 @@
     "benchmark:marker": "node --import tsx scripts/benchmark-marker.mjs",
     "benchmark:calibrated-marker": "node --import tsx scripts/benchmark-calibrated-marker.mjs",
     "check:weapon-dataset": "node scripts/validate-weapon-dataset.mjs",
+    "check:weapon-dataset:decode": "node scripts/check-weapon-dataset-images.cjs",
     "check:deployed-worker": "node scripts/check-deployed-worker.mjs"
   },
   "dependencies": {
