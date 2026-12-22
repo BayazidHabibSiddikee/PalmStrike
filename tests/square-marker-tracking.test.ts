@@ -26,6 +26,23 @@ test('same-ID square markers keep independent tracks through crossings and detec
   assert.equal(after.find(item=>item.trackId===b)?.marker.corners[0].y,90);
 });
 
+test('same-ID hand crossing keeps identity when one target is briefly occluded',()=>{
+  const tracker=new SquareMarkerTracker(2,180,420);
+  const first=tracker.update([marker('chevalier_sword',50,85),marker('chevalier_sword',270,155)],0);
+  const left=first.find(item=>item.marker.corners[0].y===55)!.trackId;
+  const right=first.find(item=>item.marker.corners[0].y===125)!.trackId;
+  tracker.update([marker('chevalier_sword',110,90),marker('chevalier_sword',210,150)],100);
+  tracker.update([marker('chevalier_sword',170,95),marker('chevalier_sword',150,145)],200);
+  const oneVisible=tracker.update([marker('chevalier_sword',210,100)],250);
+  assert.equal(oneVisible.length,2);
+  assert.equal(oneVisible.find(item=>item.detected)?.trackId,left);
+  assert.equal(oneVisible.find(item=>!item.detected)?.trackId,right);
+  const recovered=tracker.update([marker('chevalier_sword',230,105),marker('chevalier_sword',90,140)],300);
+  assert.equal(recovered.find(item=>item.trackId===left)?.marker.corners[0].x,200);
+  assert.equal(recovered.find(item=>item.trackId===right)?.marker.corners[0].x,60);
+  assert.equal(tracker.metrics.reacquisitions,1);
+});
+
 test('brief occlusion retains track IDs and expiry allocates a fresh physical track',()=>{
   const tracker=new SquareMarkerTracker(2,180,420);
   const [initial]=tracker.update([marker('soulsucker_sword',100)],0);
