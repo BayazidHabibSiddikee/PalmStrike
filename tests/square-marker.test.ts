@@ -17,10 +17,15 @@ function frame(id:'chevalier_sword'|'soulsucker_sword',turn=0,trapezoid=false) {
 test('experimental square detector decodes both weapons and ordered corners under quarter turns',()=>{
   const detector=new SquareMarkerDetector();
   for(const id of ['chevalier_sword','soulsucker_sword'] as const)for(let turn=0;turn<4;turn++){
-    const result=detector.detect(frame(id,turn));assert.equal(result?.weaponId,id,`${id} ${turn}`);
+    const rgba=frame(id,turn),result=detector.detect(rgba);assert.equal(result?.weaponId,id,`${id} ${turn}`);
     assert.equal(result?.errors,0);
     assert.equal(result?.posePoints?.length,8,`${id} ${turn} redundant pose points`);
     assert.ok(result?.posePoints?.every(point=>[point.objectX,point.objectY,point.pixelX,point.pixelY].every(Number.isFinite)));
+    for(const point of result!.posePoints!){
+      const px=Math.round(point.pixelX),py=Math.round(point.pixelY),neighborhood:number[]=[];
+      for(let y=py-1;y<=py+1;y++)for(let x=px-1;x<=px+1;x++)neighborhood.push(rgba[(y*320+x)*4]);
+      assert.ok(Math.min(...neighborhood)<80&&Math.max(...neighborhood)>160,'pose landmark lies on an observed code-cell edge');
+    }
     const calibration={width:320,height:240,fx:600,fy:600,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0};
     const corners=result!.corners.map((p,index)=>({objectX:[-0.036,0.036,0.036,-0.036][index],objectY:[-0.036,-0.036,0.036,0.036][index],pixelX:p.x,pixelY:p.y}));
     const pose=estimatePlanarPose(calibration,[...corners,...result!.posePoints!]);

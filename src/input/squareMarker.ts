@@ -7,8 +7,15 @@ const patterns:ReadonlyArray<readonly [MarkerWeaponId,readonly number[]]>=[
   ['chevalier_sword',[0,1,7,9,14]], ['soulsucker_sword',[0,2,5,11,13,15]],
 ];
 const directions=Array.from({length:16},(_,i)=>({x:Math.cos(i*Math.PI/8),y:Math.sin(i*Math.PI/8)}));
-const poseCellIndices:ReadonlyArray<readonly [number,number]>=[[0,0],[0,3],[3,3],[3,0],[0,1],[1,3],[3,2],[2,0]];
 const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+
+function readGray(gray:Uint8Array,width:number,height:number,x:number,y:number):number|null {
+  if(x<0||y<0||x>=width-1||y>=height-1)return null;
+  const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;
+  const top=gray[y0*width+x0]*(1-fx)+gray[y0*width+x0+1]*fx;
+  const bottom=gray[(y0+1)*width+x0]*(1-fx)+gray[(y0+1)*width+x0+1]*fx;
+  return top*(1-fy)+bottom*fy;
+}
 
 /** Reduce extrema from a connected component to four ordered convex corners. */
 function componentCorners(queue:Int32Array,count:number,width:number):Point[] | null {
@@ -106,13 +113,47 @@ export class SquareMarkerDetector {
         else second=Math.min(second,errors);
       }
       if(winner && winner.errors<=1 && second-winner.errors>=2){
-        winner.posePoints=poseCellIndices.map(([row,column])=>{
-          const markerU=(column+1.5)/6,markerV=(row+1.5)/6;let imageU=markerU,imageV=markerV;
-          for(let turn=0;turn<winnerTurn;turn++)[imageU,imageV]=[1-imageV,imageU];
-          const point=map(imageU,imageV);
-          return {objectX:(markerU-0.5)*0.072,objectY:(markerV-0.5)*0.072,
-            pixelX:point?.x??NaN,pixelY:point?.y??NaN};
-        });
+        const bits=patterns.find(([id])=>id===winner!.weaponId)![1];
+        const cellDark=(row:number,column:number)=>row===0||row===5||column===0||column===5||bits.includes((row-1)*4+column-1);
+        const imagePoint=(u:number,v:number)=>{for(let turn=0;turn<winnerTurn;turn++)[u,v]=[1-v,u];return map(u,v);};
+        const candidates:Array<{u:number;v:number;point:Point}> = [];
+        const addBoundary=(row:number,column:number,otherRow:number,otherColumn:number,u:number,v:number)=>{
+          if(cellDark(row,column)===cellDark(otherRow,otherColumn))return;
+          const before=imagePoint((column+0.5)/6,(row+0.5)/6),after=imagePoint((otherColumn+0.5)/6,(otherRow+0.5)/6);
+          if(!before||!after)return;
+          let crossing:Point|null=null,bestDistance=Infinity,previousT=0.05,previous=readGray(gray,w,h,before.x+(after.x-before.x)*previousT,before.y+(after.y-before.y)*previousT);
+          if(previous===null)return;
+          for(let step=1;step<=24;step++){
+            const t=0.05+step*0.9/24,value=readGray(gray,w,h,before.x+(after.x-before.x)*t,before.y+(after.y-before.y)*t);
+            if(value===null)return;
+            if((previous<threshold)!==(value<threshold)){
+              const distance=Math.abs((previousT+t)*0.5-0.5);
+              if(distance<bestDistance){
+                const fraction=Math.abs(value-previous)>1e-6?Math.max(0,Math.min(1,(threshold-previous)/(value-previous))):0.5;
+                const refinedT=previousT+(t-previousT)*fraction;
+                crossing={x:before.x+(after.x-before.x)*refinedT,y:before.y+(after.y-before.y)*refinedT};bestDistance=distance;
+              }
+            }
+            previous=value;previousT=t;
+          }
+          if(crossing)candidates.push({u,v,point:crossing});
+        };
+        for(let row=0;row<6;row++)for(let column=0;column<6;column++){
+          if(column<5)addBoundary(row,column,row,column+1,(column+1)/6,(row+0.5)/6);
+          if(row<5)addBoundary(row,column,row+1,column,(column+0.5)/6,(row+1)/6);
+        }
+        const chosen:typeof candidates=[];
+        while(candidates.length&&chosen.length<8){
+          let best=0,bestSpread=-Infinity;
+          for(let i=0;i<candidates.length;i++){
+            const candidate=candidates[i];
+            const spread=chosen.length?Math.min(...chosen.map(point=>Math.hypot(candidate.u-point.u,candidate.v-point.v)))
+              :Math.hypot(candidate.u-0.5,candidate.v-0.5);
+            if(spread>bestSpread){bestSpread=spread;best=i;}
+          }
+          chosen.push(candidates.splice(best,1)[0]);
+        }
+        winner.posePoints=chosen.map(({u,v,point})=>({objectX:(u-0.5)*0.072,objectY:(v-0.5)*0.072,pixelX:point.x,pixelY:point.y}));
         found.push({marker:winner,area});found.sort((a,b)=>b.area-a.area);if(found.length>limit)found.pop();
       }
     }
