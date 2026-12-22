@@ -35,6 +35,7 @@ import { PackVfxEngine } from './packVfx.ts';
 import { advanceArcade, arcadeLoadout } from './game/campaign.ts';
 import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
+import { RenderCallRateMonitor } from './game/renderCallRate.ts';
 import {
   applyUnlocks,
   clampFighterProfile,
@@ -162,6 +163,8 @@ class PalmStrikeScript extends xb.Script {
   private shakeIntensity = 0;
   private simTime = 0;
   private lastFrameMs = 0;
+  private readonly renderCallRate = new RenderCallRateMonitor();
+  private renderRateUnavailableShown = false;
   private camZoomBoost = 0;
   private baseCamFov = 50;
   private bossCutsceneTimer = 0;
@@ -3342,6 +3345,18 @@ class PalmStrikeScript extends xb.Script {
 
   update() {
     const nowMs = performance.now();
+    const renderer=xb.core.renderer;
+    const rendererFrame=renderer instanceof THREE.WebGLRenderer?renderer.info.render.frame:null;
+    if(rendererFrame===null&&!this.renderRateUnavailableShown){
+      this.hud?.setRendererPerformance('Unavailable: the active renderer does not expose the WebGL render-frame counter.');
+      this.renderRateUnavailableShown=true;
+    }else if(rendererFrame!==null){
+      this.renderRateUnavailableShown=false;
+    }
+    if(this.renderCallRate.record(nowMs,rendererFrame)){
+      const rate=this.renderCallRate.snapshot();
+      this.hud?.setRendererPerformance(`WebGL render submissions/s · median ${rate.medianCallsPerSecond!.toFixed(1)} · p95 ${rate.p95CallsPerSecond!.toFixed(1)} · ${rate.sampleCount} one-second windows.`);
+    }
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));

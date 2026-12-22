@@ -34,3 +34,11 @@ test('unavailable or corrupted storage does not crash calibration',()=>{
   assert.equal(resetCameraCalibration(unavailable,'camera',640,480),false);
   assert.equal(loadCameraCalibration({...unavailable,getItem:()=>'{invalid'},'camera',640,480),null);
 });
+test('unusable distortion profiles cannot be saved or loaded from legacy storage',()=>{
+  const values=new Map<string,string>(),storage=memoryStorage(values);
+  const bad={...c,fx:1,fy:1,cx:4000};
+  assert.equal(saveCameraCalibration(storage,'camera',bad),false);
+  values.set('palmstrike.camera-calibration.v1:camera:640x480',JSON.stringify(bad));
+  assert.equal(loadCameraCalibration(storage,'camera',640,480),null);
+  assert.deepEqual(listCameraCalibrations(storage,'camera'),[]);
+});

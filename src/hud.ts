@@ -396,6 +396,7 @@ export class GameHUD {
   private settingsSensitivitySlider!: HTMLInputElement;
   private settingsSensitivityValueEl!: HTMLSpanElement;
   private settingsCameraStatusEl!: HTMLSpanElement;
+  private rendererPerformanceEl!: HTMLParagraphElement;
   private calPunchSlider!: HTMLInputElement;
   private calThrustSlider!: HTMLInputElement;
   private calFistSlider!: HTMLInputElement;
@@ -1302,6 +1303,14 @@ export class GameHUD {
             </label>
           </section>
 
+          <section class="ps-setting-section" aria-labelledby="ps-setting-performance-title">
+            <div class="ps-setting-section-head"><div><span class="ps-setting-eyebrow">DIAGNOSTICS</span>
+              <h3 id="ps-setting-performance-title">Renderer performance</h3>
+              <p>Counts Three.js WebGL render submissions over one-second windows.</p></div></div>
+            <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
+            <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
+          </section>
+
           <details class="ps-settings-advanced">
             <summary>
               <span>
@@ -1407,6 +1416,7 @@ export class GameHUD {
     this.settingsSensitivitySlider = this.settingsEl.querySelector('#ps-settings-sensitivity')!;
     this.settingsSensitivityValueEl = this.settingsEl.querySelector('#ps-settings-sensitivity-value')!;
     this.settingsCameraStatusEl = this.settingsEl.querySelector('#ps-settings-camera-status')!;
+    this.rendererPerformanceEl = this.settingsEl.querySelector('#ps-renderer-performance')!;
     this.settingsSensitivitySlider.addEventListener('input', () => {
       const value = parseFloat(this.settingsSensitivitySlider.value);
       this.settingsSensitivityValueEl.textContent = `${value.toFixed(1)}x`;
@@ -2026,6 +2036,10 @@ export class GameHUD {
   private selectedArenaCache: ArenaId = ArenaId.TRAINING_VILLAGE;
   private currentSelectedArena(): ArenaId {
     return this.selectedArenaCache;
+  }
+
+  public setRendererPerformance(summary:string):void {
+    this.rendererPerformanceEl.textContent=summary;
   }
 
   public render(snap: CombatSnapshot): void {

@@ -62,6 +62,10 @@ async function check() {
     }
     await page.locator('#ps-start-duel').click();
     await page.locator('#ps-round-lbl').filter({ hasText: /round\s*1/i }).waitFor();
+    await page.locator('#ps-dock-toggle').click();
+    await page.locator('.ps-dock-btn').filter({hasText:/^Settings$/}).click();
+    await page.waitForFunction(()=>document.querySelector('#ps-renderer-performance').textContent.includes('WebGL render submissions/s'),null,{timeout:10000});
+    await page.locator('#ps-cal-done').click();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.evaluate(()=>document.fonts.ready);
     for(const font of ['/fonts/cinzel-latin.woff2','/fonts/jetbrains-mono-latin.woff2','/fonts/space-grotesk-latin.woff2'])

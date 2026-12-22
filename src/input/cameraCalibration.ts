@@ -5,6 +5,14 @@ export interface CameraCalibration {
   k1: number; k2: number; p1: number; p2: number; k3: number;
 }
 
+export interface CalibrationModelAssessment {
+  usable: boolean;
+  sampledPoints: number;
+  failedPoints: number;
+  maxRoundTripErrorPx: number | null;
+  warnings: string[];
+}
+
 export function validCalibration(c: CameraCalibration): boolean {
   return [c.width,c.height,c.fx,c.fy,c.cx,c.cy,c.k1,c.k2,c.p1,c.p2,c.k3].every(Number.isFinite) && Number.isInteger(c.width) &&
     Number.isInteger(c.height) && c.width > 0 && c.height > 0 && c.fx > 0 && c.fy > 0;
@@ -34,4 +42,32 @@ export function cameraRay(c: CameraCalibration, px: number, py: number): { x: nu
     if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 10 || Math.abs(y) > 10) return null;
   }
   return null;
+}
+
+/** Check that distortion inversion remains finite across the calibrated image. */
+export function assessCalibrationModel(c: CameraCalibration, gridSize = 7): CalibrationModelAssessment {
+  const warnings: string[] = [];
+  if (!validCalibration(c)) return { usable: false, sampledPoints: 0, failedPoints: 0, maxRoundTripErrorPx: null,
+    warnings: ['Calibration fields are missing or non-finite.'] };
+  if (!Number.isInteger(gridSize) || gridSize < 3 || gridSize > 31) throw new Error('Calibration assessment grid must be an integer from 3 to 31.');
+  const maxDimension = Math.max(c.width, c.height);
+  if (c.fx < maxDimension * 0.05 || c.fx > maxDimension * 20 || c.fy < maxDimension * 0.05 || c.fy > maxDimension * 20) {
+    warnings.push('Focal length is outside the supported sanity range for this image size.');
+  }
+  if (c.cx < -c.width || c.cx > c.width * 2 || c.cy < -c.height || c.cy > c.height * 2) {
+    warnings.push('Principal point is far outside the image bounds.');
+  }
+  let sampledPoints = 0, failedPoints = 0, maxRoundTripErrorPx = 0;
+  for (let y = 0; y < gridSize; y++) for (let x = 0; x < gridSize; x++) {
+    const px = (x / (gridSize - 1)) * c.width, py = (y / (gridSize - 1)) * c.height;
+    sampledPoints++;
+    const ray = cameraRay(c, px, py), projected = ray && projectCameraPoint(c, ray.x, ray.y, ray.z);
+    if (!projected) { failedPoints++; continue; }
+    const error = Math.hypot(projected.x - px, projected.y - py);
+    if (!Number.isFinite(error) || error > 0.05) failedPoints++;
+    else maxRoundTripErrorPx = Math.max(maxRoundTripErrorPx, error);
+  }
+  if (failedPoints) warnings.push(`Distortion inversion failed at ${failedPoints} of ${sampledPoints} image samples.`);
+  return { usable: warnings.length === 0, sampledPoints, failedPoints,
+    maxRoundTripErrorPx: sampledPoints === failedPoints ? null : maxRoundTripErrorPx, warnings };
 }

@@ -1,7 +1,7 @@
 import { MarkerDetector, type MarkerWeaponId } from './input/weaponMarker.ts';
 import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/handMapping.ts';
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
-import { validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
+import { assessCalibrationModel, validCalibration, type CameraCalibration } from './input/cameraCalibration.ts';
 import { estimatePlanarPose, type PlanarPose } from './input/planarPose.ts';
 import { estimateCheckerboardPose } from './input/checkerboardPose.ts';
 import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCalibrationView, type CalibrationViewSignature } from './input/calibrationViewDiversity.ts';
@@ -561,7 +561,7 @@ el<HTMLInputElement>('calibration').onchange=async e=>{
   const input=e.currentTarget as HTMLInputElement, f=input.files?.[0]; calibration=undefined;pose=null;squarePose=null;squareObservations=[];resetSquareFilters();
   if(!f)return;
   const request=generation;
-  try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(request!==generation)return;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}.`; }
+  try { const candidate=JSON.parse(await f.text()) as CameraCalibration;if(request!==generation)return;if(!candidate || !validCalibration(candidate)) throw new Error('invalid calibration fields');const assessment=assessCalibrationModel(candidate);if(!assessment.usable)throw new Error(assessment.warnings.join(' '));calibration=candidate;poseStatus.textContent=`Calibration loaded: ${candidate.width} × ${candidate.height}; distortion inverse checked at ${assessment.sampledPoints} image locations (max round-trip ${assessment.maxRoundTripErrorPx?.toFixed(3)??'n/a'} px).`; }
   catch(error){if(request===generation)poseStatus.textContent=`Calibration rejected: ${String(error)}`;}
 };
 el<HTMLButtonElement>('save-calibration').onclick=()=>{

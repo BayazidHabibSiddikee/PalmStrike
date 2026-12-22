@@ -1,4 +1,4 @@
-import { validCalibration, type CameraCalibration } from './cameraCalibration.ts';
+import { assessCalibrationModel, validCalibration, type CameraCalibration } from './cameraCalibration.ts';
 
 const prefix = 'palmstrike.camera-calibration.v1:';
 type StorageLike = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>;
@@ -10,7 +10,7 @@ function key(deviceId: string, width: number, height: number): string | null {
 }
 
 export function saveCameraCalibration(storage: StorageLike, deviceId: string, calibration: CameraCalibration): boolean {
-  if (!validCalibration(calibration)) return false;
+  if (!validCalibration(calibration) || !assessCalibrationModel(calibration).usable) return false;
   const id=key(deviceId,calibration.width,calibration.height);
   if (!id) return false;
   try { storage.setItem(id, JSON.stringify(calibration)); return true; } catch { return false; }
@@ -21,7 +21,7 @@ export function loadCameraCalibration(storage: StorageLike, deviceId: string, wi
   try {
     const raw=storage.getItem(id); if(!raw)return null;
     const calibration=JSON.parse(raw) as CameraCalibration;
-    return calibration && validCalibration(calibration) && calibration.width===width && calibration.height===height ? calibration : null;
+    return calibration && validCalibration(calibration) && calibration.width===width && calibration.height===height && assessCalibrationModel(calibration).usable ? calibration : null;
   } catch { return null; }
 }
 
@@ -42,7 +42,7 @@ export function listCameraCalibrations(storage:StorageLike,deviceId:string):Came
       const width=Number(match[1]),height=Number(match[2]),raw=storage.getItem(id);if(!raw)continue;
       try {
         const calibration=JSON.parse(raw) as CameraCalibration;
-        if(validCalibration(calibration)&&calibration.width===width&&calibration.height===height)profiles.push({width,height,calibration});
+        if(validCalibration(calibration)&&calibration.width===width&&calibration.height===height&&assessCalibrationModel(calibration).usable)profiles.push({width,height,calibration});
       }catch { /* A corrupt profile must not hide other resolutions. */ }
     }
   }catch{return profiles;}

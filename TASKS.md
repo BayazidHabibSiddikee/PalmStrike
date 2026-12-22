@@ -4,6 +4,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 
 ## In progress
 - [x] Add an offline browser-backed PNG/JPEG/WebP dataset decode gate with compressed/decoded size bounds and heuristic dHash duplicate candidates; CI verifies decode failure and re-encoded cross-split detection without a runtime decoder dependency.
+- [x] Validate imported and persisted camera profiles with a 7×7 distortion-inversion round-trip grid and broad focal/principal-point sanity bounds; reject unusable legacy profiles without claiming physical accuracy.
 - [x] Surface held-out source-frame overlap verification in the workbench report viewer and retain an explicit unverified state for legacy profiles.
 - [x] Record SHA-256 hashes of accepted calibration source images and reject reused source frames in held-out evaluation; keep paths and image data out of calibration metadata and label legacy profiles as unverifiable for overlap.
 - [x] Make the offline OpenCV calibration report warn independently on insufficient horizontal and vertical board-center coverage; add regressions for both one-axis-only cases.
@@ -47,7 +48,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [ ] Add confirmed capture-loss and track-ID swap metrics from repeatable labelled camera fixtures, then validate those measurements on physical cameras.
 - [x] Add a bounded annotated-replay evaluator for target matches, misses, false positives, track-ID switches, reacquisition, source-frame gaps and latency distributions; expose it in the camera workbench and CLI with local JSON export. Physical-camera fixture collection and results remain open; frame-index gaps are not sensor-loss claims. See `docs/TRACKING_BENCHMARK.md`.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.
-- [ ] Measure true capture loss, game render FPS, identity switches and end-to-end latency on representative devices.
+- [ ] Measure true capture loss, display-present/game FPS, identity switches and end-to-end latency on representative devices. Settings now reports WebGL renderer submission rate only; hardware validation remains open.
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
