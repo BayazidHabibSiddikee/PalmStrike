@@ -161,6 +161,13 @@ async function check() {
     await page.waitForFunction(() => document.querySelector('#pose-status').textContent.includes('Removed saved 320 × 240 camera profile'));
     if(await page.locator('#calibration-profile option').count()!==1 || await page.locator('#calibration-profile').inputValue()!=='')
       throw new Error('Deleted camera calibration profile remained in the profile list');
+    await page.setInputFiles('#calibration',calibration);
+    await page.waitForFunction(()=>document.querySelector('#pose-status').textContent.includes('distortion inverse checked at 49 image locations') && document.querySelector('#pose-status').textContent.includes('max round-trip 0.000 px'));
+    const invalidCalibration={name:'implausible-calibration.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...JSON.parse(calibration.buffer.toString()),fx:1,fy:1,cx:4000}))};
+    await page.setInputFiles('#calibration',invalidCalibration);
+    await page.waitForFunction(()=>document.querySelector('#pose-status').textContent.includes('Calibration rejected') && document.querySelector('#pose-status').textContent.includes('Focal length'));
+    await page.setInputFiles('#calibration',calibration);
+    await page.waitForFunction(()=>document.querySelector('#pose-status').textContent.includes('distortion inverse checked at 49 image locations'));
     if(process.env.PALMSTRIKE_PROFILE_SMOKE_ONLY==='1'){
       if(errors.length)throw new Error('Browser errors: '+errors.join('; '));
       console.log('Production Chromium calibration profile list/load/delete passed.');
