@@ -42,6 +42,13 @@ export class SquareMarkerTracker {
 
   update(markers:readonly SquareMarker[],now:number):SquareMarkerTrack[] {
     if(!Number.isFinite(now))throw new Error('Invalid square marker timestamp.');
+    // A stopped camera can resume with a detection and no intervening empty frames.
+    // Expire from lastSeen before assignment so stale tracks cannot claim it.
+    for(const [id,state] of this.tracks){
+      if(now-state.lastSeen>this.expiryMs){
+        this.tracks.delete(id);
+      }
+    }
     const observations=markers.slice(0,this.maxTracks).map(marker=>({marker,...center(marker)}));
     const states=[...this.tracks.values()].sort((a,b)=>a.id-b.id);
     const dtFor=(track:TrackState)=>Math.max(0,Math.min(0.42,(now-track.lastUpdate)/1000));

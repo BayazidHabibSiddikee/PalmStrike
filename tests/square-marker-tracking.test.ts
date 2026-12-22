@@ -57,6 +57,16 @@ test('brief occlusion retains track IDs and expiry allocates a fresh physical tr
   assert.notEqual(reacquired[0].trackId,initial.trackId);
 });
 
+test('a marker returning after an unobserved camera gap cannot inherit an expired track ID',()=>{
+  const tracker=new SquareMarkerTracker(2,180,420);
+  const [initial]=tracker.update([marker('soulsucker_sword',120)],0);
+  const [returned]=tracker.update([marker('soulsucker_sword',121)],421);
+  assert.notEqual(returned.trackId,initial.trackId);
+  assert.equal(returned.detected,true);
+  assert.equal(tracker.metrics.targetLossEvents,0,'a callback gap cannot prove when or whether the target became invisible');
+  assert.equal(tracker.metrics.reacquisitions,0);
+});
+
 test('decoded weapon identity changes remain explicit without changing spatial track identity',()=>{
   const tracker=new SquareMarkerTracker();
   const [initial]=tracker.update([marker('chevalier_sword',140)],0);
