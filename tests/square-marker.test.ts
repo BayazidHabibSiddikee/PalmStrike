@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { cameraRay } from '../src/input/cameraCalibration.ts';
 import { SquareMarkerDetector } from '../src/input/squareMarker.ts';
 import { estimatePlanarPose } from '../src/input/planarPose.ts';
 
@@ -108,14 +109,15 @@ test('detectAll returns two separated markers without modifying the frame',()=>{
   assert.deepEqual(rgba,before);
 });
 
-test('square corners recover a synthetic tilted metric plane',()=>{
-  const calibration={width:320,height:240,fx:600,fy:600,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0};
+test('square landmarks recover a tilted metric plane through radial and tangential lens distortion',()=>{
+  const calibration={width:320,height:240,fx:600,fy:605,cx:160,cy:120,k1:-0.12,k2:0.03,p1:0.001,p2:-0.002,k3:0.004};
   const ay=0.35,ax=0.2, cy=Math.cos(ay),sy=Math.sin(ay),cx=Math.cos(ax),sx=Math.sin(ax);
   const r1=[cy,0,-sy],r2=[sy*sx,cx,cy*sx],normal=[sy*cx,-sx,cy*cx];
   const rgba=new Uint8ClampedArray(320*240*4),bits=[0,2,5,11,13,15];
   for(let y=0;y<240;y++)for(let x=0;x<320;x++){
-    const ray=[(x-160)/600,(y-120)/600,1],distance=normal[2]*0.45/(normal[0]*ray[0]+normal[1]*ray[1]+normal[2]);
-    const p=[ray[0]*distance,ray[1]*distance,distance-0.45];
+    const ray=cameraRay(calibration,x,y)!;
+    const distance=normal[2]*0.45/(normal[0]*ray.x+normal[1]*ray.y+normal[2]);
+    const p=[ray.x*distance,ray.y*distance,distance-0.45];
     const u=(p[0]*r1[0]+p[1]*r1[1]+p[2]*r1[2])/0.072+0.5,v=(p[0]*r2[0]+p[1]*r2[1]+p[2]*r2[2])/0.072+0.5;
     const col=Math.floor(u*6),row=Math.floor(v*6),dark=col>=0&&col<6&&row>=0&&row<6&&(col===0||col===5||row===0||row===5||bits.includes((row-1)*4+col-1));
     const i=(y*320+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=dark?20:235;rgba[i+3]=255;
@@ -125,8 +127,11 @@ test('square corners recover a synthetic tilted metric plane',()=>{
   const points=[...marker!.corners.map((p,i)=>({objectX:coords[i][0],objectY:coords[i][1],pixelX:p.x,pixelY:p.y})),...marker!.posePoints!];
   const pose=estimatePlanarPose(calibration,points);
   assert.ok(pose);assert.ok(Math.abs(pose.translation[2]-0.45)<0.025);
+  assert.ok(Math.abs(pose.translation[0])<0.02&&Math.abs(pose.translation[1])<0.02);
   assert.equal(pose.totalCount,12);assert.equal(pose.inlierCount,12);
   assert.ok(pose.rotationColumns[0][0]*r1[0]+pose.rotationColumns[0][2]*r1[2]>0.97);
+  assert.ok(pose.rotationColumns[1].reduce((sum,value,index)=>sum+value*r2[index],0)>0.97);
+  assert.ok(pose.reprojectionErrorPx<1);
   const corrupted=points.map(point=>({...point}));corrupted[8].pixelX+=30;
   const robust=estimatePlanarPose(calibration,corrupted);
   assert.ok(robust);assert.equal(robust.inlierCount,11);assert.equal(robust.totalCount,12);
