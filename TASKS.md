@@ -37,8 +37,8 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Implement edge admission limits for room creation and connections, including bounded isolate fallback and local tests.
 - [ ] Configure and validate both Cloudflare rate-limit bindings in staging, including shared NAT and reconnect storms; the isolate fallback is not a global limit.
 - [x] Connect calibrated square marker correspondences and the existing planar solver to the local Sword Duel weapon-hand pipeline; apply camera-to-world and fighter-local transforms, stable relative hand translation and per-wrist orientation.
-- [ ] Improve four-corner pose ambiguity/outlier handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
-- [x] Reject crossed or nearly degenerate four-corner marker correspondence perimeters before fitting; add synthetic valid/crossed/degenerate coverage. Convex four-point outliers and planar pose ambiguity still need redundant marker data or validated physical observations.
+- [ ] Improve planar pose ambiguity handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
+- [x] Reject crossed or nearly degenerate marker perimeters and use eight internal code-cell landmarks in addition to four outer corners. Synthetic consensus rejects a corrupted inner landmark and recovers 11/12 points; severe multiple outliers and planar ambiguity remain open.
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
 - [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
@@ -61,7 +61,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
 - [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
 - [x] Improve planar pose numerical conditioning with scaled, column-pivoted Householder QR and synthetic scale/rank-deficiency regressions.
-- [ ] Resolve planar pose ambiguity and validate correspondence accuracy with physical cameras. The experimental four-corner estimator is not production 6DoF tracking.
+- [ ] Resolve planar pose ambiguity and validate correspondence accuracy with physical cameras. The experimental 12-point marker estimator improves correspondence redundancy but remains planar pose estimation and is not production-validated 6DoF tracking.
 - [x] Provide a workbench diagnostic for imported intrinsics and manually selected square corners on a frozen video frame, with metric pose and reprojection error.
 - [x] Persist imported calibration locally for the active camera ID and exact resolution, with reset and source-change isolation.
 - [x] Add an offline checkerboard calibration command producing workbench-compatible intrinsics, fit diagnostics and a no-overwrite output.

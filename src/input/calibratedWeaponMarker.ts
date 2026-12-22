@@ -20,8 +20,8 @@ function poseForMarker(
     cx: calibration.cx * scaleX, cy: calibration.cy * scaleY };
   const coordinates = [[-HALF_SIZE_METRES,-HALF_SIZE_METRES],[HALF_SIZE_METRES,-HALF_SIZE_METRES],
     [HALF_SIZE_METRES,HALF_SIZE_METRES],[-HALF_SIZE_METRES,HALF_SIZE_METRES]];
-  return estimatePlanarPose(scaled, marker.corners.map((corner,index)=>({objectX:coordinates[index][0],objectY:coordinates[index][1],
-    pixelX:corner.x,pixelY:corner.y})), 3);
+  const corners=marker.corners.map((corner,index)=>({objectX:coordinates[index][0],objectY:coordinates[index][1],pixelX:corner.x,pixelY:corner.y}));
+  return estimatePlanarPose(scaled,[...corners,...(marker.posePoints??[])],3);
 }
 
 function pointForMarker(marker: SquareMarker, trackId:number, identityChanged:boolean, pose?: FilteredPose): MarkerPoint {

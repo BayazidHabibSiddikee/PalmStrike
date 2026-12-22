@@ -105,6 +105,11 @@ export function estimatePlanarPose(c: CameraCalibration, points: readonly Planar
   }
   if(points.length===4 && (!validOrderedQuad(points,p=>p.objectX,p=>p.objectY) || !validOrderedQuad(points,p=>p.pixelX,p=>p.pixelY))) return null;
   if(points.length<6) return fitPlanarPose(c,points,maxErrorPx);
+  // The detector now supplies redundant inner-code landmarks. Most frames fit
+  // every point directly; reserve the exhaustive bounded consensus path for
+  // frames that actually contain an outlier.
+  const allPointFit=fitPlanarPose(c,points,maxErrorPx);
+  if(allPointFit&&points.every(point=>pointError(c,allPointFit,point)<=maxErrorPx))return allPointFit;
   const required=Math.max(5,Math.ceil(points.length*0.8));
   let best: PlanarCorrespondence[]=[];
   let bestError=Infinity;

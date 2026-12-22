@@ -19,6 +19,12 @@ test('experimental square detector decodes both weapons and ordered corners unde
   for(const id of ['chevalier_sword','soulsucker_sword'] as const)for(let turn=0;turn<4;turn++){
     const result=detector.detect(frame(id,turn));assert.equal(result?.weaponId,id,`${id} ${turn}`);
     assert.equal(result?.errors,0);
+    assert.equal(result?.posePoints?.length,8,`${id} ${turn} redundant pose points`);
+    assert.ok(result?.posePoints?.every(point=>[point.objectX,point.objectY,point.pixelX,point.pixelY].every(Number.isFinite)));
+    const calibration={width:320,height:240,fx:600,fy:600,cx:160,cy:120,k1:0,k2:0,p1:0,p2:0,k3:0};
+    const corners=result!.corners.map((p,index)=>({objectX:[-0.036,0.036,0.036,-0.036][index],objectY:[-0.036,-0.036,0.036,0.036][index],pixelX:p.x,pixelY:p.y}));
+    const pose=estimatePlanarPose(calibration,[...corners,...result!.posePoints!]);
+    assert.ok(pose,`${id} ${turn} pose`);assert.ok(pose.reprojectionErrorPx<1,`${id} ${turn} RMS ${pose.reprojectionErrorPx}`);
     const expected=[[100,60],[220,60],[220,180],[100,180]][turn];
     assert.ok(Math.hypot(result!.corners[0].x-expected[0],result!.corners[0].y-expected[1])<3);
   }
@@ -78,7 +84,13 @@ test('square corners recover a synthetic tilted metric plane',()=>{
   }
   const marker=new SquareMarkerDetector().detect(rgba);assert.equal(marker?.weaponId,'soulsucker_sword');
   const coords=[[-0.036,-0.036],[0.036,-0.036],[0.036,0.036],[-0.036,0.036]];
-  const pose=estimatePlanarPose(calibration,marker!.corners.map((p,i)=>({objectX:coords[i][0],objectY:coords[i][1],pixelX:p.x,pixelY:p.y})));
+  const points=[...marker!.corners.map((p,i)=>({objectX:coords[i][0],objectY:coords[i][1],pixelX:p.x,pixelY:p.y})),...marker!.posePoints!];
+  const pose=estimatePlanarPose(calibration,points);
   assert.ok(pose);assert.ok(Math.abs(pose.translation[2]-0.45)<0.025);
+  assert.equal(pose.totalCount,12);assert.equal(pose.inlierCount,12);
   assert.ok(pose.rotationColumns[0][0]*r1[0]+pose.rotationColumns[0][2]*r1[2]>0.97);
+  const corrupted=points.map(point=>({...point}));corrupted[8].pixelX+=30;
+  const robust=estimatePlanarPose(calibration,corrupted);
+  assert.ok(robust);assert.equal(robust.inlierCount,11);assert.equal(robust.totalCount,12);
+  assert.ok(Math.abs(robust.translation[2]-0.45)<0.025);
 });

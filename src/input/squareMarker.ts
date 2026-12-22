@@ -1,11 +1,13 @@
 import type { MarkerWeaponId } from './weaponMarker.ts';
 
 type Point = { x:number; y:number };
-export interface SquareMarker { weaponId:MarkerWeaponId; corners:[Point,Point,Point,Point]; errors:number }
+export interface SquareMarkerCorrespondence { objectX:number; objectY:number; pixelX:number; pixelY:number }
+export interface SquareMarker { weaponId:MarkerWeaponId; corners:[Point,Point,Point,Point]; errors:number; posePoints?:SquareMarkerCorrespondence[] }
 const patterns:ReadonlyArray<readonly [MarkerWeaponId,readonly number[]]>=[
   ['chevalier_sword',[0,1,7,9,14]], ['soulsucker_sword',[0,2,5,11,13,15]],
 ];
 const directions=Array.from({length:16},(_,i)=>({x:Math.cos(i*Math.PI/8),y:Math.sin(i*Math.PI/8)}));
+const poseCellIndices:ReadonlyArray<readonly [number,number]>=[[0,0],[0,3],[3,3],[3,0],[0,1],[1,3],[3,2],[2,0]];
 const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 
 /** Reduce extrema from a connected component to four ordered convex corners. */
@@ -80,14 +82,19 @@ export class SquareMarkerDetector {
       const g=(dx3*dy2-dx2*dy3)/den, k=(dx1*dy3-dx3*dy1)/den;
       const a=p1.x-p0.x+g*p1.x,b=p3.x-p0.x+k*p3.x;
       const c=p1.y-p0.y+g*p1.y,d=p3.y-p0.y+k*p3.y;
+      const map=(u:number,v:number):Point|null=>{
+        const z=g*u+k*v+1;if(z<=0)return null;
+        const x=(a*u+b*v+p0.x)/z,y=(c*u+d*v+p0.y)/z;
+        return Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null;
+      };
       const dark=(u:number,v:number)=>{
-        const z=g*u+k*v+1;if(z<=0)return false;
-        const x=Math.round((a*u+b*v+p0.x)/z),y=Math.round((c*u+d*v+p0.y)/z);
+        const point=map(u,v);if(!point)return false;
+        const x=Math.round(point.x),y=Math.round(point.y);
         return x>=0 && x<w && y>=0 && y<h && gray[y*w+x]<threshold;
       };
       let border=0;for(let y=0;y<6;y++)for(let x=0;x<6;x++)if(x===0||x===5||y===0||y===5)border+=Number(dark((x+0.5)/6,(y+0.5)/6));
       if(border<19)continue;
-      let winner:SquareMarker | null=null,second=Infinity;
+      let winner:SquareMarker | null=null,winnerTurn=0,second=Infinity;
       for(let turn=0;turn<4;turn++)for(const [id,bits] of patterns){
         let errors=0;
         for(let y=0;y<4;y++)for(let x=0;x<4;x++){
@@ -95,10 +102,17 @@ export class SquareMarkerDetector {
           for(let t=0;t<turn;t++)[u,v]=[1-v,u];
           if(dark(u,v)!==bits.includes(y*4+x))errors++;
         }
-        if(!winner || errors<winner.errors){if(winner)second=Math.min(second,winner.errors);winner={weaponId:id,corners:[0,1,2,3].map(i=>corners[(i+turn)%4]) as [Point,Point,Point,Point],errors};}
+        if(!winner || errors<winner.errors){if(winner)second=Math.min(second,winner.errors);winner={weaponId:id,corners:[0,1,2,3].map(i=>corners[(i+turn)%4]) as [Point,Point,Point,Point],errors};winnerTurn=turn;}
         else second=Math.min(second,errors);
       }
       if(winner && winner.errors<=1 && second-winner.errors>=2){
+        winner.posePoints=poseCellIndices.map(([row,column])=>{
+          const markerU=(column+1.5)/6,markerV=(row+1.5)/6;let imageU=markerU,imageV=markerV;
+          for(let turn=0;turn<winnerTurn;turn++)[imageU,imageV]=[1-imageV,imageU];
+          const point=map(imageU,imageV);
+          return {objectX:(markerU-0.5)*0.072,objectY:(markerV-0.5)*0.072,
+            pixelX:point?.x??NaN,pixelY:point?.y??NaN};
+        });
         found.push({marker:winner,area});found.sort((a,b)=>b.area-a.area);if(found.length>limit)found.pop();
       }
     }
