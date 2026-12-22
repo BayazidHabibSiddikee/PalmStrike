@@ -57,6 +57,39 @@ test('square detector accepts a moderate trapezoid and rejects blank frames',()=
   assert.equal(detector.detect(emptyCode),null,'a plain border must not acquire a weapon identity');
 });
 
+test('square detector retains marker identity under a strong smooth illumination gradient',()=>{
+  const detector=new SquareMarkerDetector();
+  for(const id of ['chevalier_sword','soulsucker_sword'] as const){
+    const rgba=frame(id);
+    for(let y=0;y<240;y++)for(let x=0;x<320;x++){
+      const i=(y*320+x)*4,light=0.4+0.6*x/319,value=Math.min(255,Math.round(rgba[i]*light));
+      rgba[i]=rgba[i+1]=rgba[i+2]=value;
+    }
+    const detected=detector.detect(rgba);
+    assert.equal(detected?.weaponId,id,`${id} should survive smooth vignetting`);
+    assert.equal(detected?.posePoints?.length,8);
+    assert.ok(Math.hypot(detected!.corners[0].x-100,detected!.corners[0].y-60)<5,'vignette must not truncate the marker corners');
+    assert.ok(Math.hypot(detected!.corners[2].x-220,detected!.corners[2].y-180)<5,'vignette must preserve the far marker corners');
+  }
+});
+
+test('square detector retains code identity through mild blur and one covered code cell',()=>{
+  const detector=new SquareMarkerDetector(),source=frame('chevalier_sword'),blurred=new Uint8ClampedArray(source.length);
+  for(let y=0;y<240;y++)for(let x=0;x<320;x++){
+    let sum=0,count=0;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      const sx=Math.max(0,Math.min(319,x+dx)),sy=Math.max(0,Math.min(239,y+dy));sum+=source[(sy*320+sx)*4];count++;
+    }
+    const i=(y*320+x)*4;blurred[i]=blurred[i+1]=blurred[i+2]=sum/count;blurred[i+3]=255;
+  }
+  assert.equal(detector.detect(blurred)?.weaponId,'chevalier_sword','mild optical blur');
+  const occluded=source.slice();
+  for(let y=80;y<100;y++)for(let x=120;x<140;x++){const i=(y*320+x)*4;occluded[i]=occluded[i+1]=occluded[i+2]=235;}
+  const result=detector.detect(occluded);
+  assert.equal(result?.weaponId,'chevalier_sword','one obscured interior code cell');
+  assert.ok((result?.posePoints?.length??0)>=6,'enough independent code edges remain for consensus');
+});
+
 test('detectAll returns two separated markers without modifying the frame',()=>{
   const images=[frame('chevalier_sword'),frame('soulsucker_sword',1)];
   const rgba=new Uint8ClampedArray(320*240*4);
