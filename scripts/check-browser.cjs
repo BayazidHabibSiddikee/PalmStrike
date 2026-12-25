@@ -65,7 +65,13 @@ async function check() {
     await page.locator('#ps-dock-toggle').click();
     await page.locator('.ps-dock-btn').filter({hasText:/^Settings$/}).click();
     await page.waitForFunction(()=>document.querySelector('#ps-renderer-performance').textContent.includes('WebGL render submissions/s'),null,{timeout:10000});
-    await page.locator('#ps-cal-done').click();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ps-cal-close');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ps-cal-done');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ps-cal-close');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('dialog', {name:'Game Settings'}).count(), 0);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.evaluate(()=>document.fonts.ready);
     for(const font of ['/fonts/cinzel-latin.woff2','/fonts/jetbrains-mono-latin.woff2','/fonts/space-grotesk-latin.woff2'])

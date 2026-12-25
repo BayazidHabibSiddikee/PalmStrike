@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
   ARENA_ORDER,
@@ -416,6 +417,7 @@ export class GameHUD {
   private calAmbSlider!: HTMLInputElement;
   private calAmbValEl!: HTMLSpanElement;
   private settingsOpen = false;
+  private releaseSettingsFocus?: () => void;
   private calWizardPhase: CalWizardPhase = 'idle';
   private calWizardStartMs = 0;
   private calFistSamples: number[] = [];
@@ -1560,6 +1562,10 @@ export class GameHUD {
     this.syncActiveCanvas();
     this.callbacks.onSettingsVisibilityChange(true);
     this.renderSettings();
+    this.releaseSettingsFocus = containDialogFocus(
+      this.settingsEl.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.closeSettings(),
+    );
   }
 
   public closeSettings(): void {
@@ -1567,6 +1573,8 @@ export class GameHUD {
     this.settingsOpen = false;
     this.resetCalibrationWizard();
     this.settingsEl.classList.add('hidden');
+    this.releaseSettingsFocus?.();
+    this.releaseSettingsFocus = undefined;
     this.syncActiveCanvas();
     this.callbacks.onSettingsVisibilityChange(false);
   }
@@ -2871,6 +2879,8 @@ export class GameHUD {
   }
 
   public dispose(): void {
+    this.releaseSettingsFocus?.();
+    this.releaseSettingsFocus = undefined;
     if (this.calloutHideTimer !== null) window.clearTimeout(this.calloutHideTimer);
     if (this.tutorialAdvanceTimer !== null) window.clearTimeout(this.tutorialAdvanceTimer);
     for (const tid of this.fxTimers) window.clearTimeout(tid);
