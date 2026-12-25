@@ -5315,3 +5315,30 @@ canvas {
   color: inherit;
   cursor: pointer;
 }
+
+.ps-save-warning {
+  position: fixed;
+  z-index: 9500;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  max-width: min(92vw, 36rem);
+  padding: .7rem 1rem;
+  background: #342318;
+  color: #fff0d4;
+  border: 1px solid #f7dc9b;
+  border-radius: .5rem;
+}
+.ps-save-warning.hidden { display: none; }
+.ps-save-warning button {
+  flex-shrink: 0;
+  padding: .4rem .7rem;
+  color: inherit;
+  background: #71361f;
+  border: 1px solid #f7dc9b;
+  border-radius: .3rem;
+  cursor: pointer;
+}

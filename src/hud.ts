@@ -11,7 +11,7 @@ import {
 import { getLocalDateKey } from './dailyTrial.ts';
 import { GAME_PACK_ORDER, GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { WEAPONS, WEAPON_ORDER, WeaponId, nextWeaponId } from './platform/weaponRegistry.ts';
-import { DEFAULT_CALIBRATION } from './storage.ts';
+import { DEFAULT_CALIBRATION, retryPendingSave, subscribeSaveHealth } from './storage.ts';
 import {
   AIState,
   ArenaId,
@@ -416,6 +416,7 @@ export class GameHUD {
   private calSfxValEl!: HTMLSpanElement;
   private calAmbSlider!: HTMLInputElement;
   private calAmbValEl!: HTMLSpanElement;
+  private releaseSaveHealth?: () => void;
   private settingsOpen = false;
   private releaseSettingsFocus?: () => void;
   private calWizardPhase: CalWizardPhase = 'idle';
@@ -431,6 +432,23 @@ export class GameHUD {
     this.root.id = 'ps-ui-root';
     document.body.appendChild(this.root);
     this.buildDOM();
+    const warning = document.createElement('aside');
+    warning.className = 'ps-save-warning hidden';
+    warning.setAttribute('role', 'status');
+    const message = document.createElement('span');
+    message.textContent = 'Progress could not be saved on this device.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry save';
+    retry.addEventListener('click', () => {
+      if (!retryPendingSave()) message.textContent = 'Save still unavailable. Check browser storage permissions or space.';
+    });
+    warning.append(message, retry);
+    this.root.append(warning);
+    this.releaseSaveHealth = subscribeSaveHealth(failed => {
+      warning.classList.toggle('hidden', !failed);
+      if (failed) message.textContent = 'Progress could not be saved on this device.';
+    });
   }
 
   private buildDOM(): void {
@@ -2879,6 +2897,7 @@ export class GameHUD {
   }
 
   public dispose(): void {
+    this.releaseSaveHealth?.();
     this.releaseSettingsFocus?.();
     this.releaseSettingsFocus = undefined;
     if (this.calloutHideTimer !== null) window.clearTimeout(this.calloutHideTimer);

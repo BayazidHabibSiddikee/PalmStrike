@@ -319,12 +319,36 @@ export function loadSave(): SaveData {
   }
 }
 
-export function persistSave(save: SaveData): void {
+let pendingSave: string | null = null;
+const saveHealthListeners = new Set<(failed: boolean) => void>();
+
+export function subscribeSaveHealth(listener: (failed: boolean) => void): () => void {
+  saveHealthListeners.add(listener);
+  listener(pendingSave !== null);
+  return () => { saveHealthListeners.delete(listener); };
+}
+
+function writeSave(serialized: string): boolean {
+  const wasFailed = pendingSave !== null;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    window.localStorage.setItem(STORAGE_KEY, serialized);
+    pendingSave = null;
+    if (wasFailed) for (const listener of saveHealthListeners) listener(false);
+    return true;
   } catch {
-    // Ignore storage quota errors in private browsing.
+    pendingSave = serialized;
+    if (!wasFailed) for (const listener of saveHealthListeners) listener(true);
+    return false;
   }
+}
+
+export function persistSave(save: SaveData): boolean {
+  return writeSave(JSON.stringify(save));
+}
+
+/** Retry the most recent failed write, including changes made since the first failure. */
+export function retryPendingSave(): boolean {
+  return pendingSave === null || writeSave(pendingSave);
 }
 
 export function applyUnlocks(save: SaveData): string[] {
