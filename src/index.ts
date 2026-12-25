@@ -1,3 +1,4 @@
+import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
@@ -169,6 +170,8 @@ class PalmStrikeScript extends xb.Script {
   private simTime = 0;
   private lastFrameMs = 0;
   private readonly renderCallRate = new RenderCallRateMonitor();
+  private readonly adaptiveResolution = new AdaptiveResolution();
+  private renderPixelRatio = 1;
   private renderRateUnavailableShown = false;
   private camZoomBoost = 0;
   private baseCamFov = 50;
@@ -367,6 +370,7 @@ class PalmStrikeScript extends xb.Script {
     const lowPower = navigator.hardwareConcurrency <= 4;
     let maxAniso = 4;
     if (renderer instanceof THREE.WebGLRenderer) {
+      this.renderPixelRatio = Math.min(window.devicePixelRatio, lowPower ? 1 : 1.5);
       configureOptimizedRenderer(renderer, {
         maxPixelRatio: lowPower ? 1 : 1.5,
         toneMappingExposure: 1.08,
@@ -3359,6 +3363,10 @@ class PalmStrikeScript extends xb.Script {
     }
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
+    if (renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting) {
+      const scale = this.adaptiveResolution.update(rawDt * 1000, !document.hidden);
+      if (scale !== null) renderer.setPixelRatio(this.renderPixelRatio * scale);
+    }
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.simTime += dt;
 
