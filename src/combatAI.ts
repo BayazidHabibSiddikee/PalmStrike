@@ -49,6 +49,7 @@ export class CombatAI {
   private alternations = 0;
   private reactionSpent = false;
   private parryRemaining = 0;
+  private observedWhiffAge: number | null = null;
 
   // Boss phase tracking
   private phase = 1;
@@ -84,6 +85,7 @@ export class CombatAI {
     this.comboAttacksRemaining = 0;
     this.reactionSpent = false;
     this.parryRemaining = 0;
+    this.observedWhiffAge = null;
     if (!preservePlayerRead) {
       this.alternations = 0;
       this.leftBias = 0;
@@ -116,6 +118,7 @@ export class CombatAI {
 
   public recordPlayerMove(move: MoveType): void {
     this.reactionSpent = false;
+    this.observedWhiffAge = null;
     if (move === MoveType.LEFT_PUNCH || move === MoveType.RIGHT_PUNCH) {
       this.alternations = this.lastPlayerAttack !== MoveType.NONE && this.lastPlayerAttack !== move
         ? Math.min(5, this.alternations + 1) : 0;
@@ -142,6 +145,11 @@ export class CombatAI {
     }
   }
 
+  /** Called only after a strike has actually missed in the simulation. */
+  public recordPlayerWhiff(): void {
+    this.observedWhiffAge = 0;
+  }
+
   public isBlocking(): boolean {
     return this.state === AIState.DEFEND;
   }
@@ -160,6 +168,7 @@ export class CombatAI {
 
   public forceHitstun(duration: number): void {
     this.parryRemaining = 0;
+    this.observedWhiffAge = null;
     this.state = AIState.RECOVER;
     this.stateTimer = 0;
     this.stateDuration = duration;
@@ -178,8 +187,11 @@ export class CombatAI {
     aggressionMult = 1.0,
     playerAttackProgress = 0,
     attackSeconds = playerAttackProgress * 0.4,
+    selectedSkill = 1,
   ): AIDecision {
+    const tacticalLevel = Math.max(0, Math.min(3, this.difficulty + selectedSkill - 1));
     this.stateTimer += dt;
+    if (this.observedWhiffAge !== null) this.observedWhiffAge += dt;
     this.patternDecayTimer += dt;
     if (this.bossSpecialCooldown > 0) this.bossSpecialCooldown -= dt;
 
@@ -215,11 +227,11 @@ export class CombatAI {
     this.parryRemaining = Math.max(0, this.parryRemaining - dt);
     if (playerAttackProgress <= 0) this.reactionSpent = false;
     const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5;
-    const delay = Math.max(0.09, (0.175 - this.difficulty * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
+    const delay = Math.max(0.09, (0.175 - tacticalLevel * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
     const free = this.state === AIState.IDLE || this.state === AIState.APPROACH || this.state === AIState.OBSERVE;
     if (!this.reactionSpent && playerAttackProgress > 0 && attackSeconds >= delay) {
       this.reactionSpent = true;
-      const chance = Math.min(0.82, (0.18 + this.difficulty * 0.12 + (predictable ? 0.14 : 0))
+      const chance = Math.min(0.82, (0.18 + tacticalLevel * 0.12 + (predictable ? 0.14 : 0))
         * personality.defend * speedMult);
       if (free && !isTrainingMode && distance <= 2.65 && playerAttackProgress < 0.36 && this.random() < chance) {
         this.stateTimer = 0;
@@ -238,10 +250,32 @@ export class CombatAI {
       }
     }
 
+    // React once to a visible miss, after a delay. A new player action clears
+    // the observation, and every counter retains its normal telegraph.
+    if (this.observedWhiffAge !== null) {
+      const age = this.observedWhiffAge;
+      const reactionDelay = Math.max(0.13, (0.27 - tacticalLevel * 0.035) / speedMult);
+      if (playerAttackProgress <= 0 || playerAttackProgress >= 0.92 || age > 0.45) {
+        this.observedWhiffAge = null;
+      } else if (age >= reactionDelay && free) {
+        this.observedWhiffAge = null;
+        if (!isTrainingMode && distance <= 2.45 &&
+            this.random() < Math.min(0.8, 0.22 + tacticalLevel * 0.13)) {
+          this.state = AIState.TELEGRAPH;
+          this.stateTimer = 0;
+          this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+          this.comboAttacksRemaining = 0;
+          this.attackExecuted = false;
+          this.stateDuration = Math.max(0.3, (0.49 - tacticalLevel * 0.04) / speedMult);
+          triggerTelegraphAudio = true;
+        }
+      }
+    }
+
     // In Training mode, the opponent mostly holds guard / throws gentle telegraphed jabs
     const speedFactor = isTrainingMode
       ? 0.55
-      : (0.85 + this.difficulty * 0.22 + (this.phase === 2 ? 0.22 : 0)) * speedMult;
+      : (0.85 + tacticalLevel * 0.22 + (this.phase === 2 ? 0.22 : 0)) * speedMult;
 
     if (this.state === AIState.ATTACK && !this.attackExecuted && this.stateTimer >= this.stateDuration * 0.42) {
       this.attackExecuted = true;
@@ -263,19 +297,16 @@ export class CombatAI {
       this.stateTimer = 0;
       this.attackExecuted = false;
 
-      const punishRecovery = free && !isTrainingMode && distance <= 2.45 &&
-        playerAttackProgress >= 0.55 && playerAttackProgress < 0.9 && speedMult >= 1 &&
-        this.random() < Math.min(0.8, 0.32 * speedMult * personality.attack + this.difficulty * 0.08);
-      if (this.state === AIState.DODGE || punishRecovery) {
+      if (this.state === AIState.DODGE) {
         // The sidestep creates a readable counter opportunity, but the follow-up
         // still has a normal telegraph and can be interrupted by a hit.
         this.state = AIState.TELEGRAPH;
         this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
-        this.comboAttacksRemaining = !isTrainingMode && this.difficulty >= 2 &&
-          this.random() < Math.min(0.55, 0.12 + this.difficulty * 0.12) * personality.attack
+        this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 &&
+          this.random() < Math.min(0.55, 0.12 + tacticalLevel * 0.12) * personality.attack
           ? 1
           : 0;
-        this.stateDuration = Math.max(0.24, (0.38 - this.difficulty * 0.035) / speedMult);
+        this.stateDuration = Math.max(0.24, (0.38 - tacticalLevel * 0.035) / speedMult);
         triggerTelegraphAudio = true;
       } else if (this.state === AIState.TELEGRAPH) {
         this.state = AIState.ATTACK;
@@ -286,13 +317,13 @@ export class CombatAI {
           this.state = AIState.TELEGRAPH;
           this.currentMove = previousMove === MoveType.LEFT_PUNCH ? MoveType.RIGHT_PUNCH : MoveType.LEFT_PUNCH;
           this.comboAttacksRemaining--;
-          this.stateDuration = Math.max(0.28, (0.42 - this.difficulty * 0.03) / speedMult);
+          this.stateDuration = Math.max(0.28, (0.42 - tacticalLevel * 0.03) / speedMult);
           triggerTelegraphAudio = true;
         } else {
           this.state = AIState.RECOVER;
           this.stateDuration = isTrainingMode
             ? 1.15
-            : Math.max(0.26, (0.7 - this.difficulty * 0.12) / (this.phase === 2 ? 1.2 : 1.0));
+            : Math.max(0.26, (0.7 - tacticalLevel * 0.12) / (this.phase === 2 ? 1.2 : 1.0));
           this.currentMove = MoveType.NONE;
           this.comboAttacksRemaining = 0;
         }
@@ -315,25 +346,25 @@ export class CombatAI {
           triggerTelegraphAudio = true;
         } else if (
           this.recentAttacks >= 2.2 &&
-          this.random() < (0.22 + this.difficulty * 0.14) * aggressionMult * personality.defend
+          this.random() < (0.22 + tacticalLevel * 0.14) * aggressionMult * personality.defend
         ) {
           // Adapt: defend against rapid combo spam!
           this.state = AIState.DEFEND;
           this.comboAttacksRemaining = 0;
           const strongBias = this.sameSidePressure >= 1.35 || Math.abs(this.leftBias - this.rightBias) > 1.8;
           this.currentMove =
-            strongBias && this.difficulty >= 2 && this.random() < personality.strongGuard
+            strongBias && tacticalLevel >= 2 && this.random() < personality.strongGuard
               ? MoveType.STRONG_GUARD
               : MoveType.BLOCK;
           this.stateDuration = 0.55 + this.random() * 0.3;
-        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + this.difficulty * 0.12) * aggressionMult * personality.attack)) {
+        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + tacticalLevel * 0.12) * aggressionMult * personality.attack)) {
           // Telegraph an attack; use heavy guard-break if player turtles too long
           this.state = AIState.TELEGRAPH;
           const guardBreak =
             !isTrainingMode &&
             (this.playerBlockTime > 1.05 ||
               (this.phase === 2 && this.random() < 0.45) ||
-              (this.difficulty >= 1 && this.random() < (0.1 + this.difficulty * 0.035) * personality.heavy));
+              (tacticalLevel >= 1 && this.random() < (0.1 + tacticalLevel * 0.035) * personality.heavy));
           if (guardBreak) {
             this.currentMove = MoveType.HEAVY_STRIKE;
             this.comboAttacksRemaining = 0;
@@ -341,20 +372,20 @@ export class CombatAI {
           } else {
             this.currentMove =
               this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
-            const comboChance = Math.min(0.62, 0.12 + this.difficulty * 0.12) * personality.attack;
-            this.comboAttacksRemaining = !isTrainingMode && this.difficulty >= 2 && this.random() < comboChance
-              ? this.difficulty >= 2.5 && this.random() < 0.38 ? 2 : 1
+            const comboChance = Math.min(0.62, 0.12 + tacticalLevel * 0.12) * personality.attack;
+            this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 && this.random() < comboChance
+              ? tacticalLevel >= 2.5 && this.random() < 0.38 ? 2 : 1
               : 0;
             this.stateDuration = isTrainingMode
               ? 0.78
-              : Math.max(0.34, (0.54 - this.difficulty * 0.065) / speedMult);
+              : Math.max(0.34, (0.54 - tacticalLevel * 0.065) / speedMult);
           }
           triggerTelegraphAudio = true;
         } else {
           this.state = AIState.OBSERVE;
           this.currentMove = MoveType.NONE;
           this.comboAttacksRemaining = 0;
-          this.stateDuration = isTrainingMode ? 0.85 : Math.max(0.24, (0.62 - this.difficulty * 0.1) * personality.observe / speedMult);
+          this.stateDuration = isTrainingMode ? 0.85 : Math.max(0.24, (0.62 - tacticalLevel * 0.1) * personality.observe / speedMult);
         }
       }
     }

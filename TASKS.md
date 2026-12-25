@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Connect selected difficulty to tactical decisions and add delayed, interruptible counters to observed misses with regression tests.
 - [x] Improve village sand relief, add instanced ground cover and tree contact shading, and review the rendered scene in Chromium.
 - [x] Add camera selection and local preference in Settings, refresh available devices, and verify live switching with synthetic Chromium capture.
 - [x] Bound VRM downloads and validate binary containers before parsing, report storage failures, and verify real-model selection and restoration in Chromium.

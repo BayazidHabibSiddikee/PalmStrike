@@ -2257,7 +2257,10 @@ class PalmStrikeScript extends xb.Script {
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'reachMultiplier')
       : 1;
-    if (dist > data.range * pack.rangeMult * weaponReach + 0.35) return;
+    if (dist > data.range * pack.rangeMult * weaponReach + 0.35) {
+      if (this.mode === 'solo' || this.mode === 'arcade') this.ai.recordPlayerWhiff();
+      return;
+    }
     this.resolvePlayerStrikeImpact(move, isFinisher, undefined, branch);
   }
 
@@ -3853,6 +3856,7 @@ class PalmStrikeScript extends xb.Script {
           ? 0
           : Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration)),
         this.playerMoveTimer,
+        { easy: 0, normal: 1, master: 2, legend: 3 }[this.difficulty],
       );
 
       if (decision.bossPhase2Triggered) {
