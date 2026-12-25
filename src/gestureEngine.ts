@@ -205,8 +205,11 @@ export class GestureEngine {
   }
 
   public async start(providedStream?: MediaStream): Promise<void> {
-    if (this.status === 'active' || this.status === 'loading') return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (this.status === 'active' || this.status === 'loading') {
+      providedStream?.getTracks().forEach(track => track.stop());
+      return;
+    }
+    if (!providedStream && !navigator.mediaDevices?.getUserMedia) {
       this.setStatus('unavailable', 'No Camera API');
       return;
     }
@@ -237,7 +240,7 @@ export class GestureEngine {
       this.video.srcObject = this.stream;
       await this.video.play();
       if (gen !== this.startGeneration) {
-        this.stopStreamOnly();
+        this.stopStreamOnly(stream);
         return;
       }
       this.cameraCalibration=undefined;
@@ -251,11 +254,12 @@ export class GestureEngine {
         this.setStatus('loading', 'Loading Hand AI...');
         const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
         if (gen !== this.startGeneration) {
-          this.stopStreamOnly();
+          this.stopStreamOnly(stream);
           return;
         }
+        let landmarker: HandLandmarker;
         try {
-          this.landmarker = await HandLandmarker.createFromOptions(vision, {
+          landmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: MODEL_URL,
               delegate: 'GPU',
@@ -267,7 +271,8 @@ export class GestureEngine {
             minTrackingConfidence: 0.5,
           });
         } catch {
-          this.landmarker = await HandLandmarker.createFromOptions(vision, {
+          if (gen !== this.startGeneration) return;
+          landmarker = await HandLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: MODEL_URL,
               delegate: 'CPU',
@@ -280,18 +285,17 @@ export class GestureEngine {
           });
         }
         if (gen !== this.startGeneration) {
-          this.stopStreamOnly();
+          landmarker.close();
+          this.stopStreamOnly(stream);
           return;
         }
+        this.landmarker = landmarker;
       }
 
       this.setStatus('active', 'Ready');
       this.startPolling();
     } catch (err) {
-      if (gen !== this.startGeneration) {
-        this.stopStreamOnly();
-        return;
-      }
+      if (gen !== this.startGeneration) return;
       const name = err instanceof DOMException ? err.name : '';
       const status = cameraFailureStatus(name);
       this.setStatus(status, status === 'denied' ? 'Camera Denied' : status === 'unavailable' ? 'No Camera Found' : 'Tracking Offline');
@@ -336,7 +340,9 @@ export class GestureEngine {
     }
   }
 
-  private stopStreamOnly(): void {
+  private stopStreamOnly(expectedStream?: MediaStream): void {
+    // A stale startup must never release a newer generation's camera.
+    if (expectedStream && this.stream !== expectedStream) return;
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;

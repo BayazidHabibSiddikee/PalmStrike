@@ -30,6 +30,37 @@ async function main() {
     await start.click();
     await page.locator('#ps-training-card').waitFor({ timeout: 120000 });
     console.log('Camera permission denial and successful retry verified.');
+
+    const racePage = await browser.newPage();
+    try {
+      await racePage.addInitScript(() => {
+        const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        let calls = 0;
+        navigator.mediaDevices.getUserMedia = async constraints => {
+          const stream = await original(constraints);
+          if (!constraints.video) return stream;
+          if (++calls === 1) {
+            window.firstCameraStream = stream;
+            await new Promise(resolve => { window.releaseFirstCamera = resolve; });
+          } else {
+            window.secondCameraStream = stream;
+          }
+          return stream;
+        };
+      });
+      await racePage.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/');
+      await racePage.locator('#ps-start-training').click();
+      await racePage.waitForFunction(() => typeof window.releaseFirstCamera === 'function');
+      await racePage.locator('#ps-title-cam').click();
+      await racePage.locator('#ps-start-training').click();
+      await racePage.locator('#ps-training-card').waitFor({ timeout: 120000 });
+      await racePage.evaluate(() => window.releaseFirstCamera());
+      await racePage.waitForFunction(() => window.firstCameraStream.getTracks().every(t => t.readyState === 'ended'));
+      assert.equal(await racePage.evaluate(() => window.secondCameraStream.getVideoTracks()[0].readyState), 'live');
+      console.log('Canceled late camera grant released while the replacement remained live.');
+    } finally {
+      await racePage.close();
+    }
   } finally {
     await browser.close();
   }

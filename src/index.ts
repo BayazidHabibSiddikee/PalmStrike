@@ -1,3 +1,4 @@
+import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
@@ -205,6 +206,7 @@ class PalmStrikeScript extends xb.Script {
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
+  private cameraLease: CameraStreamLease | null = null;
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
   private vrmStore = new VrmPersistenceStore();
@@ -1152,6 +1154,8 @@ class PalmStrikeScript extends xb.Script {
       // user can cancel the pending start. If permission is granted later, the
       // returned stream is stopped immediately instead of silently activating.
       this.cameraRequestGeneration++;
+      this.cameraLease?.cancel();
+      this.cameraLease = null;
       this.pendingCameraAction = null;
       this.gesture?.stop();
       this.cameraStatus = 'off';
@@ -1190,18 +1194,19 @@ class PalmStrikeScript extends xb.Script {
       }
     }
 
+    const lease = cameraRequest ? new CameraStreamLease(cameraRequest) : null;
+    this.cameraLease = lease;
     this.cameraStatus = 'loading';
     this.gestureLabel = cameraRequest ? 'Requesting camera permission' : 'Loading hand AI';
     this.pushHud();
 
     try {
       const engine = await this.ensureGestureEngine();
-      if (cameraRequest) {
-        const stream = await cameraRequest;
-        if (requestGeneration !== this.cameraRequestGeneration) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
+      if (lease) {
+        await lease.ready;
+        if (requestGeneration !== this.cameraRequestGeneration) return;
+        const stream = lease.take();
+        if (!stream) return;
         await engine.start(stream);
       } else {
         if (requestGeneration !== this.cameraRequestGeneration) return;
@@ -1221,6 +1226,9 @@ class PalmStrikeScript extends xb.Script {
             : 'HAND TRACKING FAILED TO LOAD',
       );
       this.pushHud();
+    } finally {
+      lease?.cancel();
+      if (this.cameraLease === lease) this.cameraLease = null;
     }
   }
 
