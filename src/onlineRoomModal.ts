@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import {
   AuthLeaderboardRow,
   AuthRoomSummary,
@@ -38,6 +39,7 @@ export interface OnlineRoomCallbacks {
  *  2. Direct P2P WebRTC: Zero-server 1v1 & KOTH BroadcastChannel / token rooms.
  */
 export class OnlineRoomModal {
+  private releaseFocus?: () => void;
   private readonly el: HTMLDivElement;
   private readonly callbacks: OnlineRoomCallbacks;
   private open = false;
@@ -102,7 +104,7 @@ export class OnlineRoomModal {
     this.el = document.createElement('div');
     this.el.className = 'ps-studio-overlay hidden';
     this.el.innerHTML = `
-      <div class="ps-studio-card" role="dialog" aria-label="Online Arena Rooms">
+      <div class="ps-studio-card" role="dialog" aria-modal="true" aria-label="Online Arena Rooms">
         <div class="ps-studio-head">
           <div>
             <h2 class="ps-studio-title">Multiplayer Arena &middot; 8 Fighters at Once</h2>
@@ -556,8 +558,13 @@ export class OnlineRoomModal {
   }
 
   public show(): void {
+    if (this.open) return;
     this.open = true;
     this.el.classList.remove('hidden');
+    this.releaseFocus = containDialogFocus(
+      this.el.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.close(),
+    );
     this.callbacks.onVisibilityChange(true);
     if (this.archTab === 'server') void this.refreshRoomDirectory();
   }
@@ -566,6 +573,8 @@ export class OnlineRoomModal {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.callbacks.onVisibilityChange(false);
   }
 
@@ -719,6 +728,8 @@ export class OnlineRoomModal {
   }
 
   public dispose(): void {
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.el.remove();
   }
 }

@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import { ARENAS, DIFFICULTIES, STYLES } from './constants.ts';
 import { GAME_PACKS } from './platform/gamePack.ts';
 import { CombatSnapshot } from './types.ts';
@@ -27,6 +28,7 @@ function formatTimeAgo(ts: number): string {
 }
 
 export class ReplayVaultModal {
+  private releaseFocus?: () => void;
   private readonly el: HTMLDivElement;
   private readonly callbacks: ReplayModalCallbacks;
   private open = false;
@@ -43,7 +45,7 @@ export class ReplayVaultModal {
     this.el = document.createElement('div');
     this.el.className = 'ps-studio-overlay hidden';
     this.el.innerHTML = `
-      <div class="ps-roster-card ps-replay-vault-card" role="dialog" aria-label="Battle Replay Vault">
+      <div class="ps-roster-card ps-replay-vault-card" role="dialog" aria-modal="true" aria-label="Battle Replay Vault">
         <div class="ps-studio-head">
           <div>
             <h2 class="ps-studio-title">Battle Replay Vault</h2>
@@ -93,10 +95,15 @@ export class ReplayVaultModal {
   }
 
   public show(snap: CombatSnapshot | null): void {
+    if (this.open) return;
     this.open = true;
     this.snapCache = snap;
     this.lastKey = '';
     this.el.classList.remove('hidden');
+    this.releaseFocus = containDialogFocus(
+      this.el.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.hide(),
+    );
     this.callbacks.onVisibilityChange(true);
     if (snap) this.render(snap);
   }
@@ -105,6 +112,8 @@ export class ReplayVaultModal {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.callbacks.onVisibilityChange(false);
   }
 
@@ -194,6 +203,8 @@ export class ReplayVaultModal {
   }
 
   public dispose(): void {
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.el.remove();
   }
 }

@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import { CombatSnapshot } from './types.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
 
@@ -15,6 +16,7 @@ export interface VrmStudioCallbacks {
  * full skeletal retargeting for both the player and AI fighters.
  */
 export class VrmStudioModal {
+  private releaseFocus?: () => void;
   private readonly el: HTMLDivElement;
   private readonly callbacks: VrmStudioCallbacks;
   private open = false;
@@ -53,7 +55,7 @@ export class VrmStudioModal {
       `).join('');
 
     this.el.innerHTML = `
-      <div class="ps-studio-card" role="dialog" aria-label="VRM Character Studio">
+      <div class="ps-studio-card" role="dialog" aria-modal="true" aria-label="VRM Character Studio">
         <div class="ps-studio-head">
           <div>
             <h2 class="ps-studio-title">VRM Character Studio</h2>
@@ -251,8 +253,13 @@ export class VrmStudioModal {
   }
 
   public show(): void {
+    if (this.open) return;
     this.open = true;
     this.el.classList.remove('hidden');
+    this.releaseFocus = containDialogFocus(
+      this.el.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.close(),
+    );
     this.callbacks.onVisibilityChange(true);
   }
 
@@ -260,6 +267,8 @@ export class VrmStudioModal {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.callbacks.onVisibilityChange(false);
   }
 
@@ -286,6 +295,8 @@ export class VrmStudioModal {
   }
 
   public dispose(): void {
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.el.remove();
   }
 }

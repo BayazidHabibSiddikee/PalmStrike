@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import { STYLE_GUIDES } from './input/handIntent.ts';
 import {
   DEFAULT_FIGHTER_PROFILE,
@@ -36,6 +37,7 @@ function cssToHex(css: string, fallback: number): number {
 }
 
 export class FighterRosterModal {
+  private releaseFocus?: () => void;
   private readonly el: HTMLDivElement;
   private readonly callbacks: RosterModalCallbacks;
   private open = false;
@@ -56,7 +58,7 @@ export class FighterRosterModal {
     this.el = document.createElement('div');
     this.el.className = 'ps-studio-overlay hidden';
     this.el.innerHTML = `
-      <div class="ps-roster-card" role="dialog" aria-label="Fighter Roster and Customization">
+      <div class="ps-roster-card" role="dialog" aria-modal="true" aria-label="Fighter Roster and Customization">
         <div class="ps-studio-head">
           <div>
             <h2 class="ps-studio-title">Fighter Roster &amp; Loadout</h2>
@@ -209,8 +211,13 @@ export class FighterRosterModal {
 
   public show(snap?: CombatSnapshot | null): void {
     if (snap) this.snapCache = snap;
+    if (this.open) return;
     this.open = true;
     this.el.classList.remove('hidden');
+    this.releaseFocus = containDialogFocus(
+      this.el.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.close(),
+    );
     this.callbacks.onVisibilityChange(true);
     if (this.snapCache) this.render(this.snapCache);
   }
@@ -219,6 +226,8 @@ export class FighterRosterModal {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.callbacks.onVisibilityChange(false);
   }
 
@@ -352,6 +361,8 @@ export class FighterRosterModal {
   }
 
   public dispose(): void {
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.el.remove();
   }
 }

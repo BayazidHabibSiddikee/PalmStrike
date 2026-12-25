@@ -1,3 +1,4 @@
+import { containDialogFocus } from './game/dialogFocus.ts';
 import { getDefaultCustomAbilities } from './storage.ts';
 import {
   CombatSnapshot,
@@ -66,6 +67,7 @@ function hexCss(hex: number): string {
 }
 
 export class AbilityDesignerModal {
+  private releaseFocus?: () => void;
   private readonly el: HTMLDivElement;
   private readonly callbacks: AbilityDesignerCallbacks;
   private open = false;
@@ -98,7 +100,7 @@ export class AbilityDesignerModal {
     this.el = document.createElement('div');
     this.el.className = 'ps-studio-overlay hidden';
     this.el.innerHTML = `
-      <div class="ps-ability-card" role="dialog" aria-label="Custom Gesture Ability Designer">
+      <div class="ps-ability-card" role="dialog" aria-modal="true" aria-label="Custom Gesture Ability Designer">
         <div class="ps-studio-head">
           <div>
             <h2 class="ps-studio-title">Gesture Ability Designer</h2>
@@ -303,8 +305,13 @@ export class AbilityDesignerModal {
   }
 
   public show(snap: CombatSnapshot | null): void {
+    if (this.open) return;
     this.open = true;
     this.el.classList.remove('hidden');
+    this.releaseFocus = containDialogFocus(
+      this.el.querySelector<HTMLElement>('[role="dialog"]')!,
+      () => this.hide(),
+    );
     this.callbacks.onVisibilityChange(true);
     if (snap) {
       this.render(snap);
@@ -315,6 +322,8 @@ export class AbilityDesignerModal {
     if (!this.open) return;
     this.open = false;
     this.el.classList.add('hidden');
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.callbacks.onVisibilityChange(false);
   }
 
@@ -423,6 +432,8 @@ export class AbilityDesignerModal {
   }
 
   public dispose(): void {
+    this.releaseFocus?.();
+    this.releaseFocus = undefined;
     this.el.remove();
   }
 }
