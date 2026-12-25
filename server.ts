@@ -1026,7 +1026,7 @@ async function main(): Promise<void> {
   });
 
   // 20 Hz Authoritative Simulation Tick across all independent rooms
-  setInterval(() => {
+  const simulationTimer = setInterval(() => {
     for (const room of rooms.values()) {
       const previousPhase = room.phase;
       stepRoom(room, 0.05);
@@ -1058,6 +1058,25 @@ async function main(): Promise<void> {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(simulationTimer);
+    // Close upgraded connections explicitly because HTTP shutdown excludes them.
+    for (const client of wss.clients) client.close(1001, 'Server shutting down');
+    wss.close();
+    const deadline = setTimeout(() => {
+      for (const client of wss.clients) client.terminate();
+      server.closeAllConnections();
+    }, 3000);
+    deadline.unref();
+    server.close(() => clearTimeout(deadline));
+    server.closeIdleConnections();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, '0.0.0.0', () => {
