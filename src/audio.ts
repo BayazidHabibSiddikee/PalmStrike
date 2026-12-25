@@ -387,6 +387,32 @@ export class SoundEngine {
     });
   }
 
+  public playFootstep(pan = 0, speed = 0.5): void {
+    this.withAudio((ctx, out) => {
+      if (!this.noiseBuffer) return;
+      const now = ctx.currentTime;
+      const source = ctx.createBufferSource();
+      source.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 420 + Math.min(1.2, Math.max(0, speed)) * 220;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      source.connect(filter);
+      filter.connect(gain);
+      const dest = this.routeOutput(ctx, out, pan);
+      gain.connect(dest);
+      source.onended = () => {
+        source.disconnect(); filter.disconnect(); gain.disconnect();
+        if (dest !== out) dest.disconnect();
+      };
+      source.start(now, Math.random() * 0.5);
+      source.stop(now + 0.1);
+    });
+  }
+
   public playWhoosh(pitch = 1.0, pan = 0): void {
     this.withAudio((ctx, out) => {
       if (!this.noiseBuffer) return;

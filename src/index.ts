@@ -1,3 +1,4 @@
+import { FootstepCadence } from './game/footstepCadence.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -272,6 +273,8 @@ class PalmStrikeScript extends xb.Script {
   private lastReplaySaved = false;
   private p1AnimState: FighterAnimState = 'idle';
   private p1AnimP = 0;
+  private readonly playerSteps = new FootstepCadence();
+  private readonly opponentSteps = new FootstepCadence();
   private p1MoveSpd = 0;
   private p2AnimState: FighterAnimState = 'idle';
   private p2AnimP = 0;
@@ -3736,6 +3739,9 @@ class PalmStrikeScript extends xb.Script {
       this.p1MoveSpd = mag;
     }
     this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward, this.strikePath);
+    if (this.playerSteps.update(dt, this.p1MoveSpd, this.p1AnimState === 'walk')) {
+      this.sound.playFootstep(-0.25, this.p1MoveSpd);
+    }
 
     // Update Opponent (Local 2P Keyboard Versus, Online P2P, OR Adaptive Combat AI)
     this.p2MoveSpd = 0;
@@ -3783,6 +3789,9 @@ class PalmStrikeScript extends xb.Script {
         this.p2MoveSpd = 0;
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
+      if (this.opponentSteps.update(dt, this.p2MoveSpd, this.p2AnimState === 'walk')) {
+        this.sound.playFootstep(0.25, this.p2MoveSpd);
+      }
       this.enemyRig.setChiAura(this.enemyChi / MAX_CHI);
     } else {
       const diffCfg = DIFFICULTIES[this.difficulty];
@@ -3881,6 +3890,9 @@ class PalmStrikeScript extends xb.Script {
         this.p2MoveZ = decision.desiredAdvance;
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
+      if (this.opponentSteps.update(dt, this.p2MoveSpd, this.p2AnimState === 'walk')) {
+        this.sound.playFootstep(0.25, this.p2MoveSpd);
+      }
 
       this.lastEnemyAiState = decision.state;
       this.enemyRig.setChiAura(this.ai.getPhase() === 2 ? 1.0 : 0.0);
