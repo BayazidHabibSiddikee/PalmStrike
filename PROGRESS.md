@@ -1,5 +1,13 @@
 # Verified progress
 
+## 2026-12-26 — Local baseline verification
+
+- Verified the local feature/palmstrike-combat checkout at 564d421 contains the Codex feature branch at 333aca5. The local feature branch has no matching GitHub branch yet.
+- Ran npm run lint, npm run test (167/167), npm run build, npm run check:bundle, node --check cloudflare/worker.js and git diff --check successfully in this checkout.
+- The running Node server on port 38081 uses this checkout and returned {"ok":true,"rooms":0} from /api/health. Port 4191 was unreachable. The health response does not establish deployed voice readiness.
+- Build retains the large engine chunk advisory. Physical camera accuracy and sustained target-device performance remain unverified.
+
+
 - Added `assessCalibrationModel` to sample distortion inversion and projection round trips over a 7×7 image grid, with broad focal-length and principal-point sanity warnings. Camera profile import now reports the sampled residual, while save/load/list reject unusable models including malformed legacy entries. Focused calibration tests pass 15/15; the full suite, lint, production build, bundle budget, Worker syntax and diff whitespace checks passed. This is profile integrity screening only; no camera accuracy or physical validation is implied.
 - Added a bounded in-game WebGL renderer-call monitor. It samples actual `renderer.info.render.frame` increments and displays rolling median/p95 submissions/sec in Settings; tests cover normal sampling, long stalls, unavailable backends and renderer counter resets. It is not GPU-completion or display-present FPS. Production Chromium smoke entered Sword Duel round 1 and verified the Settings metric. The workbench profile smoke also verified the 49-location diagnostic text and rejected an implausible imported profile. These tests use synthetic calibration and do not validate physical cameras.
 - Ran `npm run benchmark:calibrated-marker` before and after redundant pose landmarks. With image-observed code-cell transitions, the latest synthetic 320×240 host run (50 warm-up, 200 measured scans) reported one marker median 1.681 ms/p95 2.702 ms and two markers 2.032/3.722 ms. This microbenchmark includes marker detection and pose, but excludes camera capture, browser scheduling, hand inference and rendering; it is not a target-device measurement.
