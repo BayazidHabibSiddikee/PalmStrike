@@ -1,3 +1,4 @@
+import { roundTimeoutOutcome, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
@@ -159,7 +160,7 @@ class PalmStrikeScript extends xb.Script {
   private roundBanner = '';
   private pausedFrom = GamePhase.PLAYING;
   private roundTransitionTimer = 0;
-  private pendingRoundWinner: 'p1' | 'p2' | null = null;
+  private pendingRoundWinner: RoundOutcome | null = null;
   private roundTimer = ROUND_DURATION_SECONDS;
   private comboCount = 0;
   private comboTimer = 0;
@@ -2829,7 +2830,18 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private finishRound(winner: 'p1' | 'p2'): void {
+  private finishRound(winner: RoundOutcome): void {
+    if (this.phase !== GamePhase.PLAYING) return;
+    if (winner === 'draw') {
+      this.pendingRoundWinner = 'draw';
+      this.roundBanner = 'DRAW · REPLAY ROUND';
+      this.roundTransitionTimer = 1.3;
+      this.phase = GamePhase.ROUND_TRANSITION;
+      this.sound.playGong(false);
+      this.replayRecorder.pushEvent({ kind: 'gong', x: 0, y: 1.3, z: 0, text: 'DRAW', callout: 'REPLAY ROUND' });
+      this.pushHud();
+      return;
+    }
     this.sound.playKo();
     this.enemyTelegraphKind = 'none';
     this.camZoomBoost = Math.max(this.camZoomBoost, 8.0);
@@ -3500,14 +3512,15 @@ class PalmStrikeScript extends xb.Script {
     // Round Transition (Best-of-3 slow-mo KO banner -> reset -> next round)
     if (this.phase === GamePhase.ROUND_TRANSITION) {
       this.roundTransitionTimer -= dt;
+      const draw = this.pendingRoundWinner === 'draw';
       const playerWon = this.pendingRoundWinner === 'p1';
       const standing = this.roundTransitionTimer <= 0.72;
-      const state = standing ? 'get_up' : 'ko';
+      const state = draw ? 'idle' : standing ? 'get_up' : 'ko';
       const progress = standing
         ? Math.min(1, 1 - this.roundTransitionTimer / 0.72)
         : Math.min(1, (1.75 - this.roundTransitionTimer) / 0.88);
-      this.p1AnimState = playerWon ? 'idle' : state;
-      this.p2AnimState = playerWon ? state : 'idle';
+      this.p1AnimState = draw || playerWon ? 'idle' : state;
+      this.p2AnimState = draw ? 'idle' : playerWon ? state : 'idle';
       this.p1AnimP = playerWon ? 0 : progress;
       this.p2AnimP = playerWon ? progress : 0;
       this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, 0);
@@ -3519,7 +3532,7 @@ class PalmStrikeScript extends xb.Script {
       this.updateCamera(dt);
       this.captureReplayFrame(dt);
       if (this.roundTransitionTimer <= 0) {
-        this.roundNumber++;
+        if (!draw) this.roundNumber++;
         this.roundBanner = '';
         this.pendingRoundWinner = null;
         this.phase = GamePhase.PLAYING;
@@ -3528,7 +3541,8 @@ class PalmStrikeScript extends xb.Script {
         const isFinal =
           this.playerRounds === ROUNDS_TO_WIN - 1 &&
           this.enemyRounds === ROUNDS_TO_WIN - 1;
-        const rCallout = isFinal ? 'FINAL ROUND · FIGHT!' : `ROUND ${this.roundNumber} · FIGHT!`;
+        const rCallout = draw ? `ROUND ${this.roundNumber} · REPLAY` :
+          isFinal ? 'FINAL ROUND · FIGHT!' : `ROUND ${this.roundNumber} · FIGHT!`;
         this.triggerCallout(rCallout);
         this.replayRecorder.pushEvent({
           kind: 'gong',
@@ -3574,7 +3588,11 @@ class PalmStrikeScript extends xb.Script {
       } else {
         this.roundTimer = Math.max(0, this.roundTimer - dt);
         if (this.roundTimer <= 0) {
-          this.finishRound(this.playerHp >= this.enemyHp ? 'p1' : 'p2');
+          // Peer-to-peer sessions retain their existing synchronized outcome protocol.
+          const outcome = this.mode === 'online'
+            ? this.playerHp >= this.enemyHp ? 'p1' : 'p2'
+            : roundTimeoutOutcome(this.playerHp, PLAYER_MAX_HP, this.enemyHp, this.enemyMaxHp);
+          this.finishRound(outcome);
           return;
         }
       }
