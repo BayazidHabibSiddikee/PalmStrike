@@ -1044,12 +1044,14 @@ async function main(): Promise<void> {
     }
   }, 50);
 
+  let closeDevelopmentServer: (() => Promise<void>) | undefined;
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
+    closeDevelopmentServer = () => vite.close();
     app.use(vite.middlewares);
   } else {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1072,6 +1074,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(simulationTimer);
+    void closeDevelopmentServer?.().catch(error => console.error("Failed to close Vite:", error));
     // Close upgraded connections explicitly because HTTP shutdown excludes them.
     for (const client of wss.clients) client.close(1001, 'Server shutting down');
     wss.close();
