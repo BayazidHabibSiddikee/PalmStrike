@@ -1,3 +1,4 @@
+import { localFrameSteps } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
@@ -3374,7 +3375,14 @@ class PalmStrikeScript extends xb.Script {
         }
       }
     }
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    const activeLocalPlay = this.mode !== 'online' && this.mode !== 'server_arena' &&
+      (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+       this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
+    const steps = localFrameSteps(rawDt, activeLocalPlay);
+    for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs);
+  }
+
+  private updateSimulation(dt: number, nowMs: number): void {
     this.simTime += dt;
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
