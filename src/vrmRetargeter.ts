@@ -1,3 +1,4 @@
+import { LocomotionCycle } from './game/locomotionCycle.ts';
 import * as THREE from 'three';
 import {
   VRM,
@@ -128,6 +129,7 @@ export class VrmSkeletalRetargeter {
   };
   private hipsHeight = 0.92;
 
+  private readonly gait = new LocomotionCycle(Math.random() * Math.PI * 2);
   private time = Math.random() * 10;
   private blinkCooldown = 2.4 + Math.random() * 2.5;
   private blinkTimer = 0;
@@ -252,8 +254,11 @@ export class VrmSkeletalRetargeter {
     animState: FighterAnimState,
     progress: number,
     moveSpeed: number,
+    moveX = 0,
+    moveZ = 1,
   ): void {
     this.time += dt;
+    this.gait.update(dt, moveSpeed, moveX, moveZ, animState === 'walk' || animState === 'idle');
     const t = this.time;
     const p = Math.max(0, Math.min(1, progress));
     // Keep a little more lead-in on pose changes. The previous near-instant
@@ -411,15 +416,18 @@ export class VrmSkeletalRetargeter {
         break;
       }
       case 'walk': {
-        const w = Math.sin(t * 11);
-        spec.leftLegRot = [w * 0.54, 0.04, 0.05];
-        spec.rightLegRot = [-w * 0.54, -0.04, -0.05];
-        spec.leftKneeBend = Math.max(0.16, -w * 0.44);
-        spec.rightKneeBend = Math.max(0.16, w * 0.44);
+        const w = this.gait.swing;
+        const forward = w * this.gait.forward;
+        const lateral = w * this.gait.lateral;
+        spec.leftLegRot = [forward * 0.54, 0.04, 0.05 + lateral * 0.48];
+        spec.rightLegRot = [-forward * 0.54, -0.04, -0.05 - lateral * 0.48];
+        spec.leftKneeBend = 0.16 + this.gait.liftLeft * 0.38;
+        spec.rightKneeBend = 0.16 + this.gait.liftRight * 0.38;
+        spec.hipsOffset[0] = lateral * 0.035;
         spec.hipsOffset[1] = Math.abs(w) * 0.04;
-        spec.spineRot = [0.16, w * 0.16, 0];
-        spec.leftTarget[2] += -w * 0.08;
-        spec.rightTarget[2] += w * 0.08;
+        spec.spineRot = [0.16, forward * 0.16, -lateral * 0.1];
+        spec.leftTarget[2] += -forward * 0.08;
+        spec.rightTarget[2] += forward * 0.08;
         break;
       }
       case 'left_punch': {

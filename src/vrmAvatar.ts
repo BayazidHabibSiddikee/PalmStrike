@@ -365,7 +365,7 @@ export class VrmAvatarController {
     strikePath?: StrikePath,
   ): void {
     if (this.disposed) return;
-    this.retargeter.update(dt, animState, progress, moveSpeed);
+    this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
     const idle = this.motionActions.get('idle');
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());

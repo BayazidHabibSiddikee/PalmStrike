@@ -1,3 +1,4 @@
+import { LocomotionCycle } from './game/locomotionCycle.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -94,6 +95,7 @@ export class FighterRig {
   private readonly ownedMaterials: THREE.Material[] = [];
 
   private hitFlash = 0;
+  private readonly gait = new LocomotionCycle(Math.random() * Math.PI * 2);
   private time = Math.random() * 10;
   private animState: FighterAnimState = 'idle';
   private animProgress = 0;
@@ -1020,6 +1022,7 @@ export class FighterRig {
 
   public update(dt: number): void {
     this.time += dt;
+    this.gait.update(dt, this.moveSpeed, this.moveX, this.moveZ, this.animState === 'walk' || this.animState === 'idle');
     const t = this.time;
     const p = this.animProgress;
 
@@ -1046,6 +1049,8 @@ export class FighterRig {
 
     let lHipX = 0.16;
     let rHipX = -0.16;
+    let lHipZ = 0;
+    let rHipZ = 0;
     let shieldVisible = false;
     let shieldOpacity = 0;
     let shieldColor = 0x66ccff;
@@ -1063,14 +1068,19 @@ export class FighterRig {
         break;
       }
       case 'walk': {
-        const w = Math.sin(t * 11);
-        lHipX = w * 0.56;
-        rHipX = -w * 0.56;
-        torsoY += Math.abs(w) * 0.04;
+        const forward = this.gait.swing * this.gait.forward;
+        const lateral = this.gait.swing * this.gait.lateral;
+        lHipX = forward * 0.56;
+        rHipX = -forward * 0.56;
+        lHipZ = lateral * 0.45;
+        rHipZ = -lateral * 0.45;
+        bodyX = lateral * 0.035;
+        torsoY += Math.abs(this.gait.swing) * 0.04;
         torsoRotX = 0.14;
-        torsoRotY = w * 0.16;
-        lShX = -0.65 - w * 0.28;
-        rShX = -0.65 + w * 0.28;
+        torsoRotY = forward * 0.16;
+        torsoRotZ = -lateral * 0.1;
+        lShX = -0.65 - forward * 0.28;
+        rShX = -0.65 + forward * 0.28;
         break;
       }
       case 'left_punch': {
@@ -1418,6 +1428,8 @@ export class FighterRig {
 
     this.leftHip.rotation.x = dampAngle(this.leftHip.rotation.x, lHipX, poseBlend);
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
+    this.leftHip.rotation.z = dampAngle(this.leftHip.rotation.z, lHipZ, poseBlend);
+    this.rightHip.rotation.z = dampAngle(this.rightHip.rotation.z, rHipZ, poseBlend);
     this.updateContacts();
 
     this.shieldMesh.visible = shieldVisible;
