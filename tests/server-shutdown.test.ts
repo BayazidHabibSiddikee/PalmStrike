@@ -26,6 +26,11 @@ test('production server closes arena connections on shutdown', { timeout: 15000 
       child.once('error', reject);
       child.once('exit', code => reject(new Error('Server exited early: ' + code)));
     });
+    const health = await fetch('http://127.0.0.1:' + port + '/api/health');
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(health.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(health.headers.get('permissions-policy'), 'camera=(self), microphone=(self), geolocation=()');
     socket = new WebSocket('ws://127.0.0.1:' + port + '/ws/arena');
     await once(socket, 'open');
     const closed = once(socket, 'close');

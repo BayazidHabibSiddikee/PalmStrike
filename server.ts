@@ -1,3 +1,4 @@
+import { productionResponseHeaders } from './server/responseHeaders.ts';
 import { FixedStepClock } from './server/fixedStepClock.ts';
 import { productionReadiness } from './server/productionReadiness.ts';
 import express from 'express';
@@ -650,6 +651,7 @@ function startRoomMatch(room: ArenaRoom): void {
 
 async function main(): Promise<void> {
   const app = express();
+  if (process.env.NODE_ENV === 'production') app.use(productionResponseHeaders);
   app.use(express.json({ limit: '32kb' }));
 
   const rooms = new Map<string, ArenaRoom>();
