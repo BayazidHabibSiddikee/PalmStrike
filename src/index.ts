@@ -1,3 +1,4 @@
+import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps } from './game/localFrameSteps.ts';
@@ -206,6 +207,7 @@ class PalmStrikeScript extends xb.Script {
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
+  private cameraDeviceId = readCameraDevice();
   private cameraLease: CameraStreamLease | null = null;
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
@@ -569,6 +571,15 @@ class PalmStrikeScript extends xb.Script {
       onToggleCamera: () => {
         this.sound.unlock();
         void this.toggleCamera();
+      },
+      onCameraDeviceChange: (id) => {
+        if (id === this.cameraDeviceId) return;
+        this.cameraDeviceId = id;
+        saveCameraDevice(id);
+        if (this.cameraStatus === 'active') {
+          void this.toggleCamera();
+          void this.toggleCamera();
+        }
       },
       onToggleVoiceChat: () => {
         this.sound.unlock();
@@ -1063,7 +1074,7 @@ class PalmStrikeScript extends xb.Script {
                 status === 'denied'
                   ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
                   : status === 'unavailable'
-                    ? 'NO CAMERA FOUND'
+                    ? this.cameraDeviceId ? 'CHOOSE A CAMERA IN SETTINGS' : 'NO CAMERA FOUND'
                     : 'HAND TRACKING FAILED TO LOAD',
               );
             }
@@ -1180,11 +1191,7 @@ class PalmStrikeScript extends xb.Script {
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         cameraRequest = navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 320 },
-            height: { ideal: 240 },
-            facingMode: 'user',
-          },
+          video: cameraVideoConstraints(this.cameraDeviceId),
           audio: false,
         });
         // A rejection can arrive while the hand-tracking module is still loading.
@@ -1224,7 +1231,7 @@ class PalmStrikeScript extends xb.Script {
         this.cameraStatus === 'denied'
           ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
           : this.cameraStatus === 'unavailable'
-            ? 'NO CAMERA FOUND'
+            ? this.cameraDeviceId ? 'CHOOSE A CAMERA IN SETTINGS' : 'NO CAMERA FOUND'
             : 'HAND TRACKING FAILED TO LOAD',
       );
       this.pushHud();

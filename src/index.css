@@ -5342,3 +5342,13 @@ canvas {
   border-radius: .3rem;
   cursor: pointer;
 }
+
+.ps-camera-device-select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.55rem;
+  border: 1px solid #506276;
+  border-radius: 0.4rem;
+  background: #172331;
+  color: #f3f5f8;
+}

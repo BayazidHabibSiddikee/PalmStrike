@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Add camera selection and local preference in Settings, refresh available devices, and verify live switching with synthetic Chromium capture.
 - [x] Bound VRM downloads and validate binary containers before parsing, report storage failures, and verify real-model selection and restoration in Chromium.
 - [x] Order voice cleanup and replacement joins, retain the original room identity for leave requests, and explain microphone failures.
 - [x] Release canceled or abandoned camera requests and isolate stale tracker startups from replacement streams; verify delayed grants in Chromium and stream ownership in unit tests.

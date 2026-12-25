@@ -1,3 +1,4 @@
+import { readCameraDevice } from './input/cameraDevice.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
@@ -54,6 +55,7 @@ export interface HudCallbacks {
   onSelectStyle: (styleId: FighterStyleId) => void;
   onUpdateFighterProfile: (profile: FighterProfile) => void;
   onToggleCamera: () => void;
+  onCameraDeviceChange: (id: string) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
   getVoiceChatState: () => VoiceChatUiState;
@@ -397,6 +399,11 @@ export class GameHUD {
   private settingsSensitivitySlider!: HTMLInputElement;
   private settingsSensitivityValueEl!: HTMLSpanElement;
   private settingsCameraStatusEl!: HTMLSpanElement;
+  private cameraDeviceSelect!: HTMLSelectElement;
+  private cameraDeviceMessage!: HTMLElement;
+  private cameraDeviceRefresh = 0;
+  private cameraDeviceStatus = '';
+  private readonly onCameraDevicesChanged = () => { void this.refreshCameraDevices(); };
   private rendererPerformanceEl!: HTMLParagraphElement;
   private calPunchSlider!: HTMLInputElement;
   private calThrustSlider!: HTMLInputElement;
@@ -1285,6 +1292,16 @@ export class GameHUD {
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-cam-toggle" type="button">Enable Camera</button>
             </div>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-camera-device">
+                <strong>Camera device</strong>
+                <span id="ps-camera-device-message" aria-live="polite">Enable the camera to reveal device names.</span>
+              </label>
+              <select id="ps-camera-device" class="ps-camera-device-select">
+                <option value="">Default camera</option>
+              </select>
+              <button class="ps-btn-secondary" id="ps-camera-device-refresh" type="button">Refresh</button>
+            </div>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
                 <span>
@@ -1436,6 +1453,14 @@ export class GameHUD {
     this.settingsSensitivitySlider = this.settingsEl.querySelector('#ps-settings-sensitivity')!;
     this.settingsSensitivityValueEl = this.settingsEl.querySelector('#ps-settings-sensitivity-value')!;
     this.settingsCameraStatusEl = this.settingsEl.querySelector('#ps-settings-camera-status')!;
+    this.cameraDeviceSelect = this.settingsEl.querySelector('#ps-camera-device')!;
+    this.cameraDeviceMessage = this.settingsEl.querySelector('#ps-camera-device-message')!;
+    this.cameraDeviceSelect.addEventListener('change', () => {
+      this.callbacks.onCameraDeviceChange(this.cameraDeviceSelect.value);
+    });
+    this.settingsEl.querySelector('#ps-camera-device-refresh')!.addEventListener('click', () => {
+      void this.refreshCameraDevices();
+    });
     this.rendererPerformanceEl = this.settingsEl.querySelector('#ps-renderer-performance')!;
     this.settingsSensitivitySlider.addEventListener('input', () => {
       const value = parseFloat(this.settingsSensitivitySlider.value);
@@ -1572,9 +1597,37 @@ export class GameHUD {
     this.callbacks.onTutorialVisibilityChange(false);
   }
 
+  private async refreshCameraDevices(): Promise<void> {
+    const generation = ++this.cameraDeviceRefresh;
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      this.cameraDeviceMessage.textContent = 'Camera selection is unavailable in this browser.';
+      return;
+    }
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+      if (generation !== this.cameraDeviceRefresh || !this.settingsOpen) return;
+      const selected = this.cameraDeviceSelect.value || readCameraDevice();
+      this.cameraDeviceSelect.replaceChildren(new Option('Default camera', ''));
+      devices.forEach((device, index) => {
+        if (device.deviceId) this.cameraDeviceSelect.add(new Option(device.label || `Camera ${index + 1}`, device.deviceId));
+      });
+      if (selected && !devices.some(device => device.deviceId === selected)) {
+        this.cameraDeviceSelect.add(new Option('Previously selected camera (unavailable)', selected));
+      }
+      this.cameraDeviceSelect.value = selected;
+      this.cameraDeviceMessage.textContent = devices.some(device => device.label)
+        ? 'Choose a camera to use for hand tracking.'
+        : 'Enable the camera to reveal device names.';
+    } catch {
+      if (generation === this.cameraDeviceRefresh) this.cameraDeviceMessage.textContent = 'Could not list cameras. Check browser permissions and refresh.';
+    }
+  }
+
   public openSettings(): void {
     if (this.settingsOpen) return;
     this.settingsOpen = true;
+    navigator.mediaDevices?.addEventListener?.('devicechange', this.onCameraDevicesChanged);
+    void this.refreshCameraDevices();
     this.resetCalibrationWizard();
     this.settingsEl.classList.remove('hidden');
     this.syncActiveCanvas();
@@ -1589,6 +1642,8 @@ export class GameHUD {
   public closeSettings(): void {
     if (!this.settingsOpen) return;
     this.settingsOpen = false;
+    this.cameraDeviceRefresh++;
+    navigator.mediaDevices?.removeEventListener?.('devicechange', this.onCameraDevicesChanged);
     this.resetCalibrationWizard();
     this.settingsEl.classList.add('hidden');
     this.releaseSettingsFocus?.();
@@ -1731,6 +1786,11 @@ export class GameHUD {
 
     const camActive = snap.cameraStatus === 'active';
     const camLoading = snap.cameraStatus === 'loading';
+    this.cameraDeviceSelect.disabled = camLoading;
+    if (this.cameraDeviceStatus !== snap.cameraStatus) {
+      this.cameraDeviceStatus = snap.cameraStatus;
+      void this.refreshCameraDevices();
+    }
     this.calCamOverlayEl.classList.toggle('hidden', camActive);
     this.calCamToggleBtn.classList.toggle('active', camActive);
     this.calCamToggleBtn.textContent = camActive
