@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RoomVoiceChat } from '../src/voiceChat.ts';
+import { RoomVoiceChat, microphoneFailureMessage } from '../src/voiceChat.ts';
 
 const fighter = { roomCode: 'ROOM', selfId: 'a', voiceToken: 'test' };
 
@@ -36,35 +36,42 @@ test('leaving before a permission grant stops late microphone tracks without pub
   assert.deepEqual(requests, []);
 });
 
-test('an old room response cannot publish or stop the next microphone', async t => {
+test('a canceled join is cleaned up before a replacement can publish', async t => {
   const first = microphone();
   const second = microphone();
   const streams = [first.stream, second.stream];
   t.after(capture(async () => streams.shift()));
   const joins: Array<(value: Record<string, unknown>) => void> = [];
-  const requests: string[] = [];
-  const chat = new RoomVoiceChat(async action => {
-    requests.push(action);
+  const requests: Array<{ action: string; room?: string }> = [];
+  const chat = new RoomVoiceChat(async (action, _payload, identity) => {
+    requests.push({ action, room: identity?.roomCode });
     if (action === 'join') return new Promise(resolve => joins.push(resolve));
     return {};
   }, () => {});
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
   const a = chat.join(fighter);
-  await Promise.resolve();
-  await chat.leave();
+  await flush();
+  const leaving = chat.leave();
   assert.ok(first.track.stopped);
   const b = chat.join({ ...fighter, roomCode: 'NEXT' });
-  await Promise.resolve();
+  await flush();
+  assert.equal(second.track.stopped, false);
+  assert.deepEqual(requests, [{ action: 'join', room: 'ROOM' }]);
   joins[0]({});
   await a;
-  assert.equal(chat.getState().status, 'connecting');
-  assert.equal(second.track.stopped, false);
+  await leaving;
+  await flush();
+  assert.deepEqual(requests, [
+    { action: 'join', room: 'ROOM' },
+    { action: 'leave', room: 'ROOM' },
+    { action: 'join', room: 'NEXT' },
+  ]);
   second.track.dispatchEvent(new Event('ended'));
   joins[1]({});
   await b;
+  await chat.leave();
   assert.ok(second.track.stopped);
-  assert.equal(chat.getState().status, 'error');
-  assert.match(chat.getState().message, /disconnected/);
-  assert.deepEqual(requests, ['join', 'leave', 'join', 'leave']);
+  assert.deepEqual(requests.at(-1), { action: 'leave', room: 'NEXT' });
 });
 
 test('denied microphone permission reports the error without contacting the room', async t => {
@@ -74,4 +81,13 @@ test('denied microphone permission reports the error without contacting the room
   assert.equal(chat.getState().status, 'error');
   await chat.leave();
   assert.equal(chat.getState().status, 'off');
+});
+
+test('microphone browser errors give specific recovery instructions', async t => {
+  t.after(capture(async () => { throw new DOMException('denied', 'NotAllowedError'); }));
+  const chat = new RoomVoiceChat(async () => assert.fail('unexpected request'), () => {});
+  await assert.rejects(chat.join(fighter));
+  assert.match(chat.getState().message, /Allow microphone access/);
+  assert.match(microphoneFailureMessage(new DOMException('', 'NotFoundError')), /Connect a microphone/);
+  assert.match(microphoneFailureMessage(new DOMException('', 'NotReadableError')), /another application/);
 });

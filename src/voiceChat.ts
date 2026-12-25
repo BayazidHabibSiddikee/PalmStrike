@@ -17,6 +17,7 @@ export interface VoiceRoomIdentity {
 type VoiceApi = (
   action: string,
   payload?: Record<string, unknown>,
+  identity?: VoiceRoomIdentity,
 ) => Promise<Record<string, unknown>>;
 
 type VoiceParticipant = {
@@ -30,6 +31,21 @@ type VoiceTrackResult = {
   sessionId?: string;
   trackName?: string;
 };
+
+/** Give players actionable guidance for browser microphone failures. */
+export function microphoneFailureMessage(error: unknown): string {
+  const name = typeof error === 'object' && error !== null && 'name' in error ? String(error.name) : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return 'Microphone permission was denied. Allow microphone access in your browser and retry.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    return 'No microphone was found. Connect a microphone and retry.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'The microphone could not be opened. Check whether another application is using it.';
+  }
+  return error instanceof Error ? error.message : 'Could not join voice chat.';
+}
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -55,6 +71,8 @@ export class RoomVoiceChat {
   private syncInFlight = false;
   private closed = true;
   private generation = 0;
+  private voiceJoinRequest: Promise<Record<string, unknown>> | null = null;
+  private closingRequest: Promise<void> = Promise.resolve();
   private subscribedPublishers = new Set<string>();
   private remoteAudio = new Map<string, HTMLAudioElement>();
   private trackOwnersByMid = new Map<string, { publisherSessionId: string; playerId: string; name: string }>();
@@ -84,22 +102,8 @@ export class RoomVoiceChat {
     if (!identity.roomCode || !identity.selfId || !identity.voiceToken) {
       throw new Error('Join a server room before enabling voice chat.');
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('This browser does not provide microphone access.');
-    }
-
     const generation = ++this.generation;
     this.closed = false;
-    // Request microphone permission immediately during the user's click.
-    const capture = navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: false,
-    });
-    void capture.catch(() => undefined);
     this.setState({
       status: 'connecting',
       joined: false,
@@ -109,7 +113,18 @@ export class RoomVoiceChat {
     });
 
     try {
-      const stream = await capture;
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Microphone access requires a supported browser and a secure connection.');
+      }
+      // Request permission in the user's click activation window.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
       // Browser permission prompts outlive the room that requested them.
       if (generation !== this.generation) {
         for (const track of stream.getTracks()) track.stop();
@@ -125,7 +140,13 @@ export class RoomVoiceChat {
         }
       }, { once: true });
 
-      const sessions = await this.request('join');
+      // A previous join may still be creating server sessions after cancellation.
+      // Finish its cleanup before publishing a replacement for this player.
+      await this.closingRequest;
+      if (generation !== this.generation) return;
+      const joining = this.request('join', undefined, identity);
+      this.voiceJoinRequest = joining;
+      const sessions = await joining;
       if (generation !== this.generation) return;
       this.publisherSessionId = this.requiredString(sessions.publisherSessionId, 'publisher session');
       this.subscriberSessionId = this.requiredString(sessions.subscriberSessionId, 'subscriber session');
@@ -201,7 +222,7 @@ export class RoomVoiceChat {
     } catch (error) {
       if (generation !== this.generation) return;
       void this.cleanup();
-      const message = error instanceof Error ? error.message : 'Could not join voice chat.';
+      const message = microphoneFailureMessage(error);
       this.setState({
         status: 'error',
         joined: false,
@@ -455,6 +476,8 @@ export class RoomVoiceChat {
       this.pollTimer = null;
     }
     const identity = this.identity;
+    const joining = this.voiceJoinRequest;
+    this.voiceJoinRequest = null;
     this.publisher?.close();
     this.subscriber?.close();
     this.publisher = null;
@@ -474,13 +497,21 @@ export class RoomVoiceChat {
     this.publisherSessionId = '';
     this.subscriberSessionId = '';
     this.syncInFlight = false;
-    if (identity) {
-      try {
-        await this.request('leave');
-      } catch {
-        // Local media is already stopped even if the server is offline.
-      }
+    if (identity && joining) {
+      this.closingRequest = this.closingRequest.then(async () => {
+        try {
+          await joining;
+        } catch {
+          // A failed join may still have allocated server resources.
+        }
+        try {
+          await this.request('leave', undefined, identity);
+        } catch {
+          // Local media is already stopped even if the server is offline.
+        }
+      });
     }
+    await this.closingRequest;
   }
 
   private async fail(message: string): Promise<void> {

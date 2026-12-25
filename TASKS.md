@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Order voice cleanup and replacement joins, retain the original room identity for leave requests, and explain microphone failures.
 - [x] Release canceled or abandoned camera requests and isolate stale tracker startups from replacement streams; verify delayed grants in Chromium and stream ownership in unit tests.
 - [x] Add an offline browser-backed PNG/JPEG/WebP dataset decode gate with compressed/decoded size bounds and heuristic dHash duplicate candidates; CI verifies decode failure and re-encoded cross-split detection without a runtime decoder dependency.
 - [x] Validate imported and persisted camera profiles with a 7×7 distortion-inversion round-trip grid and broad focal/principal-point sanity bounds; reject unusable legacy profiles without claiming physical accuracy.
@@ -50,6 +51,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add a bounded annotated-replay evaluator for target matches, misses, false positives, track-ID switches, reacquisition, source-frame gaps and latency distributions; expose it in the camera workbench and CLI with local JSON export. Physical-camera fixture collection and results remain open; frame-index gaps are not sensor-loss claims. See `docs/TRACKING_BENCHMARK.md`.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.
 - [ ] Measure true capture loss, display-present/game FPS, identity switches and end-to-end latency on representative devices. Settings now reports WebGL renderer submission rate only; hardware validation remains open.
+- [x] Add a production-build gameplay RAF benchmark with warm-up, median/p95, a wall-clock deadline and explicit partial-sample reporting. Headless SwiftShader is diagnostic only; representative-device measurement remains open.
 - [x] Add an initial planar pose estimate from explicit calibrated correspondences with reprojection rejection and synthetic tilted-plane coverage.
 - [x] Add bounded deterministic outlier consensus for six to twelve supplied correspondences, with inlier counts and synthetic rejection tests.
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.

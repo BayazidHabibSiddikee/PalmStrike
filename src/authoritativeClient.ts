@@ -199,9 +199,10 @@ export class AuthoritativeRoomClient {
   public async voiceRequest(
     action: string,
     payload: Record<string, unknown> = {},
+    identity?: { roomCode: string; selfId: string; voiceToken: string },
   ): Promise<Record<string, unknown>> {
-    const { roomCode, selfId, voiceToken } = this.state;
-    if (!this.isConnected || !roomCode || !selfId || !voiceToken) {
+    const { roomCode, selfId, voiceToken } = identity ?? this.state;
+    if ((!identity && !this.isConnected) || !roomCode || !selfId || !voiceToken) {
       throw new Error('Join a server room before using voice chat.');
     }
     const response = await fetch(

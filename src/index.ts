@@ -455,7 +455,7 @@ class PalmStrikeScript extends xb.Script {
       (events) => this.handleServerEvents(events),
     );
     this.voiceChat = new RoomVoiceChat(
-      (action, payload) => this.authClient.voiceRequest(action, payload),
+      (action, payload, identity) => this.authClient.voiceRequest(action, payload, identity),
       () => this.pushHud(),
     );
 
@@ -587,7 +587,7 @@ class PalmStrikeScript extends xb.Script {
           voiceToken: room.voiceToken,
         }).catch((error) => {
           this.triggerCallout(
-            error instanceof Error ? error.message.toUpperCase().slice(0, 42) : 'VOICE CHAT UNAVAILABLE',
+            (this.voiceChat.getState().message || (error instanceof Error ? error.message : 'Voice chat unavailable')).toUpperCase().slice(0, 42),
           );
         });
       },
