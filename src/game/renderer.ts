@@ -23,27 +23,7 @@ export function configureOptimizedRenderer(
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.info.autoReset = true;
 
-  // WebGL context loss recovery handlers & pipeline stabilization
-  const canvas = renderer.domElement;
-  if (canvas) {
-    canvas.addEventListener(
-      'webglcontextlost',
-      (event) => {
-        event.preventDefault();
-        console.warn('WebGL context lost. Attempting recovery...');
-      },
-      false,
-    );
 
-    canvas.addEventListener(
-      'webglcontextrestored',
-      () => {
-        console.log('WebGL context restored successfully.');
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
-      },
-      false,
-    );
-  }
 }
 
 export function configureOptimizedShadowLight(

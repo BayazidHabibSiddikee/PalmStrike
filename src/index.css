@@ -5292,3 +5292,26 @@ canvas {
   .ps-dock-anchor { left: 8px; align-items: flex-start; }
   .ps-dock-anchor, .ps-dock-anchor.collapsed { transform: none; }
 }
+
+.ps-context-recovery {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 2rem;
+  background: #171412;
+  color: #fff0d4;
+  text-align: center;
+}
+.ps-context-recovery button {
+  padding: .7rem 1.2rem;
+  border: 1px solid #f7dc9b;
+  border-radius: .4rem;
+  background: #71361f;
+  color: inherit;
+  cursor: pointer;
+}

@@ -1,7 +1,7 @@
 import { GamePhase, type MatchMode } from '../types.ts';
 
 export function pauseReturnPhase(phase: GamePhase): GamePhase {
-  return phase === GamePhase.TRAINING || phase === GamePhase.EXPLORE ? phase : GamePhase.PLAYING;
+  return phase === GamePhase.TRAINING || phase === GamePhase.EXPLORE || phase === GamePhase.ROUND_TRANSITION ? phase : GamePhase.PLAYING;
 }
 
 export function pauseOnFocusLoss(mode: MatchMode, phase: GamePhase): boolean {

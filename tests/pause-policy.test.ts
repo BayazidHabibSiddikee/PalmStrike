@@ -7,6 +7,7 @@ test('pause preserves training and exploration on resume', () => {
   assert.equal(pauseReturnPhase(GamePhase.TRAINING), GamePhase.TRAINING);
   assert.equal(pauseReturnPhase(GamePhase.EXPLORE), GamePhase.EXPLORE);
   assert.equal(pauseReturnPhase(GamePhase.PLAYING), GamePhase.PLAYING);
+  assert.equal(pauseReturnPhase(GamePhase.ROUND_TRANSITION), GamePhase.ROUND_TRANSITION);
 });
 
 test('focus loss pauses local play while network matches stay live', () => {

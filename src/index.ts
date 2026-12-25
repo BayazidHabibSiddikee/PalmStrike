@@ -1,3 +1,4 @@
+import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
@@ -170,6 +171,7 @@ class PalmStrikeScript extends xb.Script {
   private shakeIntensity = 0;
   private simTime = 0;
   private lastFrameMs = 0;
+  private releaseContextRecovery?: () => void;
   private readonly renderCallRate = new RenderCallRateMonitor();
   private readonly adaptiveResolution = new AdaptiveResolution();
   private renderPixelRatio = 1;
@@ -376,6 +378,13 @@ class PalmStrikeScript extends xb.Script {
       configureOptimizedRenderer(renderer, {
         maxPixelRatio: lowPower ? 1 : 1.5,
         toneMappingExposure: 1.08,
+      });
+
+      this.releaseContextRecovery = installContextRecovery(renderer.domElement, () => {
+        if (this.mode !== 'online' && this.mode !== 'server_arena') this.pauseCurrentPhase();
+      }, () => {
+        this.triggerCallout('GRAPHICS RESTORED');
+        this.pushHud();
       });
 
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1657,7 +1666,7 @@ class PalmStrikeScript extends xb.Script {
 
   private pauseCurrentPhase(): void {
     if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING &&
-        this.phase !== GamePhase.EXPLORE) return;
+        this.phase !== GamePhase.EXPLORE && this.phase !== GamePhase.ROUND_TRANSITION) return;
     this.cameraPausePhase = null;
     this.pausedFrom = pauseReturnPhase(this.phase);
     this.releaseNetworkInput();
@@ -4681,6 +4690,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   dispose() {
+    this.releaseContextRecovery?.();
     this.vrmSelection.p1++;
     this.vrmSelection.p2++;
     this.aiVrmLoadSeq++;
