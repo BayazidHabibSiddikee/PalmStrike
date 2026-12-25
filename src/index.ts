@@ -1,3 +1,4 @@
+import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
 import type { StrikePath } from './input/handIntent.ts';
@@ -151,6 +152,7 @@ class PalmStrikeScript extends xb.Script {
   private playerRounds = 0;
   private enemyRounds = 0;
   private roundBanner = '';
+  private pausedFrom = GamePhase.PLAYING;
   private roundTransitionTimer = 0;
   private pendingRoundWinner: 'p1' | 'p2' | null = null;
   private roundTimer = ROUND_DURATION_SECONDS;
@@ -350,6 +352,7 @@ class PalmStrikeScript extends xb.Script {
 
   private onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
   private onBlurBound = () => this.handleBlur();
+  private onVisibilityBound = () => { if (document.hidden) this.handleBlur(); };
   private onPointerDownBound = () => this.sound?.unlock();
 
   init() {
@@ -597,36 +600,10 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onTogglePause: () => {
-        if (
-          this.phase === GamePhase.PLAYING ||
-          this.phase === GamePhase.TRAINING ||
-          this.phase === GamePhase.EXPLORE
-        ) {
-          this.releaseNetworkInput();
-          this.phase = GamePhase.PAUSED;
-          this.sound.setAmbianceIntensity('calm');
-          this.pushHud();
-        } else if (this.phase === GamePhase.PAUSED) {
-          this.requestCameraThen(() => {
-            this.phase = GamePhase.PLAYING;
-            this.sound.setAmbianceIntensity(
-              this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-            );
-            this.pushHud();
-          });
-        }
+        if (this.phase === GamePhase.PAUSED) this.resumeFromPause();
+        else this.pauseCurrentPhase();
       },
-      onResume: () => {
-        if (this.phase === GamePhase.PAUSED) {
-          this.requestCameraThen(() => {
-            this.phase = GamePhase.PLAYING;
-            this.sound.setAmbianceIntensity(
-              this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-            );
-            this.pushHud();
-          });
-        }
-      },
+      onResume: () => this.resumeFromPause(),
       onReturnTitle: () => {
         if (this.mode === 'arcade') {
           this.mode = 'solo';
@@ -920,6 +897,7 @@ class PalmStrikeScript extends xb.Script {
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('blur', this.onBlurBound);
+    document.addEventListener('visibilitychange', this.onVisibilityBound);
     window.addEventListener('pointerdown', this.onPointerDownBound, { passive: true });
 
     // Snap camera immediately to hero framing on first frame
@@ -1489,6 +1467,8 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRig.root.visible = true;
       this.playerRig.root.visible = true;
     }
+    this.cameraPausePhase = null;
+    this.pausedFrom = GamePhase.PLAYING;
     this.phase = targetPhase;
     this.roundNumber = 1;
     this.playerRounds = 0;
@@ -1635,18 +1615,9 @@ class PalmStrikeScript extends xb.Script {
       this.phase === GamePhase.TRAINING ||
       this.phase === GamePhase.EXPLORE
     ) {
-      this.releaseNetworkInput();
-      this.phase = GamePhase.PAUSED;
-      this.sound.setAmbianceIntensity('calm');
-      this.pushHud();
+      this.pauseCurrentPhase();
     } else if (this.phase === GamePhase.PAUSED) {
-      this.requestCameraThen(() => {
-        this.phase = GamePhase.PLAYING;
-        this.sound.setAmbianceIntensity(
-          this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-        );
-        this.pushHud();
-      });
+      this.resumeFromPause();
     }
   }
 
@@ -1677,7 +1648,31 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private pauseCurrentPhase(): void {
+    if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING &&
+        this.phase !== GamePhase.EXPLORE) return;
+    this.cameraPausePhase = null;
+    this.pausedFrom = pauseReturnPhase(this.phase);
+    this.releaseNetworkInput();
+    this.phase = GamePhase.PAUSED;
+    this.sound.setAmbianceIntensity('calm');
+    this.pushHud();
+  }
+
+  private resumeFromPause(): void {
+    if (this.phase !== GamePhase.PAUSED) return;
+    const target = this.cameraPausePhase ?? this.pausedFrom;
+    this.requestCameraThen(() => {
+      this.cameraPausePhase = null;
+      this.phase = target;
+      this.sound.setAmbianceIntensity(target === GamePhase.EXPLORE ? 'calm' :
+        this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat');
+      this.pushHud();
+    });
+  }
+
   private handleBlur(): void {
+    if (pauseOnFocusLoss(this.mode, this.phase)) this.pauseCurrentPhase();
     this.releaseNetworkInput();
     this.enemyHeldBlock = false;
     this.enemyHeldStrongGuard = false;
@@ -4668,6 +4663,7 @@ class PalmStrikeScript extends xb.Script {
     this.aiVrmLoadSeq++;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('blur', this.onBlurBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);
     this.inputHub?.dispose();
     this.authClient?.dispose();
