@@ -64,3 +64,17 @@ export function configureOptimizedShadowLight(
   light.shadow.camera.bottom = -d;
   light.shadow.camera.updateProjectionMatrix();
 }
+
+/** Reallocate shadow targets only when the quality tier changes. */
+export function setAdaptiveShadowScale(light: THREE.DirectionalLight, baseSize: number, scale: number): boolean {
+  const size = scale <= 0.7 ? Math.min(baseSize, 512) : baseSize;
+  const shadow = light.shadow;
+  if (shadow.mapSize.x === size && shadow.mapSize.y === size) return false;
+  shadow.map?.dispose();
+  shadow.map = null;
+  shadow.mapPass?.dispose();
+  shadow.mapPass = null;
+  shadow.mapSize.set(size, size);
+  shadow.needsUpdate = true;
+  return true;
+}

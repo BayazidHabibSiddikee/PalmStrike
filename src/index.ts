@@ -38,7 +38,7 @@ import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { advanceArcade, arcadeLoadout } from './game/campaign.ts';
 import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
-import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
+import { configureOptimizedRenderer, configureOptimizedShadowLight, setAdaptiveShadowScale } from './game/renderer.ts';
 import { RenderCallRateMonitor } from './game/renderCallRate.ts';
 import {
   applyUnlocks,
@@ -172,6 +172,7 @@ class PalmStrikeScript extends xb.Script {
   private readonly renderCallRate = new RenderCallRateMonitor();
   private readonly adaptiveResolution = new AdaptiveResolution();
   private renderPixelRatio = 1;
+  private baseShadowSize = 1024;
   private renderRateUnavailableShown = false;
   private camZoomBoost = 0;
   private baseCamFov = 50;
@@ -394,7 +395,8 @@ class PalmStrikeScript extends xb.Script {
 
     this.keyLight = new THREE.DirectionalLight(0xffdfab, 2.6);
     this.keyLight.position.set(7, 13, 8);
-    configureOptimizedShadowLight(this.keyLight, lowPower ? 512 : 1024);
+    this.baseShadowSize = lowPower ? 512 : 1024;
+    configureOptimizedShadowLight(this.keyLight, this.baseShadowSize);
     this.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(0xaad0ff, 0.85);
@@ -3365,7 +3367,12 @@ class PalmStrikeScript extends xb.Script {
     this.lastFrameMs = nowMs;
     if (renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting) {
       const scale = this.adaptiveResolution.update(rawDt * 1000, !document.hidden);
-      if (scale !== null) renderer.setPixelRatio(this.renderPixelRatio * scale);
+      if (scale !== null) {
+        renderer.setPixelRatio(this.renderPixelRatio * scale);
+        if (setAdaptiveShadowScale(this.keyLight, this.baseShadowSize, scale)) {
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
     }
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.simTime += dt;
