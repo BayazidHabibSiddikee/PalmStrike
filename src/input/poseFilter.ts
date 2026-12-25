@@ -35,7 +35,11 @@ function predictQuaternion(orientation:Quaternion,velocity:Vector,seconds:number
 /** Convert a proper orthonormal matrix (columns) to a unit quaternion. */
 function quaternion(pose:PlanarPose):Quaternion | null {
   const [a,b,c]=pose.rotationColumns;
+  const correspondenceCountsValid=Number.isInteger(pose.inlierCount)&&Number.isInteger(pose.totalCount)&&
+    pose.totalCount>=4&&pose.totalCount<=12&&pose.inlierCount>=4&&pose.inlierCount<=pose.totalCount&&
+    pose.inlierCount>=(pose.totalCount<6?pose.totalCount:Math.max(5,Math.ceil(pose.totalCount*0.8)));
   if(![...a,...b,...c,...pose.translation,pose.reprojectionErrorPx].every(Number.isFinite) || pose.translation[2]<=0 || pose.reprojectionErrorPx<0 ||
+    !correspondenceCountsValid ||
     [a,b,c].some(v=>Math.abs(dot(v,v)-1)>0.02) || Math.abs(dot(a,b))>0.02 || Math.abs(dot(a,c))>0.02 || Math.abs(dot(b,c))>0.02 ||
     (a[1]*b[2]-a[2]*b[1])*c[0]+(a[2]*b[0]-a[0]*b[2])*c[1]+(a[0]*b[1]-a[1]*b[0])*c[2]<0.98)return null;
   const m00=a[0],m01=b[0],m02=c[0],m10=a[1],m11=b[1],m12=c[1],m20=a[2],m21=b[2],m22=c[2];

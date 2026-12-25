@@ -35,6 +35,17 @@ test('invalid poses do not refresh the hold and a different marker cannot inheri
   assert.equal(filter.update(pose(0),'soulsucker_sword',500)?.weaponId,'soulsucker_sword');
 });
 
+test('pose filter rejects inconsistent or insufficient correspondence consensus',()=>{
+  const filter=new PoseFilter();
+  const weak={...pose(0),inlierCount:4,totalCount:6};
+  assert.equal(filter.update(weak,id,0),null,'a pose below the estimator consensus floor must not start a track');
+  const accepted={...pose(0),inlierCount:5,totalCount:6};
+  assert.equal(filter.update(accepted,id,16)?.held,false,'the minimum 80% consensus remains usable');
+  const malformed={...pose(0),inlierCount:7,totalCount:6};
+  assert.equal(filter.update(malformed,id,32)?.held,true,'invalid counts do not refresh the accepted pose');
+  assert.equal(filter.update(malformed,id,400),null,'invalid counts expire using the last valid measurement');
+});
+
 test('fast marker motion lowers smoothing lag while slow jitter remains strongly damped',()=>{
   const fast=new PoseFilter(180,300),slow=new PoseFilter(180,300);
   fast.update(pose(0),id,0);slow.update(pose(0),id,0);
