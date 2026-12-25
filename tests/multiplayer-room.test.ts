@@ -474,3 +474,63 @@ test('Royale preserves free-for-all teams and ends when one fighter remains', as
   assert.equal(final.winnerId, (final.fighters as {id: string}[])[0].id);
   host.socket.close();
 });
+
+test('invalid room joins preserve membership and eight-player matches transfer hosting consistently', async () => {
+  await startServer();
+  const host = await browserJoin('action=create&mode=4v4&name=Original');
+  const roomCode = String(host.state.roomCode);
+  const peers: WebSocket[] = [];
+  for (let i = 1; i < 8; i++) {
+    const joined = await browserJoin('action=join&room=' + roomCode + '&name=Peer' + i);
+    peers.push(joined.socket);
+  }
+
+  const error = new Promise<Record<string, unknown>>((resolve, reject) => {
+    const timer = setTimeout(() => { host.socket.off('message', onMessage); reject(new Error('Missing join error')); }, 3000);
+    function onMessage(data: WebSocket.RawData) {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      if (message.type !== 'error') return;
+      clearTimeout(timer);
+      host.socket.off('message', onMessage);
+      resolve(message);
+    }
+    host.socket.on('message', onMessage);
+  });
+  host.socket.send(JSON.stringify({ type: 'join_room', roomCode: '!!!!!!' }));
+  assert.match(String((await error).message), /not found/);
+  const stillMember = waitForRoomState(peers[0]!, state => (state.fighters as Array<{ ready: boolean; name: string }>)
+    .some(fighter => fighter.name === 'Peer1' && fighter.ready));
+  peers[0]!.send(JSON.stringify({ type: 'ready', ready: true }));
+  const lobby = await stillMember;
+  assert.equal((lobby.fighters as unknown[]).length, 8);
+  assert.equal(lobby.hostId, host.state.hostId);
+
+  const started = waitForRoomState(host.socket, state => state.phase === 'fighting');
+  await readyGuests(host.socket, peers);
+  host.socket.send(JSON.stringify({ type: 'start_match' }));
+  const live = await started;
+  const successor = (live.fighters as Array<{ id: string; name: string }>).find(fighter => fighter.name === 'Peer1');
+  assert.ok(successor);
+  const transferred = peers.map(socket => waitForRoomState(socket, state =>
+    state.phase === 'fighting' && state.hostId === successor.id && (state.fighters as unknown[]).length === 7));
+  host.socket.close();
+  const states = await Promise.all(transferred);
+  for (const state of states) {
+    assert.equal(state.roomCode, roomCode);
+    assert.equal(state.hostId, successor.id);
+  }
+
+  const spectator = await browserJoin('action=join&room=' + roomCode + '&spectate=1');
+  assert.equal((spectator.state.fighters as unknown[]).length, 7);
+  assert.equal(spectator.state.spectatorCount, 1);
+  const initial = (states[0]!.fighters as Array<{ id: string; x: number; z: number }>).find(fighter => fighter.id === successor.id)!;
+  const synchronized = [...peers, spectator.socket].map(socket => waitForRoomState(socket, state => {
+    const fighter = (state.fighters as Array<{ id: string; x: number; z: number }>).find(f => f.id === successor.id);
+    return !!fighter && Math.hypot(fighter.x - initial.x, fighter.z - initial.z) > 0.2;
+  }));
+  peers[0]!.send(JSON.stringify({ type: 'input', moveX: 0, moveZ: 1, action: 'none', pressed: false, blocking: false, strongGuard: false }));
+  const moved = await Promise.all(synchronized);
+  for (const state of moved) assert.equal(state.hostId, successor.id);
+  spectator.socket.close();
+  for (const socket of peers) socket.close();
+});

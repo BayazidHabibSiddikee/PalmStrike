@@ -777,6 +777,20 @@ async function main(): Promise<void> {
       }
 
       if (msg.type === 'create_room' || msg.type === 'join_room') {
+        // Validate the destination before leaving an existing room.
+        const requestedCode = String(msg.roomCode ?? '')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 6);
+        const requestedRoom = msg.type === 'join_room' ? rooms.get(requestedCode) : undefined;
+        if (requestedRoom && requestedRoom.code === conn.roomCode) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Already in this room.' }));
+          return;
+        }
+        if (msg.type === 'join_room' && !requestedRoom) {
+          ws.send(JSON.stringify({ type: 'error', message: `Room ${requestedCode || '?'} not found.` }));
+          return;
+        }
         detachClient(conn);
         const mode: RoomMode =
           msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale'
@@ -823,16 +837,10 @@ async function main(): Promise<void> {
           };
           rooms.set(code, room);
         } else {
-          const code = String(msg.roomCode ?? '')
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, '')
-            .slice(0, 6);
-          room = rooms.get(code);
-          if (!room) {
-            ws.send(JSON.stringify({ type: 'error', message: `Room ${code || '?'} not found.` }));
-            return;
-          }
+          room = requestedRoom;
         }
+
+        if (!room) return;
 
         const cap = maxFightersForMode(room.mode);
         const asSpectator = !!msg.spectate || room.fighters.size >= cap || room.phase === 'fighting';
