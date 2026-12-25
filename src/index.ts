@@ -719,7 +719,7 @@ class PalmStrikeScript extends xb.Script {
         const { controller, buffer } = await VrmAvatarController.loadFromFile(file);
         if (selection !== this.vrmSelection[slot]) return controller.dispose();
         this.attachLoadedVrm(slot, controller);
-        await this.vrmStore.saveSlot({
+        const saved = await this.vrmStore.saveSlot({
           slot,
           kind: 'file',
           fileName: file.name,
@@ -728,6 +728,7 @@ class PalmStrikeScript extends xb.Script {
         });
         this.sound.playUiConfirm();
         this.pushHud();
+        if (!saved) throw new Error('VRM loaded for this session only. Browser storage could not save it.');
       },
       onLoadVrmUrl: async (slot, url) => {
         const selection = ++this.vrmSelection[slot];
@@ -735,7 +736,7 @@ class PalmStrikeScript extends xb.Script {
         const { controller, buffer } = await VrmAvatarController.loadFromUrl(url);
         if (selection !== this.vrmSelection[slot]) return controller.dispose();
         this.attachLoadedVrm(slot, controller);
-        await this.vrmStore.saveSlot({
+        const saved = await this.vrmStore.saveSlot({
           slot,
           kind: 'file',
           fileName: controller.info.name,
@@ -744,6 +745,7 @@ class PalmStrikeScript extends xb.Script {
         });
         this.sound.playUiConfirm();
         this.pushHud();
+        if (!saved) throw new Error('VRM loaded for this session only. Browser storage could not save it.');
       },
       onToggleAutoAiVrm: (enabled) => {
         this.autoAiVrm = enabled;

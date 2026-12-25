@@ -1,3 +1,4 @@
+import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -176,14 +177,7 @@ export class VrmAvatarController {
     if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
       throw new Error('Only http/https .vrm URLs are supported.');
     }
-    const res = await fetch(clean);
-    if (!res.ok) {
-      throw new Error(`Failed to fetch VRM (${res.status} ${res.statusText}).`);
-    }
-    const buffer = await res.arrayBuffer();
-    if (buffer.byteLength > MAX_VRM_BYTES) {
-      throw new Error('Remote VRM exceeds 40 MB size limit.');
-    }
+    const buffer = await downloadVrm(clean, MAX_VRM_BYTES);
     const fileName = parsedUrl.pathname.split('/').pop() || 'remote_avatar.vrm';
     const controller = await VrmAvatarController.loadFromBuffer(
       buffer,
@@ -212,6 +206,7 @@ export class VrmAvatarController {
     sourceLabel = 'Custom .VRM',
     presetId?: VrmPresetId,
   ): Promise<VrmAvatarController> {
+    validateVrmContainer(buffer, MAX_VRM_BYTES);
     const blob = new Blob([buffer], { type: 'model/gltf-binary' });
     const url = URL.createObjectURL(blob);
     try {

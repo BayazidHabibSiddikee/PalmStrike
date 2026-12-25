@@ -1,0 +1,38 @@
+// Verify a real bundled VRM can be selected and restored from browser storage.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+
+async function main() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+  });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(120000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/');
+    const open = async () => {
+      await page.locator('#ps-tab-loadout').click();
+      await page.locator('#ps-open-vrm').click();
+    };
+    await open();
+    await page.locator('.ps-vrm-preset-btn[data-slot="p1"][data-vrm="space-suit"]').click();
+    await page.waitForFunction(() => {
+      const name = document.querySelector('#ps-vrm-p1-name')?.textContent;
+      return name?.trim().toLowerCase() === 'space suit';
+    });
+    assert.equal(await page.locator('#ps-vrm-err').isVisible(), false);
+    const selected = await page.locator('#ps-vrm-p1-name').textContent();
+    await page.reload();
+    await open();
+    await page.waitForFunction(expected => document.querySelector('#ps-vrm-p1-name')?.textContent === expected, selected);
+    await page.locator('#ps-vrm-close').click();
+    assert.deepEqual(errors, []);
+    console.log('Chromium selected and restored the bundled VRM:', selected);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

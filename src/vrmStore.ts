@@ -38,12 +38,15 @@ export class VrmPersistenceStore {
 
   private getDb(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = openDb();
+      this.dbPromise = openDb().catch(error => {
+        this.dbPromise = null;
+        throw error;
+      });
     }
     return this.dbPromise;
   }
 
-  public async saveSlot(record: StoredVrmRecord): Promise<void> {
+  public async saveSlot(record: StoredVrmRecord): Promise<boolean> {
     try {
       const db = await this.getDb();
       await new Promise<void>((resolve, reject) => {
@@ -51,9 +54,11 @@ export class VrmPersistenceStore {
         tx.objectStore(STORE_NAME).put(record);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('VRM save aborted'));
       });
+      return true;
     } catch {
-      // Ignore storage failures in private browsing
+      return false;
     }
   }
 
