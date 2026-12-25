@@ -38,7 +38,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [ ] Configure and validate both Cloudflare rate-limit bindings in staging, including shared NAT and reconnect storms; the isolate fallback is not a global limit.
 - [x] Connect calibrated square marker correspondences and the existing planar solver to the local Sword Duel weapon-hand pipeline; apply camera-to-world and fighter-local transforms, stable relative hand translation and per-wrist orientation.
 - [ ] Improve planar pose ambiguity handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
-- [x] Reject crossed or nearly degenerate marker perimeters and use eight internal code-cell landmarks in addition to four outer corners. Synthetic consensus rejects a corrupted inner landmark and recovers 11/12 points; severe multiple outliers and planar ambiguity remain open.
+- [x] Reject crossed or nearly degenerate marker perimeters and use eight internal code-cell landmarks in addition to four outer corners. Deterministic leave-one/leave-two consensus rejects one or two corrupted inner landmarks and recovers 11/12 or 10/12 points; more outliers and planar ambiguity remain open.
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
 - [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.

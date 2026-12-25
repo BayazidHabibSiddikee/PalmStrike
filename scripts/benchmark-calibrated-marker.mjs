@@ -1,4 +1,6 @@
 import { CalibratedWeaponMarkerTracker } from '../src/input/calibratedWeaponMarker.ts';
+import { projectCameraPoint } from '../src/input/cameraCalibration.ts';
+import { estimatePlanarPose } from '../src/input/planarPose.ts';
 
 function drawCode(frame,id,left,top,size){
   const bits=id==='chevalier_sword'?[0,1,7,9,14]:[0,2,5,11,13,15],cell=size/6;
@@ -27,4 +29,24 @@ function measure(two){
   samples.sort((a,b)=>a-b);
   return {detections:two?2:1,medianMs:+samples[Math.floor(samples.length*0.5)].toFixed(3),p95Ms:+samples[Math.floor(samples.length*0.95)].toFixed(3)};
 }
-console.log(JSON.stringify({resolution:'320x240',runs:200,oneMarker:measure(false),twoMarkers:measure(true)},null,2));
+function measureOutlierPose(){
+  const angle=0.35,cos=Math.cos(angle),sin=Math.sin(angle);
+  const xy=[[-0.036,-0.036],[0.036,-0.036],[0.036,0.036],[-0.036,0.036],[-0.012,-0.012],[0.012,-0.012],
+    [0.012,0.012],[-0.012,0.012],[0,-0.024],[0.024,0],[0,0.024],[-0.024,0]];
+  const points=xy.map(([x,y])=>{
+    const pixel=projectCameraPoint(calibration,0.03+cos*x,-0.02+y,0.45-sin*x);
+    if(!pixel)throw new Error('Could not build synthetic pose benchmark.');
+    return {objectX:x,objectY:y,pixelX:pixel.x,pixelY:pixel.y};
+  });
+  points[8].pixelX+=30;
+  const samples=[];
+  for(let i=0;i<250;i++){
+    const started=performance.now(),pose=estimatePlanarPose(calibration,points);
+    if(!pose||pose.inlierCount!==11||pose.totalCount!==12)throw new Error('Outlier consensus benchmark failed to recover 11 of 12 points.');
+    if(i>=50)samples.push(performance.now()-started);
+  }
+  samples.sort((a,b)=>a-b);
+  return {corruptedPoints:1,inliers:11,total:12,medianMs:+samples[Math.floor(samples.length*0.5)].toFixed(3),
+    p95Ms:+samples[Math.floor(samples.length*0.95)].toFixed(3)};
+}
+console.log(JSON.stringify({resolution:'320x240',runs:200,oneMarker:measure(false),twoMarkers:measure(true),oneOutlierPose:measureOutlierPose()},null,2));

@@ -45,12 +45,13 @@ function solveLeastSquares(rows:number[][]):number[]|null {
 }
 
 /** Fit a calibrated homography to measured points and reject degenerate or poorly fitted poses. */
-function fitPlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx: number): PlanarPose | null {
+function fitPlanarPose(c: CameraCalibration, points: readonly PlanarCorrespondence[], maxErrorPx: number,
+  rayCache?:ReadonlyMap<PlanarCorrespondence,{x:number;y:number;z:number}>): PlanarPose | null {
   if (points.length < 4 || !Number.isFinite(maxErrorPx) || maxErrorPx <= 0) return null;
   const rows: number[][] = [];
   for (const p of points) {
     if (![p.objectX,p.objectY,p.pixelX,p.pixelY].every(Number.isFinite)) return null;
-    const ray = cameraRay(c,p.pixelX,p.pixelY);
+    const ray = rayCache?.get(p)??cameraRay(c,p.pixelX,p.pixelY);
     if (!ray) return null;
     const {objectX:x, objectY:y} = p, u=ray.x, v=ray.y;
     rows.push([x,y,1,0,0,0,-u*x,-u*y,u], [0,0,0,x,y,1,-v*x,-v*y,v]);
@@ -105,25 +106,37 @@ export function estimatePlanarPose(c: CameraCalibration, points: readonly Planar
   }
   if(points.length===4 && (!validOrderedQuad(points,p=>p.objectX,p=>p.objectY) || !validOrderedQuad(points,p=>p.pixelX,p=>p.pixelY))) return null;
   if(points.length<6) return fitPlanarPose(c,points,maxErrorPx);
+  const rayCache=new Map<PlanarCorrespondence,{x:number;y:number;z:number}>();
+  for(const point of points){const ray=cameraRay(c,point.pixelX,point.pixelY);if(!ray)return null;rayCache.set(point,ray);}
   // The detector now supplies redundant inner-code landmarks. Most frames fit
   // every point directly; reserve the exhaustive bounded consensus path for
   // frames that actually contain an outlier.
-  const allPointFit=fitPlanarPose(c,points,maxErrorPx);
+  const allPointFit=fitPlanarPose(c,points,maxErrorPx,rayCache);
   if(allPointFit&&points.every(point=>pointError(c,allPointFit,point)<=maxErrorPx))return allPointFit;
   const required=Math.max(5,Math.ceil(points.length*0.8));
   let best: PlanarCorrespondence[]=[];
   let bestError=Infinity;
-  for(let a=0;a<points.length-3;a++) for(let b=a+1;b<points.length-2;b++)
-    for(let d=b+1;d<points.length-1;d++) for(let e=d+1;e<points.length;e++) {
-      const candidate=fitPlanarPose(c,[points[a],points[b],points[d],points[e]],maxErrorPx);
-      if(!candidate)continue;
-      const inliers=points.filter(p=>pointError(c,candidate,p)<=maxErrorPx);
-      if(inliers.length<required)continue;
-      const error=inliers.reduce((sum,p)=>sum+pointError(c,candidate,p)**2,0);
-      if(inliers.length>best.length || (inliers.length===best.length && error<bestError)){best=inliers;bestError=error;}
+  const maxOmissions=points.length-required;
+  const evaluateOmissions=(omissionCount:number,omitted:number[],start:number):void=>{
+    if(omitted.length===omissionCount){
+      const omittedSet=new Set(omitted),subset=points.filter((_,index)=>!omittedSet.has(index));
+      const candidate=fitPlanarPose(c,subset,maxErrorPx,rayCache);if(!candidate)return;
+      const inliers=points.filter(point=>pointError(c,candidate,point)<=maxErrorPx);
+      if(inliers.length<required)return;
+      const error=inliers.reduce((sum,point)=>sum+pointError(c,candidate,point)**2,0);
+      if(inliers.length>best.length||(inliers.length===best.length&&error<bestError)){best=inliers;bestError=error;}
+      return;
     }
+    for(let index=start;index<=points.length-(omissionCount-omitted.length);index++){
+      omitted.push(index);evaluateOmissions(omissionCount,omitted,index+1);omitted.pop();
+    }
+  };
+  for(let omissionCount=1;omissionCount<=maxOmissions;omissionCount++){
+    evaluateOmissions(omissionCount,[],0);
+    if(best.length>=points.length-omissionCount)break;
+  }
   if(best.length<required)return null;
-  const refined=fitPlanarPose(c,best,maxErrorPx);
+  const refined=fitPlanarPose(c,best,maxErrorPx,rayCache);
   if(!refined || best.some(p=>pointError(c,refined,p)>maxErrorPx))return null;
   return {...refined,inlierCount:best.length,totalCount:points.length};
 }

@@ -136,4 +136,8 @@ test('square landmarks recover a tilted metric plane through radial and tangenti
   const robust=estimatePlanarPose(calibration,corrupted);
   assert.ok(robust);assert.equal(robust.inlierCount,11);assert.equal(robust.totalCount,12);
   assert.ok(Math.abs(robust.translation[2]-0.45)<0.025);
+  const twoCorrupted=corrupted.map(point=>({...point}));twoCorrupted[9].pixelY-=30;
+  const robustTwo=estimatePlanarPose(calibration,twoCorrupted);
+  assert.ok(robustTwo);assert.equal(robustTwo.inlierCount,10);assert.equal(robustTwo.totalCount,12);
+  assert.ok(Math.abs(robustTwo.translation[2]-0.45)<0.025);
 });
