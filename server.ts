@@ -1,3 +1,4 @@
+import { FixedStepClock } from './server/fixedStepClock.ts';
 import { productionReadiness } from './server/productionReadiness.ts';
 import express from 'express';
 import http from 'node:http';
@@ -1034,10 +1035,14 @@ async function main(): Promise<void> {
   });
 
   // 20 Hz Authoritative Simulation Tick across all independent rooms
+  const simulationClock = new FixedStepClock(performance.now());
   const simulationTimer = setInterval(() => {
+    const steps = simulationClock.advance(performance.now());
+    if (steps === 0) return;
     for (const room of rooms.values()) {
       const previousPhase = room.phase;
-      stepRoom(room, 0.05);
+      for (let i = 0; i < steps; i++) stepRoom(room, 0.05);
+      // Send one snapshot per callback even when recovering several ticks.
       if (room.phase === 'fighting' || room.phase !== previousPhase) {
         broadcastRoom(room);
       }
