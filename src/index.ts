@@ -1,3 +1,4 @@
+import { cameraEffects } from './game/cameraEffects.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
@@ -161,6 +162,7 @@ class PalmStrikeScript extends xb.Script {
   private hitsLanded = 0;
   private hitsBlocked = 0;
   private hitstopTimer = 0;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private shakeIntensity = 0;
   private simTime = 0;
   private lastFrameMs = 0;
@@ -4357,6 +4359,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updateCamera(dt: number): void {
     const cam = xb.core.camera;
+    const effects = cameraEffects(this.reducedMotion.matches, this.shakeIntensity, this.camZoomBoost);
     const damp = 1 - Math.exp(-6.5 * dt);
     let duelView = false;
     const aspect = cam instanceof THREE.PerspectiveCamera ? cam.aspect : 1.6;
@@ -4413,14 +4416,14 @@ class PalmStrikeScript extends xb.Script {
         this._camLook.set(midX, 1.2, midZ);
       }
     } else if (this.phase === GamePhase.TITLE) {
-      const orbitA = this.simTime * 0.22;
+      const orbitA = effects.cinematicMotion ? this.simTime * 0.22 : 0.65;
       this._camTarget.set(Math.sin(orbitA) * 5.6, 2.55, Math.cos(orbitA) * 5.6);
       this._camLook.set(0, 1.2, 0);
     } else if (this.phase === GamePhase.VICTORY) {
       // Sweeping slow-motion low-angle hero orbit framing both the winner and skyward fireworks
-      const orbitA = this.victoryOrbitAngle + this.victoryTime * 0.34;
-      const radius = 4.6 + Math.sin(this.victoryTime * 0.6) * 0.45;
-      const camY = 1.65 + Math.sin(this.victoryTime * 0.45) * 0.38;
+      const orbitA = this.victoryOrbitAngle + (effects.cinematicMotion ? this.victoryTime * 0.34 : 0);
+      const radius = 4.6 + (effects.cinematicMotion ? Math.sin(this.victoryTime * 0.6) * 0.45 : 0);
+      const camY = 1.65 + (effects.cinematicMotion ? Math.sin(this.victoryTime * 0.45) * 0.38 : 0);
       this._camTarget.set(
         this.playerPos.x + Math.sin(orbitA) * radius,
         camY,
@@ -4472,7 +4475,7 @@ class PalmStrikeScript extends xb.Script {
       this.camZoomBoost = Math.max(0, this.camZoomBoost - dt * 14);
     }
     if (cam instanceof THREE.PerspectiveCamera) {
-      const targetFov = duelView ? FIGHT_FOV - Math.min(3, this.camZoomBoost * 0.45) : this.baseCamFov - this.camZoomBoost;
+      const targetFov = duelView ? FIGHT_FOV - Math.min(3, effects.zoom * 0.45) : this.baseCamFov - effects.zoom;
       if (Math.abs(cam.fov - targetFov) > 0.08) {
         cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-10 * dt));
         cam.updateProjectionMatrix();
@@ -4480,11 +4483,11 @@ class PalmStrikeScript extends xb.Script {
     }
 
     // Decaying camera shake on heavy strikes
-    if (this.shakeIntensity > 0.002) {
-      cam.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-      cam.position.y += (Math.random() - 0.5) * this.shakeIntensity;
-      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.15);
+    if (effects.shake > 0.002) {
+      cam.position.x += (Math.random() - 0.5) * effects.shake;
+      cam.position.y += (Math.random() - 0.5) * effects.shake;
     }
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.15);
 
     cam.lookAt(this._camLook);
     this.handTrails?.update(dt, cam);
