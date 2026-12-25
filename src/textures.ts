@@ -1,3 +1,4 @@
+import { createSandSurface } from './game/sandSurface.ts';
 import * as THREE from 'three';
 
 export interface ProceduralTextureSet {
@@ -54,38 +55,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   // 1. Village packed earth ring + bump
   const [vColC, vCol] = makeCanvas(512);
   const [vBmpC, vBmp] = makeCanvas(512);
-  vCol.fillStyle = '#c59c6c';
-  vCol.fillRect(0, 0, 512, 512);
-  vBmp.fillStyle = '#808080';
-  vBmp.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 4800; i++) {
-    const x = rand() * 512;
-    const y = rand() * 512;
-    const r = 1 + rand() * 5;
-    const shade = rand();
-    vCol.fillStyle =
-      shade > 0.6
-        ? `rgba(218, 184, 134, ${0.18 + rand() * 0.16})`
-        : `rgba(130, 92, 54, ${0.16 + rand() * 0.18})`;
-    vCol.beginPath();
-    vCol.arc(x, y, r, 0, Math.PI * 2);
-    vCol.fill();
-
-    const g = Math.floor(90 + shade * 85);
-    vBmp.fillStyle = `rgba(${g},${g},${g},0.28)`;
-    vBmp.beginPath();
-    vBmp.arc(x, y, r * 0.9, 0, Math.PI * 2);
-    vBmp.fill();
-  }
-  // Faint concentric raked sand circles
-  vCol.strokeStyle = 'rgba(235, 206, 158, 0.25)';
-  vCol.lineWidth = 4;
-  for (let rad = 60; rad <= 240; rad += 34) {
-    vCol.beginPath();
-    vCol.arc(256, 256, rad, 0, Math.PI * 2);
-    vCol.stroke();
-  }
+  const sand = createSandSurface(512);
+  vCol.putImageData(new ImageData(sand.color, 512, 512), 0, 0);
+  vBmp.putImageData(new ImageData(sand.height, 512, 512), 0, 0);
   // Outer carved sparring circle
   vCol.strokeStyle = 'rgba(135, 58, 34, 0.68)';
   vCol.lineWidth = 10;

@@ -402,6 +402,69 @@ export function buildArenaEnvironment(
     crownMesh.computeBoundingSphere();
     if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
     group.add(trunkMesh, crownMesh);
+
+    // Ground cover uses one instanced draw and stays outside the fighting area.
+    const grassVertices: number[] = [];
+    const grassColors: number[] = [];
+    for (let blade = 0; blade < 7; blade++) {
+      const angle = blade * Math.PI * 2 / 7;
+      const x = Math.cos(angle), z = Math.sin(angle);
+      const height = 0.19 + random() * 0.19;
+      grassVertices.push(
+        x * 0.035 - z * 0.022, 0, z * 0.035 + x * 0.022,
+        x * 0.035 + z * 0.022, 0, z * 0.035 - x * 0.022,
+        x * 0.15, height, z * 0.15,
+      );
+      grassColors.push(0.11, 0.16, 0.055, 0.11, 0.16, 0.055, 0.30, 0.39, 0.13);
+    }
+    const grassGeo = trackGeo(new THREE.BufferGeometry());
+    grassGeo.setAttribute('position', new THREE.Float32BufferAttribute(grassVertices, 3));
+    grassGeo.setAttribute('color', new THREE.Float32BufferAttribute(grassColors, 3));
+    grassGeo.computeVertexNormals();
+    const grassMat = trackMat(new THREE.MeshStandardMaterial({
+      vertexColors: true, side: THREE.DoubleSide, roughness: 1,
+    }));
+    const grass = new THREE.InstancedMesh(grassGeo, grassMat, 950);
+    let grassCount = 0;
+    for (let i = 0; i < grass.count; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = Math.sqrt(7 * 7 + random() * (21 * 21 - 7 * 7));
+      const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance;
+      // Keep the dojo footprint and portal approaches clear.
+      const nearHouse = Math.hypot(x + 4.2, z + 10.5) < 4.8;
+      if (nearHouse) continue;
+      dummy.position.set(x, -0.075, z);
+      dummy.rotation.set(0, random() * Math.PI * 2, 0);
+      const scale = 0.55 + random() * 0.75;
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      grass.setMatrixAt(grassCount++, dummy.matrix);
+    }
+    grass.count = grassCount;
+    grass.computeBoundingSphere();
+    group.add(grass);
+
+    // Soft ground contact beneath the instanced trees avoids floating trunks.
+    const treeShade = new THREE.InstancedMesh(
+      trackGeo(new THREE.PlaneGeometry(1, 1)),
+      trackMat(new THREE.MeshBasicMaterial({
+        map: textures.contactShadow, transparent: true, opacity: 0.6, depthWrite: false,
+      })),
+      pineCount,
+    );
+    const trunkMatrix = new THREE.Matrix4();
+    const trunkPosition = new THREE.Vector3();
+    for (let i = 0; i < pineCount; i++) {
+      trunkMesh.getMatrixAt(i, trunkMatrix);
+      trunkPosition.setFromMatrixPosition(trunkMatrix);
+      dummy.position.set(trunkPosition.x - 0.35, -0.072, trunkPosition.z - 0.35);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.set(2.8, 2.3, 1);
+      dummy.updateMatrix();
+      treeShade.setMatrixAt(i, dummy.matrix);
+    }
+    treeShade.computeBoundingSphere();
+    group.add(treeShade);
   } else if (arenaId === ArenaId.MOUNTAIN_DOJO) {
     // Grand vermilion Torii Gate framing the horizon
     const torii = new THREE.Group();
