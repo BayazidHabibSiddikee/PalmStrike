@@ -88,6 +88,7 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4173/api/health > /tmp/palmstrike-health.json; then
               cat /tmp/palmstrike-health.json
+              curl --fail --silent http://127.0.0.1:4173/api/ready | grep -q '"ready":true'
               curl --fail --silent http://127.0.0.1:4173/ | grep -q "PalmStrike"
               for asset in weapon-marker.svg audio/blades/{drawKnife2,knifeSlice,metalClick}.ogg animations/melee-kick.fbx animations/{mixamo-humanoid,combat-extras,capoeira-pack,sword-shield-pack,melee-axe-pack}.glb weapons/{chevalier,soulsucker}-sword.glb vrm/{long-hair,dress-style,retro-26,space-suit}.vrm models/village-dojo.glb; do
                 curl --fail --silent "http://127.0.0.1:4173/$asset" | cmp - "public/$asset"

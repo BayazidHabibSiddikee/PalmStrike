@@ -1,3 +1,4 @@
+import { productionReadiness } from './server/productionReadiness.ts';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -655,6 +656,13 @@ async function main(): Promise<void> {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.get('/api/ready', (_req, res) => {
+    const production = process.env.NODE_ENV === 'production';
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
+    const ready = !production || productionReadiness(root);
+    res.status(ready ? 200 : 503).json({ ready });
   });
 
   app.get('/api/rooms', (_req, res) => {
