@@ -13,22 +13,32 @@ test('incoming action gains influence, follows combat time and fades back to idl
   const idle = action('idle', 0);
   const punch = action('punch', 1);
   const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
-    motionMixer: mixer, motionActions: new Map([['idle', idle], ['left_punch', punch]]),
+    motionMixer: mixer, motionActions: new Map([['brawl:unarmed_idle', idle], ['extra:fist_fight_a', punch]]),
     loadedPackMotions: new Set(['hand_combat']), packRetries: new Map(), activeMotion: '',
   });
   const step = (state: string, progress: number, dt = 0.08) =>
     avatar.updateIncludedMotion(dt, state, progress, 0, 'hand_combat', 0, 0);
   step('idle', 0, 0.2);
-  step('left_punch', 0.4);
+  step('special', 0.4);
   assert.ok(Math.abs(root.position.x - 0.2) < 0.001);
-  step('left_punch', 0.8);
+  step('special', 0.8);
   assert.ok(Math.abs(root.position.x - 0.8) < 0.001);
-  step('left_punch', 1);
+  step('special', 1);
   assert.equal(root.position.x, 1);
   step('idle', 0);
   assert.ok(Math.abs(root.position.x - 0.5) < 0.001);
   step('idle', 0);
   assert.ok(root.position.x < 0.001);
+});
+
+test('unarmed states use procedural punches and bundled footwork without private motion', () => {
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), { style: 'boxing' });
+  for (const pack of ['hand_combat', 'wrestling_brawl', 'sorcery_clash']) {
+    assert.equal(avatar.motionForState('left_punch', 0, pack, 0, 0), '');
+    assert.equal(avatar.motionForState('right_punch', 0, pack, 0, 0), '');
+    assert.equal(avatar.motionForState('idle', 0, pack, 0, 0), 'brawl:unarmed_idle');
+  }
+  assert.equal(avatar.motionForState('walk', 1, 'sorcery_clash', 0, 1), 'brawl:unarmed_run_forward');
 });
 
 test('camera IK moves only the selected arm and releases smoothly after tracking loss', () => {
@@ -119,10 +129,11 @@ async function loadMotion(file: string) {
   return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '');
 }
 
-test('bundled punch has distinct elbow bindings and mirrors the moving arm', async () => {
-  const library = await loadMotion('mixamo-humanoid');
-  const source = library.animations.find(clip => clip.name === 'punch')!;
+test('bundled unarmed motion has distinct elbow bindings and mirrored tracks', async () => {
+  const library = await loadMotion('combat-extras');
+  const source = library.animations.find(clip => clip.name === 'fist_fight_a')!;
   const vrm = { humanoid: { getNormalizedBoneNode: (name: string) => ({ name }) } } as any;
+  const original = retargetAnimationClipToVrm(source, vrm, { sourceRig: library.scene });
   for (const mirror of [false, true]) {
     const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: library.scene, mirror });
     const names = clip.tracks.map(t => t.name);
@@ -137,7 +148,16 @@ test('bundled punch has distinct elbow bindings and mirrors the moving arm', asy
       for (let i = 0; i < elbow.values.length; i += 4) {
         maxAngle = Math.max(maxAngle, start.angleTo(new THREE.Quaternion().fromArray(elbow.values, i)));
       }
-      assert.equal(maxAngle > 1, side === (mirror ? 'left' : 'right'));
+      assert.ok(maxAngle > 0.2);
+      if (mirror) {
+        const opposite = side === 'left' ? 'right' : 'left';
+        const other = original.tracks.find(t => t.name === opposite + 'LowerArm.quaternion')!;
+        for (let i = 0; i < elbow.values.length; i += 4) {
+          const expected = new THREE.Quaternion().fromArray(other.values, i);
+          expected.y *= -1; expected.z *= -1;
+          assert.ok(expected.angleTo(new THREE.Quaternion().fromArray(elbow.values, i)) < 0.001);
+        }
+      }
     }
   }
 });
@@ -259,8 +279,9 @@ test('fighter replacement disposes the old VRM once and preserves pinned arena t
 import { VRMHumanoidLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
 
-test('all bundled VRM skeletons transfer punch and footwork to raw skin joints', async () => {
-  const library = await loadMotion('mixamo-humanoid');
+test('all bundled VRM skeletons transfer unarmed motion and footwork to raw skin joints', async () => {
+  const library = await loadMotion('combat-extras');
+  const footwork = await loadMotion('melee-axe-pack');
   const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
   const bytes = readFileSync(new URL('../public/animations/melee-kick.fbx', import.meta.url));
   const kick = new FBXLoader().parse(Uint8Array.from(bytes).buffer, '');
@@ -292,12 +313,13 @@ test('all bundled VRM skeletons transfer punch and footwork to raw skin joints',
         model.name + ' ' + side + ' wrist ' + wrist.toArray());
     }
     for (const [name, mirror, joint] of [
-      ['punch', false, 'rightLowerArm'], ['punch', true, 'leftLowerArm'],
+      ['fist_fight_a', false, 'rightLowerArm'], ['fist_fight_a', true, 'leftLowerArm'],
       ['kick', false, 'rightUpperLeg'],
-      ['walk', false, 'leftLowerLeg'], ['walk', false, 'rightLowerLeg'],
+      ['unarmed_walk_forward', false, 'leftLowerLeg'], ['unarmed_walk_forward', false, 'rightLowerLeg'],
     ] as const) {
-      const source = name === 'kick' ? kick.animations[0] : library.animations.find(clip => clip.name === name)!;
-      const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: name === 'kick' ? kick : library.scene, mirror });
+      const sourceLibrary = name === 'unarmed_walk_forward' ? footwork : library;
+      const source = name === 'kick' ? kick.animations[0] : sourceLibrary.animations.find(clip => clip.name === name)!;
+      const clip = retargetAnimationClipToVrm(source, vrm, { sourceRig: name === 'kick' ? kick : sourceLibrary.scene, mirror });
       assert.ok(clip.tracks.every(track => track.name.endsWith('.quaternion')));
       const mixer = new THREE.AnimationMixer(gltf.scene);
       mixer.clipAction(clip).play();
@@ -393,10 +415,10 @@ test('all compact clips retain the complete core skeleton without gameplay trans
 test('each fighting style has a distinct heavy and special pair in the deployed libraries', async () => {
   const { STYLE_MOTIONS } = await import('../src/input/handIntent.ts');
   const available = new Set<string>();
-  for (const [prefix, pack] of [['', 'mixamo-humanoid'], ['capoeira:', 'capoeira-pack'], ['extra:', 'combat-extras']]) {
+  for (const [prefix, pack] of [['capoeira:', 'capoeira-pack'], ['extra:', 'combat-extras']]) {
     for (const clip of (await loadMotion(pack)).animations) available.add(prefix + clip.name);
   }
   const pairs = Object.values(STYLE_MOTIONS);
   assert.equal(new Set(pairs.map(pair => pair.join('/'))).size, 6);
-  for (const name of pairs.flat()) assert.ok(available.has(name), name);
+  for (const name of pairs.flat()) assert.ok(name === 'punch' || available.has(name), name);
 });

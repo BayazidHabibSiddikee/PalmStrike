@@ -1,6 +1,7 @@
 // Only rebuild the motion-only GLBs from our Blender export. Keep node rest
 // transforms, source sample times and quaternion bytes exactly as supplied.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
 const sets = {
@@ -68,7 +69,19 @@ function compact(source, names) {
 }
 for (const [id, names] of Object.entries(sets)) {
   const path = new URL('../public/animations/' + id + '.glb', import.meta.url);
-  const src = readFileSync(new URL('../assets/motions/' + id + '.glb', import.meta.url));
+  const source = new URL('../.local-assets/motions/' + id + '.glb', import.meta.url);
+  if (process.argv.includes('--check') && (process.argv.includes('--packed-only') || !existsSync(source))) {
+    const bytes = readFileSync(path);
+    const manifest = JSON.parse(readFileSync(new URL('../docs/release-assets.json', import.meta.url), 'utf8'));
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    assert.equal(hash, manifest.assets['animations/' + id + '.glb']?.sha256, 'Packed asset changed: ' + id);
+    const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+    assert.deepEqual(json.animations.map(clip => clip.name), names);
+    for (const clip of json.animations) assert.equal(clip.channels.length, 20, clip.name);
+    console.log(id, 'verified against release inventory (source unavailable)');
+    continue;
+  }
+  const src = readFileSync(source);
   const packed = compact(src, names);
   assert.ok(packed.length < src.length / 2, id);
   if (process.argv.includes('--check')) {

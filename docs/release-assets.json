@@ -1,0 +1,170 @@
+{
+  "version": 1,
+  "assets": {
+    "animations/capoeira-pack.glb": {
+      "sha256": "517ae34d1d23262bef106c40cf6aa684d1af6cce07e6af6822b6c1a00feef64f",
+      "status": "pending",
+      "evidence": "docs/ASSET_CATALOG.md \u2014 supplied motion source lacks a confirmed redistribution grant."
+    },
+    "animations/combat-extras.glb": {
+      "sha256": "b6a953d942c474e2c847ba17693602db3ff8cd1d658aafff86e13288456e030f",
+      "status": "pending",
+      "evidence": "docs/ASSET_CATALOG.md \u2014 supplied motion source lacks a confirmed redistribution grant."
+    },
+    "animations/melee-axe-pack.glb": {
+      "sha256": "c02b4f1fce08215ec3cc7d7ddb48fc73641f282805ca4b67552fd7da1b32d558",
+      "status": "pending",
+      "evidence": "docs/ASSET_CATALOG.md \u2014 supplied motion source lacks a confirmed redistribution grant."
+    },
+    "animations/melee-kick.fbx": {
+      "sha256": "69c24818f3c0b7fdfe9471dd878818ae668ddee2ae6d5103b5dd42835b6cfda8",
+      "status": "pending",
+      "evidence": "docs/ASSET_CATALOG.md \u2014 supplied motion source lacks a confirmed redistribution grant."
+    },
+    "animations/sword-shield-pack.glb": {
+      "sha256": "d37e32c559823a74c2f036b6b53629092a72a299489284adb921378f208049cd",
+      "status": "pending",
+      "evidence": "docs/ASSET_CATALOG.md \u2014 supplied motion source lacks a confirmed redistribution grant."
+    },
+    "audio/blades/License.txt": {
+      "sha256": "316d77df09cf5f3db68aa0cc74cb6a3db97c33b6ee854084b764fa5fa2beba5a",
+      "status": "documented",
+      "evidence": "public/audio/blades/License.txt; docs/ASSET_CATALOG.md."
+    },
+    "audio/blades/drawKnife2.ogg": {
+      "sha256": "d5df6a4130cbb016f97b4883769a418917b9629cb4c21717030b186e0c73281a",
+      "status": "documented",
+      "evidence": "public/audio/blades/License.txt; docs/ASSET_CATALOG.md."
+    },
+    "audio/blades/knifeSlice.ogg": {
+      "sha256": "4cd96dc630bed9840c15f1dd2306da2cc56a4da26a5d3f1a03c5a7265ac5e54f",
+      "status": "documented",
+      "evidence": "public/audio/blades/License.txt; docs/ASSET_CATALOG.md."
+    },
+    "audio/blades/metalClick.ogg": {
+      "sha256": "9851a69d0c613e13bceef08060ecc4148f098ef487927cbebe270d642398a3b3",
+      "status": "documented",
+      "evidence": "public/audio/blades/License.txt; docs/ASSET_CATALOG.md."
+    },
+    "favicon.ico": {
+      "sha256": "da7a274243b7767e7236a225d4b4409fd7ace96c2f75437334b48ee553f1f1a3",
+      "status": "pending",
+      "evidence": "Source and release permission need review."
+    },
+    "fonts/OFL-Cinzel.txt": {
+      "sha256": "f5a242cf68ad6ebd0603b3359a74c593ca080318a681035be5296ba2c6b04ae6",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "fonts/OFL-JetBrains-Mono.txt": {
+      "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "fonts/OFL-Space-Grotesk.txt": {
+      "sha256": "18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "fonts/cinzel-latin.woff2": {
+      "sha256": "09941fb1c169c38fd414536b37690057fc01b3117a5c63dd6571186540c8f370",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "fonts/jetbrains-mono-latin.woff2": {
+      "sha256": "83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "fonts/space-grotesk-latin.woff2": {
+      "sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "status": "documented",
+      "evidence": "docs/THIRD_PARTY_NOTICES.md and accompanying OFL license texts."
+    },
+    "mediapipe/LICENSE-2.0.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/NOTICE.md": {
+      "sha256": "a94f58def19ba8710dfbd939543a8e31e2caae9029b2163d1eb2c9e469cd8378",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/hand_landmarker.task": {
+      "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/wasm/vision_wasm_internal.js": {
+      "sha256": "e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/wasm/vision_wasm_internal.wasm": {
+      "sha256": "6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/wasm/vision_wasm_nosimd_internal.js": {
+      "sha256": "438d1fe8ff7f4d946025bc211c291543c037d8a3785ed4eee60f1f521b236296",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "mediapipe/wasm/vision_wasm_nosimd_internal.wasm": {
+      "sha256": "8a3092d34c79d3f57e6ba8592105e8a90f6b07c27891ffecd14cca428bfd3e31",
+      "status": "documented",
+      "evidence": "public/mediapipe/LICENSE-2.0.txt and NOTICE.md; docs/THIRD_PARTY_NOTICES.md."
+    },
+    "models/village-dojo.glb": {
+      "sha256": "dd4e480c2fe90090fe3633b9a5f398438303d82a60162997afb67870bf4e4e40",
+      "status": "documented",
+      "evidence": "Project-authored Blender source; docs/ASSET_CATALOG.md."
+    },
+    "pose-marker-chevalier.svg": {
+      "sha256": "aa2f16cc8260ccd328a3c58857014d45bc9b88462ad7e66f94108e81d94a3426",
+      "status": "documented",
+      "evidence": "Project-created fiducials; docs/ASSET_CATALOG.md."
+    },
+    "pose-marker-soulsucker.svg": {
+      "sha256": "746aa45cfd5eeb201e29f9db9cdf5a29195e2a63136f4d96ef06379bcef366b7",
+      "status": "documented",
+      "evidence": "Project-created fiducials; docs/ASSET_CATALOG.md."
+    },
+    "vrm/dress-style.vrm": {
+      "sha256": "e18b26c748f8d8190e6faf3b129f0c15cbd55ef1525755b651f0c51cd95fed95",
+      "status": "documented",
+      "evidence": "Embedded VRM permission metadata; docs/ASSET_CATALOG.md and tests/combat-assets.test.ts."
+    },
+    "vrm/long-hair.vrm": {
+      "sha256": "c1f613ad5d1e500063ae1b5e6b1f023e141d80a02b93c2d3db5a793d1692cf3e",
+      "status": "documented",
+      "evidence": "Embedded VRM permission metadata; docs/ASSET_CATALOG.md and tests/combat-assets.test.ts."
+    },
+    "vrm/retro-26.vrm": {
+      "sha256": "44f61ef93000fe1aa14b87f230ff55826b8f25ce30cfb392d1a4ebaddc691f0f",
+      "status": "documented",
+      "evidence": "Embedded VRM permission metadata; docs/ASSET_CATALOG.md and tests/combat-assets.test.ts."
+    },
+    "vrm/space-suit.vrm": {
+      "sha256": "93ad249605231431b80b430070d81caf3cea9d2107f08b4705ef2f2d3d8bd54f",
+      "status": "documented",
+      "evidence": "Embedded VRM permission metadata; docs/ASSET_CATALOG.md and tests/combat-assets.test.ts."
+    },
+    "weapon-marker.svg": {
+      "sha256": "a8eb9d6d5ea1828811215e569f605a3a7faec1fd17957a6053270c8c622767fa",
+      "status": "pending",
+      "evidence": "Source and release permission need review."
+    },
+    "weapons/chevalier-sword.glb": {
+      "sha256": "21a4b05c300b94b3e75f0350d89eb49e1fbce0ef4897acb59c665e101a5aacf8",
+      "status": "documented",
+      "evidence": "Embedded CC BY 4.0 attribution metadata; docs/ASSET_CATALOG.md."
+    },
+    "weapons/soulsucker-sword.glb": {
+      "sha256": "d0e1a2b10f75e960b2307a0ead3b592ab4eb2707a934ee14f48984f274bb5edb",
+      "status": "documented",
+      "evidence": "Embedded CC BY 4.0 attribution metadata; docs/ASSET_CATALOG.md."
+    }
+  }
+}

@@ -6,14 +6,14 @@ This catalog records what the project includes and the release constraints found
 
 | Asset | Project use | Source and release status |
 | --- | --- | --- |
-| `public/animations/mixamo-humanoid.glb` | VRM retarget source for idle, walk, run, punch, slash and die | Exported from the user's `last_bell` project. Its README marks that project private/personal-use. The origin of these exact files needs confirmation before a public release. |
+| `.local-assets/last-bell/mixamo-humanoid.glb` | Private reference only, excluded from Git and the game build | Exported from `last_bell`, whose README marks the project private/personal-use. No release permission has been established. |
 | `public/animations/melee-kick.fbx` | Wrestling heavy strike and finisher. Mixamo rig, 57 leg samples, peak forward extension at 38%. | Pro Melee Axe Pack, standing melee attack kick ver. 1.fbx. No license bundled. |
-| `assets/reference/kick.fbx` | Original Last Bell kick retained for reference. FBXLoader reads one key per leg. Excluded from deployment. | Same Last Bell restriction as above. |
+| `.local-assets/last-bell/kick.fbx` | Private reference only, excluded from Git and deployment | Same Last Bell restriction as above. |
 | `public/animations/capoeira-pack.glb` | Capoeira locomotion, footwork and attacks (14 of 39 source clips) | Converted from the supplied Capoeira Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/sword-shield-pack.glb` | Sword-and-shield locomotion, attacks, blocks and reactions (19 of 49 source clips) | Converted from the supplied Sword and Shield Pack ZIP; all clips use a matching 65-bone Mixamo rig. ZIP has no license/readme, so public redistribution rights are unresolved. |
 | `public/animations/melee-axe-pack.glb` | Pro Wrestling unarmed idle, forward/backward walk and run, plus victory taunt; 11 of 47 clips, including reactions and recovery | Converted from Pro Melee Axe Pack; same 65-bone Mixamo rig. The archive contains no axe model or license/readme. |
-| `assets/motions/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
-| `assets/motions/longbow-pack.glb` | Bow-style locomotion and turns (12 clips) | Converted from Longbow Locomotion Pack; same 65-bone Mixamo rig. The archive contains no bow model or license/readme. |
+| `.local-assets/motions/shooter-pack.glb` | Rifle locomotion, firing, reload, grenade toss and reactions (16 clips) | Converted from Basic Shooter Pack; same 65-bone Mixamo rig. The archive contains no rifle model or license/readme. |
+| `.local-assets/motions/longbow-pack.glb` | Bow-style locomotion and turns (12 clips) | Converted from Longbow Locomotion Pack; same 65-bone Mixamo rig. The archive contains no bow model or license/readme. |
 | `public/animations/combat-extras.glb` | Pro Wrestling special uses Fist Fight A; Hand Combat uses Dying/Taunt; standalone Capoeira remains in the source library | Converted from the supplied standalone FBXs; same 65-bone rig. Their source pages were not included. |
 | `public/weapons/chevalier-sword.glb` | Stage-selected sword prop | `rubenve`, CC BY 4.0; source and license are embedded in the GLB metadata. |
 | `public/weapons/soulsucker-sword.glb` | Stage-selected sword prop | `tuomaspaul`, CC BY 4.0; source and license are embedded in the GLB metadata. |
@@ -38,7 +38,7 @@ The melee ZIP contains a single set1_outline FBX and separate texture maps. Its 
 
 ## Runtime motion export
 
-Full Blender exports live under `assets/motions`. Run `node scripts/pack-motions.mjs` after changing the selection. The build serves 47 actions across four compact GLBs, plus the base library and melee kick. Each selected action preserves the 20 core rotation channels and original rest transforms. The CI check regenerates the deployed files in memory. Rifle and longbow motions stay outside the build.
+Full Blender exports live locally under `.local-assets/motions` and are excluded from Git. Run `node scripts/pack-motions.mjs` after changing the selection. The build serves selected actions across four compact GLBs, plus the separate motion file. Each selected action preserves the 20 core rotation channels and original rest transforms. With local sources present, the check regenerates deployed files in memory. CI without those sources checks the packed hashes and clip structure instead. Unused packs stay outside the build.
 
 ## Broader source search
 
@@ -53,3 +53,7 @@ Kenney Vleugels, RPG Audio (CC0). The supplied `Game_assets/audio/sfx/kenney_rpg
 ## Weapon alignment and avatar sizing
 
 Chevalier points along source +Z and Soulsucker along −Y. Each registry entry defines a source grip center and rotation to the common +Y blade axis. Soulsucker’s two turntable effects are hidden. The four original VRMs live in `assets/vrm`, with [texture export details](VRM_CONTENT.md) for the browser copies.
+
+## Private reference exclusion
+
+The Last Bell reference files are kept locally in the ignored `.local-assets/last-bell/` directory. Runtime playback no longer requests the private library. Unarmed punches use the procedural retargeter, and idle and footwork use the supplied unarmed motion pack. The files appeared in earlier Git history, so removing them from the current tree does not remove historical copies. Review repository history before making it public. Other supplied motion packs still need their own rights review.

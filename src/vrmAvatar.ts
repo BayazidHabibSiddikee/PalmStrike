@@ -34,7 +34,7 @@ export function swordAttackMotionForState(state: VrmAnimState): string | null {
 
 /** Unarmed Mixamo footwork from the supplied melee pack fits the gauntlet brawler. */
 export function wrestlingMotionForState(state: VrmAnimState, speed: number, moveZ: number): string | null {
-  if (state === 'ko') return 'die';
+  if (state === 'ko') return 'extra:dying';
   if (state === 'victory') return 'brawl:standing_taunt_chest_thump';
   if (state === 'hit') return 'brawl:standing_react_large_gut';
   if (state === 'guard_break') return 'brawl:standing_block_react_large';
@@ -282,7 +282,6 @@ export class VrmAvatarController {
 
       const controller = new VrmAvatarController(vrm, tempInfo);
       controller.motionMixer = new THREE.AnimationMixer(vrm.scene);
-      void controller.loadIncludedMotion();
       tempInfo.retargetStats = controller.retargeter.getStats();
       if (tempInfo.retargetStats.mappedRequired < tempInfo.retargetStats.totalRequired) {
         const missing =
@@ -369,7 +368,7 @@ export class VrmAvatarController {
     if (this.disposed) return;
     this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
-    const idle = this.motionActions.get('idle');
+    const idle = this.activeMotion === 'brawl:unarmed_idle' ? this.motionActions.get(this.activeMotion) : undefined;
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());
     const cinematic = animState === 'ko' || animState === 'get_up' || animState === 'victory';
     this.retargeter.applyTrackedHands(dt, animState, progress, moveSpeed, cinematic ? null : trackedHands);
@@ -391,29 +390,6 @@ export class VrmAvatarController {
       if (this.motionLibraries.get(key) === request) this.motionLibraries.delete(key);
     });
     return request;
-  }
-
-  private async loadIncludedMotion(): Promise<void> {
-    try {
-      const library = await VrmAvatarController.motionLibrary('humanoid', 'mixamo-humanoid.glb');
-      if (this.disposed) return;
-      if (!this.motionMixer) return;
-      for (const source of library.animations) {
-        const key = source.name.toLowerCase();
-        if (!['idle', 'walk', 'run', 'punch', 'kick', 'slash', 'die'].includes(key)) continue;
-        const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene });
-        if (clip.tracks.length === 0) continue;
-        const action = this.motionMixer.clipAction(clip);
-        action.enabled = true;
-        this.motionActions.set(key, action);
-        if (key === 'punch') {
-          const left = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene, mirror: true });
-          this.motionActions.set('left_punch', this.motionMixer.clipAction(left));
-        }
-      }
-    } catch {
-      // A missing base library must not prevent independent pack playback.
-    }
   }
 
   private async loadKick(): Promise<void> {
@@ -589,19 +565,20 @@ export class VrmAvatarController {
     if (state === 'hit') return 'brawl:standing_react_large_gut';
     if (state === 'guard_break') return 'brawl:standing_block_react_large';
     if (state === 'strong_guard') return 'brawl:standing_block_idle';
-    if (state === 'left_punch') return 'left_punch';
+    // The private Last Bell library is excluded from releases. The retargeter
+    // supplies independent procedural punches when no suitable clip is loaded.
+    if (state === 'left_punch' || state === 'right_punch') return '';
     if (packId === 'wrestling_brawl') {
       if (boss && state === 'victory') return 'brawl:standing_taunt_battlecry';
       if (boss && state === 'ko') return 'extra:dying';
-      return wrestlingMotionForState(state, speed, moveZ) ?? (state === 'right_punch' ? 'punch' : state === 'heavy_strike' || state.startsWith('finisher') || state === 'special' ? 'kick' : '');
+      return wrestlingMotionForState(state, speed, moveZ) ?? (state === 'heavy_strike' || state.startsWith('finisher') || state === 'special' ? 'kick' : '');
     }
     if (packId !== 'hand_combat') {
       if (state === 'victory') return 'extra:taunt';
-      if (state === 'ko') return 'die';
-      if (state === 'walk') return speed > 0.76 ? 'run' : 'walk';
-      if (state === 'right_punch') return 'punch';
+      if (state === 'ko') return 'extra:dying';
+      if (state === 'walk') return speed > 0.76 ? 'brawl:unarmed_run_forward' : 'brawl:unarmed_walk_forward';
       if (state === 'heavy_strike' || state.startsWith('finisher') || state === 'special') return packId === 'sorcery_clash' ? 'slash' : 'kick';
-      if (state === 'idle') return 'idle';
+      if (state === 'idle') return 'brawl:unarmed_idle';
       return '';
     }
     if (state === 'ko') return 'extra:dying';
@@ -618,8 +595,7 @@ export class VrmAvatarController {
     if (state === 'heavy_strike') return techniques[0];
     if (state === 'special') return techniques[1];
     if (state.startsWith('finisher')) return 'capoeira:meia_lua_de_compasso';
-    if (state === 'right_punch') return 'punch';
-    if (state === 'idle') return 'idle';
+    if (state === 'idle') return 'brawl:unarmed_idle';
     return '';
   }
 

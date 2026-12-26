@@ -1,3 +1,5 @@
+> Historical source inventory. The Last Bell library is no longer shipped. See [asset catalog](ASSET_CATALOG.md) for current release status.
+
 # Source archive inventory
 
 Paths are relative to the supplied folders. These entries are inspection records only. No redistribution permission is inferred. Nested archives are listed as files.

@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Private reference assets, never bundled or committed
+.local-assets/

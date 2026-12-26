@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CombatAI } from '../src/combatAI.ts';
 import { describeStartupFailure } from '../src/startupError.ts';
@@ -77,15 +77,16 @@ test('bundled VRMs include complete humanoids and explicit game redistribution p
   }
 });
 
-test('bundled humanoid library contains all runtime motion clips with bone tracks', () => {
-  const glb = readFileSync(new URL('../public/animations/mixamo-humanoid.glb', import.meta.url));
+test('private reference motion is excluded and bundled footwork retains bone tracks', () => {
+  assert.equal(existsSync(new URL('../public/animations/mixamo-humanoid.glb', import.meta.url)), false);
+  const glb = readFileSync(new URL('../public/animations/melee-axe-pack.glb', import.meta.url));
   assert.equal(glb.toString('ascii', 0, 4), 'glTF');
   const jsonLength = glb.readUInt32LE(12);
   const json = JSON.parse(glb.toString('utf8', 20, 20 + jsonLength)) as {
     animations: Array<{ name: string; channels: unknown[] }>;
   };
   const names = new Map(json.animations.map((clip) => [clip.name.toLowerCase(), clip]));
-  for (const name of ['idle', 'walk', 'run', 'punch', 'slash', 'die']) {
+  for (const name of ['unarmed_idle', 'unarmed_walk_forward', 'unarmed_walk_back', 'unarmed_run_forward']) {
     const clip = names.get(name);
     assert.ok(clip, `missing ${name} clip`);
     assert.ok(clip.channels.length >= 20, `${name} should animate the humanoid skeleton`);
@@ -119,17 +120,13 @@ test('supplied Capoeira and Sword/Shield packs keep their compatible full-body c
       animations: Array<{ name: string; channels: Array<{ target: { node: number; path: string } }> }>;
     };
   };
-  const capoeira = readGlbJson('../assets/motions/capoeira-pack.glb');
-  const sword = readGlbJson('../assets/motions/sword-shield-pack.glb');
-  const axe = readGlbJson('../assets/motions/melee-axe-pack.glb');
-  const shooter = readGlbJson('../assets/motions/shooter-pack.glb');
-  const longbow = readGlbJson('../assets/motions/longbow-pack.glb');
-  const extras = readGlbJson('../assets/motions/combat-extras.glb');
+  const capoeira = readGlbJson('../public/animations/capoeira-pack.glb');
+  const sword = readGlbJson('../public/animations/sword-shield-pack.glb');
+  const axe = readGlbJson('../public/animations/melee-axe-pack.glb');
+  const extras = readGlbJson('../public/animations/combat-extras.glb');
   const capoeiraNames = new Set(capoeira.animations.map((clip) => clip.name));
   const swordNames = new Set(sword.animations.map((clip) => clip.name));
   const axeNames = new Set(axe.animations.map((clip) => clip.name));
-  const shooterNames = new Set(shooter.animations.map((clip) => clip.name));
-  const longbowNames = new Set(longbow.animations.map((clip) => clip.name));
   const extraNames = new Set(extras.animations.map((clip) => clip.name));
   assert.ok(capoeiraNames.has('ginga_forward'));
   assert.ok(capoeiraNames.has('ginga_backward'));
@@ -139,15 +136,11 @@ test('supplied Capoeira and Sword/Shield packs keep their compatible full-body c
   assert.ok(swordNames.has('sword_and_shield_block_idle'));
   assert.ok(swordNames.has('sword_and_shield_impact'));
   assert.ok(swordNames.has('sword_and_shield_death'));
-  assert.equal(axe.animations.length, 47);
-  assert.ok(axeNames.has('standing_melee_attack_downward') && axeNames.has('standing_melee_combo_attack_ver_1'));
-  assert.equal(shooter.animations.length, 16);
-  assert.ok(shooterNames.has('firing_rifle') && shooterNames.has('reloading'));
-  assert.equal(longbow.animations.length, 12);
-  assert.ok(longbowNames.has('standing_walk_forward') && longbowNames.has('standing_run_back'));
-  assert.ok(extraNames.has('dying') && extraNames.has('taunt') && extraNames.has('capoeira_standalone') && extraNames.has('fist_fight_a'));
-  for (const clip of [...capoeira.animations, ...sword.animations, ...axe.animations, ...shooter.animations, ...longbow.animations, ...extras.animations]) {
-    assert.ok(clip.channels.length >= 180, `${clip.name} should cover a full humanoid rig`);
+  assert.equal(axe.animations.length, 11);
+  assert.ok(axeNames.has('unarmed_idle') && axeNames.has('unarmed_walk_forward'));
+  assert.ok(extraNames.has('dying') && extraNames.has('taunt') && extraNames.has('fist_fight_a'));
+  for (const clip of [...capoeira.animations, ...sword.animations, ...axe.animations, ...extras.animations]) {
+    assert.ok(clip.channels.length === 20, `${clip.name} should cover a full humanoid rig`);
   }
   const names = new Set(capoeira.animations[0]!.channels
     .filter((channel) => channel.target.path === 'rotation')

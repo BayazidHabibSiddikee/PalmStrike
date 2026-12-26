@@ -57,7 +57,7 @@ jobs:
         run: "$RUNNER_TEMP/calibration-python/bin/python tests/camera-calibration-offline.py"
 
       - name: Verify optimized motion libraries
-        run: node scripts/pack-motions.mjs --check
+        run: node scripts/pack-motions.mjs --check --packed-only
 
       - name: Run combat and asset checks
         run: bun run test
@@ -67,6 +67,9 @@ jobs:
 
       - name: Build production assets
         run: bun run build
+
+      - name: Verify public asset inventory and build copies
+        run: node scripts/check-release-assets.mjs --inventory-only --dist
 
       - name: Enforce bundle budgets
         run: bun run check:bundle
@@ -90,7 +93,7 @@ jobs:
               cat /tmp/palmstrike-health.json
               curl --fail --silent http://127.0.0.1:4173/api/ready | grep -q '"ready":true'
               curl --fail --silent http://127.0.0.1:4173/ | grep -q "PalmStrike"
-              for asset in weapon-marker.svg audio/blades/{drawKnife2,knifeSlice,metalClick}.ogg animations/melee-kick.fbx animations/{mixamo-humanoid,combat-extras,capoeira-pack,sword-shield-pack,melee-axe-pack}.glb weapons/{chevalier,soulsucker}-sword.glb vrm/{long-hair,dress-style,retro-26,space-suit}.vrm models/village-dojo.glb; do
+              for asset in weapon-marker.svg audio/blades/{drawKnife2,knifeSlice,metalClick}.ogg animations/melee-kick.fbx animations/{combat-extras,capoeira-pack,sword-shield-pack,melee-axe-pack}.glb weapons/{chevalier,soulsucker}-sword.glb vrm/{long-hair,dress-style,retro-26,space-suit}.vrm models/village-dojo.glb; do
                 curl --fail --silent "http://127.0.0.1:4173/$asset" | cmp - "public/$asset"
               done
               curl --fail --silent --output /dev/null http://127.0.0.1:4173/mediapipe/hand_landmarker.task

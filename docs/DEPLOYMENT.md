@@ -7,3 +7,11 @@ The browser's default authoritative arena service is `https://palmstrike-arena.p
 Local checks cover source types, asset structure, production build, bundle budget, and server health. They do not establish cross-device combat, voice, camera permission on every browser, TURN reachability, or production frontend configuration. Verify those against the actual HTTPS deployment before advertising public multiplayer as available.
 
 After deploying the arena Worker, run `npm run check:deployed-worker`. It checks the live health response and confirms the deployed Worker exposes its SFU and TURN readiness without revealing secret values. Set `PALMSTRIKE_ARENA_URL` when the deployment uses a different Worker URL. Before releasing voice chat, run `npm run check:deployed-worker -- --require-voice`; this also requires both the Realtime SFU and TURN secrets to be configured. A passing health check does not replace a two-device microphone test.
+
+## Asset release review
+
+Run `npm run build` followed by `npm run check:release-assets -- --dist` before publishing. The check compares every public asset with the SHA-256 and review status in `docs/release-assets.json` and verifies that the build contains the same files. It fails while any permission review is pending. `--inventory-only --dist` checks file integrity while reporting outstanding reviews.
+
+For each pending file, establish permission for the intended distribution, record the source and grant in the manifest evidence, and change its status to `documented` only after review. A matching hash verifies file identity, and the status records the reviewer's assertion. Neither proves legal permission. See `docs/ASSET_CATALOG.md` for source details. Private files in Git history require separate review before making the repository public.
+
+Full motion exports are kept in the ignored `.local-assets/motions` directory on the original development machine. CI checks packed files against the release inventory and verifies clip structure. With the source exports present, `node scripts/pack-motions.mjs --check` also regenerates and compares the packed bytes.
