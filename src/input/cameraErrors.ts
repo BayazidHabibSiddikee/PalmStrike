@@ -1,5 +1,16 @@
 import type { CameraStatus } from '../types.ts';
 
+export type CameraStartupPhase = 'permission' | 'video' | 'model' | 'inference';
+
+export function cameraStartupFailureMessage(phase: CameraStartupPhase, name: string): string {
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return 'Allow camera access in your browser’s site settings, then retry.';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'Check your camera connection or select another camera in Settings.';
+  if (phase === 'model') return 'Hand tracking could not load. Check the connection and retry.';
+  if (phase === 'inference') return 'Hand tracking could not process camera frames. Close other camera apps and retry.';
+  if (phase === 'video') return 'The camera opened but video could not start. Check the camera and retry.';
+  return 'The camera could not be opened. Check browser permissions and retry.';
+}
+
 export function cameraFailureStatus(name: string): CameraStatus {
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return 'denied';
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'unavailable';

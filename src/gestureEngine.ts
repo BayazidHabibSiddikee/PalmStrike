@@ -16,7 +16,7 @@ import { associateMarkers, MarkerDetector, MarkerTracker, type MarkerPoint } fro
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
-import { cameraFailureStatus } from './input/cameraErrors.ts';
+import { cameraFailureStatus, cameraStartupFailureMessage, type CameraStartupPhase } from './input/cameraErrors.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
 import type { CameraCalibration } from './input/cameraCalibration.ts';
@@ -222,6 +222,7 @@ export class GestureEngine {
     }
 
     const gen = ++this.startGeneration;
+    let startupPhase: CameraStartupPhase = 'permission';
     this.setStatus('loading', 'Starting Camera...');
     try {
       const stream =
@@ -245,6 +246,7 @@ export class GestureEngine {
         }, { once: true });
       }
       this.video.srcObject = this.stream;
+      startupPhase = 'video';
       await cameraStartupStage(this.video.play(), 10000);
       if (gen !== this.startGeneration) {
         this.stopStreamOnly(stream);
@@ -258,6 +260,7 @@ export class GestureEngine {
       this.calibratedMarkerTracker.setCalibration(this.cameraCalibration);
 
       if (!this.landmarker) {
+        startupPhase = 'model';
         this.setStatus('loading', 'Loading Hand AI...');
         const vision = await cameraStartupStage(FilesetResolver.forVisionTasks(WASM_BASE_URL), 20000);
         if (gen !== this.startGeneration) {
@@ -290,6 +293,7 @@ export class GestureEngine {
 
       // Permission and model initialization alone do not prove tracking works.
       let first: Awaited<ReturnType<GestureEngine['firstTrackingFrame']>>;
+      startupPhase = 'inference';
       try {
         first = await this.firstTrackingFrame(gen);
       } catch (error) {
@@ -297,12 +301,14 @@ export class GestureEngine {
         // Some devices initialize the GPU delegate successfully but fail on inference.
         this.preferCpu = true;
         this.closeLandmarker();
+        startupPhase = 'model';
         const vision = await cameraStartupStage(FilesetResolver.forVisionTasks(WASM_BASE_URL), 20000);
         if (gen !== this.startGeneration) return;
         const cpu = await this.createLandmarker(vision, 'CPU');
         if (gen !== this.startGeneration) { cpu.close(); return; }
         this.landmarker = cpu;
         this.landmarkerDelegate = 'CPU';
+        startupPhase = 'inference';
         first = await this.firstTrackingFrame(gen);
       }
       if (gen !== this.startGeneration) return;
@@ -315,8 +321,7 @@ export class GestureEngine {
       if (gen !== this.startGeneration) return;
       const name = err instanceof DOMException ? err.name : '';
       const status = cameraFailureStatus(name);
-      this.setStatus(status, name === 'TimeoutError' ? 'Camera startup timed out · Retry' :
-        status === 'denied' ? 'Camera Denied' : status === 'unavailable' ? 'No Camera Found' : 'Tracking Offline');
+      this.setStatus(status, cameraStartupFailureMessage(startupPhase, name));
       this.closeLandmarker();
       this.stopStreamOnly();
     }
@@ -558,7 +563,7 @@ export class GestureEngine {
     this.displayLandmarks.clear();
     this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
       leftPower: 0, rightPower: 0, trackedHands: { left: null, right: null }, timestamp: now };
-    this.setStatus('error', 'Tracking interrupted · Retry camera');
+    this.setStatus('error', cameraStartupFailureMessage('inference', ''));
   }
 
   private processLandmarks(result: ReturnType<HandLandmarker['detectForVideo']>, now: number): void {

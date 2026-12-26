@@ -2185,7 +2185,7 @@ export class GameHUD {
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
       snap.cameraStatus === 'unavailable' ? 'Check your camera connection or select another camera in Settings.' :
-      snap.cameraStatus === 'error' ? 'Hand tracking could not start or was interrupted. Check the camera and retry.' : '';
+      snap.cameraStatus === 'error' ? snap.gestureLabel || 'Hand tracking could not start. Check the camera and retry.' : '';
     if (cameraError.textContent !== cameraErrorText) cameraError.textContent = cameraErrorText;
     cameraError.hidden = !cameraErrorText;
 
