@@ -89,3 +89,11 @@ budget and Worker syntax checks passed. The local Chromium check
 slider, keyboard seeking and pointer cancellation. Replay controls now
 recover when a pointer gesture is interrupted and expose their position
 to assistive technology.
+
+## Duel camera continuity
+
+At `3d1ae33`, lint, 310 automated tests, the production build, bundle
+budget and Worker syntax checks passed. Camera damping now follows an arc
+around the duel focus when fighters exchange sides. Tests cover opposite
+camera positions, angle wrapping and recovery from a centered camera.
+Visual comfort during rapid crossings still needs human playtesting.
