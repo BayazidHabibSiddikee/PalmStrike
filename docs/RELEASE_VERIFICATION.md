@@ -1,0 +1,26 @@
+# Release verification
+
+The following checks were run against commit `daefba3` on the local feature branch.
+
+| Check | Result |
+| --- | --- |
+| Bun 1.4.5, `bun run lint` | Passed |
+| `bun run test` | 279 passed |
+| `bun run build` | Passed |
+| `bun run check:bundle` | Passed |
+| `node --check cloudflare/worker.js` | Passed |
+| Built asset inventory | Passed with `--inventory-only --dist` |
+| Strict built asset release gate | Failed with seven pending permission reviews |
+| Production HTTP health and readiness | Both returned success |
+| Production Chromium camera startup | Entered the game with a synthetic camera |
+
+The Chromium run used the production server and the repository's
+`scripts/check-camera-startup-browser.cjs`. It verified the game transition and
+round display. Physical camera and microphone behavior, live multi-device
+gameplay, deployed voice connectivity and target-device frame rates still need
+verification.
+
+Before publishing, resolve the permission reviews described in
+`docs/DEPLOYMENT.md` and run the strict gate again. Review repository history
+separately before making it public. A passing inventory check alone does not
+authorize distribution.
