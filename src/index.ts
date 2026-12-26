@@ -2532,7 +2532,7 @@ class PalmStrikeScript extends xb.Script {
     } else {
       this.enemyAnimState = 'hit';
       this.enemyHitstunTimer = 0.24;
-      if (this.mode === 'solo') this.ai.forceHitstun(0.32);
+      if (this.mode === 'solo' || this.mode === 'arcade') this.ai.forceHitstun(0.32);
       this.spawnWorldPopup(
         impactPos,
         `-${Math.round(dmg)}`,
@@ -2723,7 +2723,7 @@ class PalmStrikeScript extends xb.Script {
       this.enemyCounterVulnTimer = 0.9;
       this.enemyHitstunTimer = 0.6;
       this.enemyMove = MoveType.NONE;
-      if (this.mode === 'solo') this.ai.forceHitstun(0.85);
+      if (this.mode === 'solo' || this.mode === 'arcade') this.ai.forceHitstun(0.85);
       this.sound.playParry(-0.2);
       this.hitstopTimer = 0.065;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
@@ -3919,7 +3919,9 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRig.setChiAura(this.enemyChi / MAX_CHI);
     } else {
       const diffCfg = DIFFICULTIES[this.difficulty];
-      const decision = this.ai.update(
+      const decision = this.enemyHitstunTimer > 0
+        ? this.ai.holdHitstun(dt, this.enemyHitstunTimer)
+        : this.ai.update(
         dt,
         this.playerPos.distanceTo(this.enemyPos),
         this.enemyHp / this.enemyMaxHp,

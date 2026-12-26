@@ -177,6 +177,20 @@ export class CombatAI {
     this.comboAttacksRemaining = 0;
   }
 
+  /** Keep the decision clock in recovery until the simulation releases hitstun. */
+  public holdHitstun(dt: number, remaining: number): AIDecision {
+    if (this.state !== AIState.RECOVER) this.forceHitstun(remaining);
+    this.stateDuration = Math.max(this.stateDuration, this.stateTimer + remaining, 0.01);
+    this.stateTimer = Math.min(this.stateDuration, this.stateTimer + dt);
+    return {
+      state: AIState.RECOVER,
+      stateElapsed: this.stateTimer,
+      stateDuration: this.stateDuration,
+      move: MoveType.NONE,
+      desiredAdvance: 0,
+    };
+  }
+
   public update(
     dt: number,
     distance: number,
