@@ -7,6 +7,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.dev.vars*
+.cloudflare/
 
 # Private reference assets, never bundled or committed
 .local-assets/

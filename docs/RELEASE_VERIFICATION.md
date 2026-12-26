@@ -260,3 +260,8 @@ The local `release-dist/` directory was generated from the production build.
 Its Node server returned healthy and ready responses, served the cleared
 motion pack, and omitted all five pending assets. Staging now makes the
 output directory traversable by a separate static-server user on POSIX.
+
+The isolated Cloudflare staging configuration passed a CLI dry run and a
+local Worker smoke test. The local runtime reported bound rate limits and
+accepted a two-client room join. Voice secrets were absent in the local
+check. No Cloudflare deployment was performed.

@@ -30,3 +30,37 @@ the entire staged directory, including `release-availability.json`.
 For each pending file, establish permission for the intended distribution, record the source and grant in the manifest evidence, and change its status to `documented` only after review. A matching hash verifies file identity, and the status records the reviewer's assertion. Neither proves legal permission. See `docs/ASSET_CATALOG.md` for source details. Private files in Git history require separate review before making the repository public.
 
 Full motion exports are kept in the ignored `.local-assets/motions` directory on the original development machine. CI checks packed files against the release inventory and verifies clip structure. With the source exports present, `node scripts/pack-motions.mjs --check` also regenerates and compares the packed bytes.
+
+## Cloudflare staging Worker
+
+The isolated configuration in `cloudflare/cloudflare.config.ts` targets
+`palmstrike-arena-staging`. It declares a SQLite Durable Object, rate-limit
+bindings and required voice secrets. It does not change the existing public
+Worker. The separate package keeps deployment tooling out of the game bundle.
+
+Use Node 22.19 or newer and install the locked tools.
+
+```sh
+npm ci --prefix cloudflare
+npm --prefix cloudflare run check
+npm --prefix cloudflare run dev -- --host 127.0.0.1 --port 4198
+```
+
+With the local dev server running, run `node scripts/check-local-cloudflare.mjs`
+from the repository root. Local development can run without voice secrets.
+The check exercises health, rate-limit bindings and a two-client room join.
+
+The dry run builds and checks the Worker without uploading it. For an
+authorized staging deployment, first verify that the Worker name and rate-limit
+namespace IDs are unused in the intended account. Configure the four voice
+secrets described in [Voice chat setup](VOICE_CHAT_SETUP.md) using the
+Cloudflare CLI's secret handling. Keep secret files outside the repository.
+The CLI supports `cf deploy --secrets-file /secure/path/voice.json` from the
+`cloudflare` directory for an authorized deployment. Review the target and
+credentials before running it.
+
+Build the frontend with `VITE_ARENA_URL` set to the resulting staging Worker
+HTTPS URL. Stage the reviewed frontend assets in a fresh directory and verify
+the deployed health endpoint, room joins and two-device voice before considering
+a production rollout. The public Worker currently lacks the new voice health
+fields, so the strict deployed voice check fails.

@@ -11,23 +11,24 @@ Voice chat is optional, open-mic audio for fighters in an authoritative room. It
 - Combat movement and game state remain on the existing authoritative room WebSocket. Microphone media does not travel through that socket.
 - Only connected fighters in the same room can publish or subscribe. Spectators cannot publish voice.
 
-## Cloudflare production configuration
+## Cloudflare configuration
 
-A Cloudflare **Realtime SFU** application has been created for PalmStrike production. The Worker `palmstrike-arena` has the following secret bindings configured:
+Configure the following secrets on the target Worker. The public default
+Worker did not expose the current voice readiness fields during the
+2026-12-26 preflight, so its voice configuration is unverified.
 
 - `REALTIME_SFU_APP_ID` — the Realtime SFU application's ID.
 - `REALTIME_SFU_BEARER_TOKEN` — the Realtime SFU application's App Secret.
+- `REALTIME_TURN_KEY_ID` — the TURN key ID.
+- `REALTIME_TURN_KEY_SECRET` — the TURN key secret.
 
-The app secret is read only by the Worker. Neither secret value is committed to the repository, included in browser bundles, or sent to players.
-
-For reliable connections across restrictive NATs and firewalls, configure a Cloudflare Realtime TURN key on the Worker as well:
-
-- `REALTIME_TURN_KEY_ID` — TURN key ID (`uid` from the Cloudflare Calls TURN key).
-- `REALTIME_TURN_KEY_SECRET` — that TURN key's secret.
+Keep all secret values out of the repository and browser bundles. The isolated
+staging configuration and deployment checks are documented in
+[Deployment](DEPLOYMENT.md). Use a separate SFU application for staging.
 
 Create the TURN key with an account API token scoped to Realtime Admin, Realtime, or Calls Write. Store the resulting key secret as a Worker secret. PalmStrike requests one hour ICE credentials from the Worker only after a fighter joins voice; it never embeds the TURN key in the browser. If no TURN key is configured, the worker falls back to STUN, which can fail on restrictive networks.
 
-Set the two TURN secrets with `wrangler secret put REALTIME_TURN_KEY_ID` and `wrangler secret put REALTIME_TURN_KEY_SECRET`. `GET /api/health` reports `voice.sfuConfigured` and `voice.turnConfigured` booleans without exposing values.
+`GET /api/health` reports `voice.sfuConfigured` and `voice.turnConfigured` booleans without exposing values.
 
 Cloudflare's Realtime SFU connection API uses `https://rtc.live.cloudflare.com/v1/apps/{appId}`; the Worker creates publisher and subscriber sessions and performs the track publication/subscription and renegotiation calls. Use a separate SFU app for a future staging environment.
 

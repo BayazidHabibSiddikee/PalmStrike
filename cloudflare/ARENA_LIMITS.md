@@ -4,7 +4,14 @@ The Worker checks valid WebSocket create and join attempts before forwarding to 
 
 ## Staging configuration
 
-Merge these entries into the target Wrangler configuration, choosing two unused namespace IDs for the account. Preserve existing Durable Object bindings and migrations. Use separate namespaces for staging and production.
+The isolated [Cloudflare staging configuration](cloudflare.config.ts) declares
+both bindings for `palmstrike-arena-staging`. Verify that its namespace IDs
+are unused in the target account before deploying. Local validation is
+documented in [Deployment](../docs/DEPLOYMENT.md).
+
+For an existing Wrangler-managed deployment, the equivalent entries are below.
+Choose two unused namespace IDs for the account and preserve existing Durable
+Object bindings and migrations. Use separate namespaces for staging and production.
 
 ```toml
 [[ratelimits]]
