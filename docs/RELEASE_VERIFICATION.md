@@ -135,3 +135,11 @@ entered gameplay with a synthetic camera from the staged files, and the Node
 server reported readiness when pointed at the staged directory. The full
 build still contains pending assets and cannot pass the strict release gate.
 The staged build has fewer available animations and needs visual review.
+
+## Unarmed procedural contact timing
+
+At `fa40ae8`, lint, 319 tests, build, bundle budget and Worker syntax passed.
+The procedural fallback anticipates, extends at the simulation contact phase,
+and recovers smoothly. Tests on all four bundled VRM skeletons confirm each
+hand can extend independently without motion assets. The release staging
+command also passed. Visual timing still needs human playtesting.
