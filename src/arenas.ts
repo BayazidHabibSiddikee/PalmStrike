@@ -53,6 +53,8 @@ function createSkyDome(topHex: number, horizonHex: number): THREE.Mesh {
         float h = clamp(normalize(vWorldPos).y * 1.45, 0.0, 1.0);
         vec3 col = mix(horizonColor, topColor, pow(h, 0.72));
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -155,7 +157,8 @@ export function buildArenaEnvironment(
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.08;
   outerGround.receiveShadow = true;
-  group.add(outerGround);
+  // The shrine sits above the clouds, with a finite terrace added below.
+  if (arenaId !== ArenaId.SKY_SHRINE) group.add(outerGround);
 
   // Main raised fighting ring slab with procedural PBR maps
   const ringMap =
@@ -564,6 +567,28 @@ export function buildArenaEnvironment(
       new THREE.MeshBasicMaterial({ color: 0x7cf5ff }),
     );
 
+    // A stepped foundation supports the pillars and arch above the cloud layer.
+    const terraceMat = trackMat(new THREE.MeshStandardMaterial({
+      map: textures.shrineFloorMap,
+      bumpMap: textures.shrineFloorBump,
+      bumpScale: 0.012,
+      roughness: 0.65,
+      metalness: 0.06,
+    }));
+    const foundation = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(11.2, 10.7, 1.05, 48)),
+      [marbleMat, terraceMat, marbleMat],
+    );
+    foundation.name = 'ShrineTerrace';
+    foundation.position.y = -0.61;
+    foundation.receiveShadow = true;
+    const foundationBand = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(10.9, 10.85, 0.12, 48)),
+      jadeMat,
+    );
+    foundationBand.position.y = -1.1;
+    group.add(foundation, foundationBand);
+
     // Grand horizon sky arch
     const arch = new THREE.Group();
     arch.position.set(0, 0, -9.8);
@@ -581,7 +606,9 @@ export function buildArenaEnvironment(
     arch.add(lCol, rCol, archTop, sunDisk);
     group.add(arch);
 
-    // 8 carved shrine pillars + floating jade lanterns
+    // Eight pillars with shared stepped plinths and brass collars.
+    const plinthGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.44, 0.24, 8));
+    const collarGeo = trackGeo(new THREE.TorusGeometry(0.2, 0.035, 6, 16));
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
       const dist = cfg.ringRadius + 1.55;
@@ -592,10 +619,16 @@ export function buildArenaEnvironment(
       col.castShadow = true;
       const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.16, 0.54)), jadeMat);
       cap.position.set(x, 2.25, z);
+      const plinth = new THREE.Mesh(plinthGeo, jadeMat);
+      plinth.position.set(x, 0.035, z);
+      plinth.receiveShadow = true;
+      const collar = new THREE.Mesh(collarGeo, goldMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(x, 2.04, z);
       const orb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.22, 0)), orbMat);
       orb.position.set(x, 2.85, z);
       flameMeshes.push(orb);
-      group.add(col, cap, orb);
+      group.add(col, plinth, collar, cap, orb);
     }
 
     // Ring of floating jade sky islands in the distance
@@ -605,6 +638,11 @@ export function buildArenaEnvironment(
       new THREE.MeshStandardMaterial({ color: 0x5c8f99, roughness: 0.85, flatShading: true }),
     );
     const islands = new THREE.InstancedMesh(islGeo, islMat, islCount);
+    const islandCaps = new THREE.InstancedMesh(
+      trackGeo(new THREE.CylinderGeometry(3.6, 3.55, 0.24, 6)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x81a994, roughness: 0.94, flatShading: true })),
+      islCount,
+    );
     for (let i = 0; i < islCount; i++) {
       const a = (i / islCount) * Math.PI * 2;
       const dist = 20 + random() * 14;
@@ -614,9 +652,40 @@ export function buildArenaEnvironment(
       dummy.scale.set(s, s * 0.7, s);
       dummy.updateMatrix();
       islands.setMatrixAt(i, dummy.matrix);
+      dummy.position.y += 2.6 * s * 0.7;
+      dummy.rotation.set(0, dummy.rotation.y, 0);
+      dummy.updateMatrix();
+      islandCaps.setMatrixAt(i, dummy.matrix);
     }
     islands.computeBoundingSphere();
-    group.add(islands);
+    islandCaps.computeBoundingSphere();
+    group.add(islands, islandCaps);
+
+    // Low, overlapping cloud banks leave the fighting platform unobstructed.
+    const cloudMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xd5e8ed, roughness: 1, flatShading: false,
+    }));
+    const clouds = new THREE.InstancedMesh(
+      trackGeo(new THREE.SphereGeometry(1, 12, 8)), cloudMat, 96,
+    );
+    clouds.name = 'ShrineCloudBanks';
+    for (let i = 0; i < 32; i++) {
+      const a = i / 32 * Math.PI * 2;
+      const distance = 14 + random() * 27;
+      const x = Math.cos(a) * distance;
+      const z = Math.sin(a) * distance;
+      const y = -1.8 - random() * 5;
+      for (let lobe = 0; lobe < 3; lobe++) {
+        dummy.position.set(x + (lobe - 1) * 2.1, y + (lobe === 1 ? 0.45 : 0), z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(2.8 + random() * 1.8, 0.65 + random() * 0.6, 2 + random() * 1.5);
+        dummy.updateMatrix();
+        clouds.setMatrixAt(i * 3 + lobe, dummy.matrix);
+      }
+    }
+    clouds.computeBoundingSphere();
+    group.add(clouds);
+    dummy.scale.setScalar(1);
 
     // Rising cyan wind motes
     const moteCount = 75;
