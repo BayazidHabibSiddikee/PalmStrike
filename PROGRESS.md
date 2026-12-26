@@ -4,6 +4,8 @@
 
 - Follow-up on current reconnect and hand-position work: all 212 tests pass, TypeScript checks and production build pass, bundle budget is within limits, and Worker syntax is valid. Chromium passed Sword Duel startup after the reconnect and hand-filter changes; the reconnect browser smoke preserved fighter identity and fighting phase. Physical camera calibration remains unverified.
 
+- Camera startup now has bounded initialization, first-inference validation, CPU fallback and stalled-tracker recovery; its Chromium smoke is in CI. Arcade stage state and next-opponent details are shown in the title and victory UI, with saved-route browser validation in CI. The latest full run passed 222 tests, lint, production build, bundle budget and Worker syntax; Chromium camera startup, Arcade route, gameplay and camera-workbench checks passed. Physical calibration and accuracy remain unverified.
+
 - Added speed-dependent procedural footstep sounds for both local fighters. The cadence resets outside walking and bounds long frame gaps. Lint, build, bundle budget and 168 tests passed. Audio was not evaluated on physical speakers.
 
 ## 2026-12-26 — Local baseline verification
