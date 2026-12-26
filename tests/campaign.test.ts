@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARENA_ORDER } from '../src/constants.ts';
-import { advanceArcade, arcadeLoadout, readCheckpoint, type ArcadeCheckpoint } from '../src/game/campaign.ts';
+import { advanceArcade, arcadeLoadout, completeArcadeStage, readArcadeCompletion, readCheckpoint, type ArcadeCheckpoint } from '../src/game/campaign.ts';
 import { chooseStageWeapon, WEAPON_ORDER } from '../src/platform/weaponRegistry.ts';
 import { ReplayRecorder, sampleReplayAt } from '../src/replay.ts';
 import { applyUnlocks, getDefaultSave, loadSave, persistSave } from '../src/storage.ts';
@@ -17,6 +17,7 @@ test('legacy saves keep progression even with a malformed checkpoint', () => {
   try {
     const save = loadSave();
     assert.equal(save.arcadeRun, null);
+    assert.equal(save.lastArcade, null);
     assert.equal(save.wins, 7);
     persistSave({ ...save, arcadeRun: run });
     assert.deepEqual(loadSave().arcadeRun, run);
@@ -68,6 +69,34 @@ test('retry reproduces the stage, score and weapon while victory advances to a n
     assert.equal(checkpoint, null);
   }
   assert.equal(swords.size, WEAPON_ORDER.length);
+});
+
+test('Arcade stage results survive checkpoints and the final stage becomes a persistent completion',()=>{
+  const first=completeArcadeStage({...run,stage:1,score:0},420,2,1);
+  assert.equal(first.completed,null);
+  assert.equal(first.next?.stage,2);
+  assert.deepEqual(first.next?.results,[{stage:1,points:420,playerRounds:2,opponentRounds:1}]);
+  const resumed=readCheckpoint(JSON.parse(JSON.stringify(first.next)))!;
+  const second=completeArcadeStage(resumed,900,2,0);
+  assert.deepEqual(second.next?.results,[
+    {stage:1,points:420,playerRounds:2,opponentRounds:1},
+    {stage:2,points:480,playerRounds:2,opponentRounds:0},
+  ]);
+  const finalRun={...resumed,stage:ARENA_ORDER.length,score:900,results:second.next?.results};
+  const final=completeArcadeStage(finalRun,1450,2,1);
+  assert.equal(final.next,null);
+  assert.deepEqual(final.completed?.results.at(-1),{stage:ARENA_ORDER.length,points:550,playerRounds:2,opponentRounds:1});
+  assert.deepEqual(readArcadeCompletion(JSON.parse(JSON.stringify(final.completed))),final.completed);
+});
+
+test('Arcade history rejects malformed scores and impossible best-of-three results',()=>{
+  assert.throws(()=>completeArcadeStage(run,1600,2,0),/Invalid best-of-three/);
+  assert.throws(()=>completeArcadeStage(run,1800,3,0),/Invalid best-of-three/);
+  const malformed={seed:1,difficulty:'normal',score:100,results:[
+    {stage:1,points:100,playerRounds:3,opponentRounds:0},
+    {stage:2,points:50,playerRounds:2,opponentRounds:1},
+  ]};
+  assert.deepEqual(readArcadeCompletion(malformed)?.results,[{stage:2,points:50,playerRounds:2,opponentRounds:1}]);
 });
 
 test('replay seeks preserve sword swaps and support old recordings', () => {
