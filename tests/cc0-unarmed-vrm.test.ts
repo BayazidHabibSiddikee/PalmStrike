@@ -28,7 +28,7 @@ test('release unarmed motions bind and extend on every bundled VRM 0.x skeleton'
     for (const raw of source.animations) {
       const clip = retargetAnimationClipToVrm(raw, vrm, { sourceRig: source.scene });
       assert.ok(hasCompleteLimbTracks(clip, vrm), model.name + ' ' + raw.name);
-      if (raw.name !== 'left_punch' && raw.name !== 'right_punch') continue;
+      if (raw.name !== 'left_punch' && raw.name !== 'right_punch' && raw.name !== 'right_hook') continue;
       const hand = vrm.humanoid.getNormalizedBoneNode(raw.name === 'left_punch' ? 'leftHand' : 'rightHand')!;
       const mixer = new THREE.AnimationMixer(vrm.humanoid.normalizedHumanBonesRoot);
       const action = mixer.clipAction(clip).play();
@@ -36,7 +36,7 @@ test('release unarmed motions bind and extend on every bundled VRM 0.x skeleton'
       action.time = 0;
       mixer.update(0);
       const start = hand.getWorldPosition(new THREE.Vector3());
-      action.time = clip.duration * 0.36;
+      action.time = clip.duration * (raw.name === 'right_hook' ? 0.6 : 0.36);
       mixer.update(0);
       const contact = hand.getWorldPosition(new THREE.Vector3());
       assert.ok(contact.z - start.z > 0.15,

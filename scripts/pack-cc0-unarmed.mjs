@@ -34,6 +34,7 @@ const sourceNames = {
   left_punch: 'Punch_jab_left_2', right_punch: 'Punch_cross_right_2',
   hit: 'Hit_to_the_head', ko: 'Death_fall_backwards',
   get_up: 'Move_get_up_from_the_ground',
+  right_hook: 'Punch_hook_right_2', knockback: 'Hit_knockback',
 };
 const base = readGlb('GLB/Idle_relaxed.glb');
 const nodes = structuredClone(base.json.nodes);

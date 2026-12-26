@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createUnarmedPunchSegment, unarmedFallbackMotion, VrmAvatarController } from '../src/vrmAvatar.ts';
+import { createUnarmedPunchSegment, hookPlaybackPhase, unarmedFallbackMotion, VrmAvatarController } from '../src/vrmAvatar.ts';
 import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 import { STRIKE_CONTACT_PHASE } from '../src/game/strikeTiming.ts';
 
@@ -46,6 +46,8 @@ test('cleared motions play when preferred unarmed assets are absent and yield wh
   assert.equal(unarmedFallbackMotion('walk', 0.9, 0, 1), 'cc0:run');
   assert.equal(unarmedFallbackMotion('walk', 0.4, 0, 1), 'cc0:walk');
   assert.equal(unarmedFallbackMotion('walk', 0.4, 1, 0), '');
+  assert.equal(unarmedFallbackMotion('heavy_strike', 0, 0, 0), 'cc0:right_hook');
+  assert.equal(unarmedFallbackMotion('guard_break', 0, 0, 0), 'cc0:knockback');
   const root = new THREE.Group();
   const mixer = new THREE.AnimationMixer(root);
   const makeAction = (name: string, value: number) => mixer.clipAction(new THREE.AnimationClip(name, 1, [
@@ -65,6 +67,18 @@ test('cleared motions play when preferred unarmed assets are absent and yield wh
   assert.equal(root.position.x, 2);
   mixer.stopAllAction();
   mixer.uncacheRoot(root);
+});
+
+test('hook peak follows the strike contact clock', () => {
+  assert.equal(hookPlaybackPhase(0), 0);
+  assert.equal(hookPlaybackPhase(STRIKE_CONTACT_PHASE), 0.6);
+  assert.equal(hookPlaybackPhase(1), 1);
+  let previous = 0;
+  for (let step = 1; step <= 100; step++) {
+    const phase = hookPlaybackPhase(step / 100);
+    assert.ok(phase > previous);
+    previous = phase;
+  }
 });
 
 test('release-cleared idle retains the fighting guard overlay', () => {

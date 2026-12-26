@@ -39,7 +39,18 @@ export function unarmedFallbackMotion(state: VrmAnimState, speed: number, moveX:
   }
   if (state === 'left_punch' || state === 'right_punch' || state === 'hit' ||
       state === 'ko' || state === 'get_up') return 'cc0:' + state;
+  if (state === 'heavy_strike') return 'cc0:right_hook';
+  if (state === 'guard_break') return 'cc0:knockback';
   return '';
+}
+
+/** Map the hook's peak extension to the simulation's contact window. */
+export function hookPlaybackPhase(progress: number): number {
+  const p = Math.max(0, Math.min(1, progress));
+  const peak = 0.6;
+  return p <= STRIKE_CONTACT_PHASE
+    ? p / STRIKE_CONTACT_PHASE * peak
+    : peak + (p - STRIKE_CONTACT_PHASE) / (1 - STRIKE_CONTACT_PHASE) * (1 - peak);
 }
 
 /** Isolate one extension and align its peak with the simulation's contact window. */
@@ -533,7 +544,8 @@ export class VrmAvatarController {
       // Simulation progress owns the strike clock. Advancing it again in
       // mixer.update would finish the action early at low frame rates.
       action.paused = true;
-      action.time = Math.min(1, Math.max(0, progress)) * action.getClip().duration;
+      const phase = motion === 'cc0:right_hook' ? hookPlaybackPhase(progress) : Math.min(1, Math.max(0, progress));
+      action.time = phase * action.getClip().duration;
     } else if (action) {
       action.setEffectiveTimeScale(moveSpeed > 0.05 ? 0.72 + Math.min(1.2, moveSpeed) * 0.32 : 1);
     }

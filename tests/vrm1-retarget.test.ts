@@ -94,7 +94,7 @@ test('release-cleared unarmed motions retarget both sides and reach forward at c
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, '',
   );
   assert.deepEqual(source.animations.map(clip => clip.name),
-    ['idle', 'walk', 'run', 'left_punch', 'right_punch', 'hit', 'ko', 'get_up']);
+    ['idle', 'walk', 'run', 'left_punch', 'right_punch', 'hit', 'ko', 'get_up', 'right_hook', 'knockback']);
   for (const optionalBones of [true, false]) {
     const vrm = await createVrm1Skeleton(optionalBones);
     for (const raw of source.animations) {
