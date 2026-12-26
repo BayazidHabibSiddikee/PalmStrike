@@ -31,6 +31,29 @@ test('new actions and hitstun cancel an old miss observation', () => {
   }
 });
 
+test('a short strike can finish before the opponent reacts to its visible miss', () => {
+  const ai = new CombatAI();
+  ai.reset(1);
+  ai.setSeed(1);
+  ai.recordPlayerMove(MoveType.LEFT_PUNCH);
+  ai.recordPlayerWhiff();
+  const early = ai.update(0.1, 2, 1, false, false, 1, 1, 0.8, 0.25, 1);
+  assert.notEqual(early.state, AIState.TELEGRAPH);
+  const afterRecovery = ai.update(0.18, 2, 1, false, false, 1, 1, 0, 0, 1);
+  assert.equal(afterRecovery.state, AIState.TELEGRAPH);
+  assert.equal(afterRecovery.triggerTelegraphAudio, true);
+  assert.equal(afterRecovery.executeAttack, undefined);
+});
+
+test('an old miss expires without triggering a delayed counter', () => {
+  const ai = new CombatAI();
+  ai.reset(1);
+  ai.setSeed(1);
+  ai.recordPlayerWhiff();
+  const decision = ai.update(0.5, 2, 1, false, false, 1, 1, 0, 0, 1);
+  assert.notEqual(decision.state, AIState.TELEGRAPH);
+});
+
 test('selected skill changes early-stage counter frequency without granting instant reactions', () => {
   function counters(skill: number) {
     let count = 0;

@@ -269,7 +269,9 @@ export class CombatAI {
     if (this.observedWhiffAge !== null) {
       const age = this.observedWhiffAge;
       const reactionDelay = Math.max(0.13, (0.27 - tacticalLevel * 0.035) / speedMult);
-      if (playerAttackProgress <= 0 || playerAttackProgress >= 0.92 || age > 0.45) {
+      // A short strike can finish before the opponent's reaction delay.
+      // Keep the observed miss until it expires or a new action cancels it.
+      if (age > 0.45) {
         this.observedWhiffAge = null;
       } else if (age >= reactionDelay && free) {
         this.observedWhiffAge = null;
