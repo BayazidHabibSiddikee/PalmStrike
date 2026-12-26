@@ -1,5 +1,6 @@
 import { AIState, MoveType } from './types.ts';
 import { tacticalLevelFor } from './game/tacticalLevel.ts';
+import { PunchSequenceRead } from './game/punchSequenceRead.ts';
 
 export interface AIDecision {
   state: AIState;
@@ -47,6 +48,7 @@ export class CombatAI {
   private patternDecayTimer = 0;
   private lastPlayerAttack: MoveType = MoveType.NONE;
   private sameSidePressure = 0;
+  private readonly sequenceRead = new PunchSequenceRead();
 
   private alternations = 0;
   private reactionSpent = false;
@@ -97,6 +99,7 @@ export class CombatAI {
     this.observedWhiffAge = null;
     this.strafeSide = this.randomState & 1 ? 1 : -1;
     if (!preservePlayerRead) {
+      this.sequenceRead.reset();
       this.alternations = 0;
       this.leftBias = 0;
       this.rightBias = 0;
@@ -129,6 +132,7 @@ export class CombatAI {
   }
 
   public recordPlayerMove(move: MoveType): void {
+    this.sequenceRead.record(move);
     this.reactionSpent = false;
     this.observedWhiffAge = null;
     if (move === MoveType.LEFT_PUNCH || move === MoveType.RIGHT_PUNCH) {
@@ -218,6 +222,7 @@ export class CombatAI {
   ): AIDecision {
     const tacticalLevel = tacticalLevelFor(this.difficulty, selectedSkill);
     this.stateTimer += dt;
+    this.sequenceRead.advance(dt);
     if (this.observedWhiffAge !== null) this.observedWhiffAge += dt;
     this.patternDecayTimer += dt;
     if (this.bossSpecialCooldown > 0) this.bossSpecialCooldown -= dt;
@@ -266,7 +271,7 @@ export class CombatAI {
     // One roll per swing. The player resolves contact before this update.
     this.parryRemaining = Math.max(0, this.parryRemaining - dt);
     if (playerAttackProgress <= 0) this.reactionSpent = false;
-    const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5;
+    const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5 || this.sequenceRead.isPredictable();
     const delay = Math.max(0.09, (0.175 - tacticalLevel * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
     const free = this.state === AIState.IDLE || this.state === AIState.APPROACH || this.state === AIState.OBSERVE;
     if (!this.reactionSpent && playerAttackProgress > 0 && attackSeconds >= delay) {

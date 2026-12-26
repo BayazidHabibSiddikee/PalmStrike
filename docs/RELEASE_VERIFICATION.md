@@ -1,5 +1,11 @@
 # Release verification
 
+## Opponent sequence adaptation
+
+The local suite passed 386 tests. New checks cover repeated three- and
+four-punch patterns, unexpected actions, idle expiry and delayed reactions.
+The opponent retains its normal attack telegraphs.
+
 ## Continuous wrist control
 
 The local suite passed 382 tests. Camera landmark tests cover relative palm
