@@ -54,6 +54,7 @@ export class CombatAI {
   private reactionSpent = false;
   private parryRemaining = 0;
   private observedWhiffAge: number | null = null;
+  private playerMoveAge = Infinity;
   private strafeSide = 1;
 
   // Boss phase tracking
@@ -97,6 +98,7 @@ export class CombatAI {
     this.reactionSpent = false;
     this.parryRemaining = 0;
     this.observedWhiffAge = null;
+    this.playerMoveAge = Infinity;
     this.strafeSide = this.randomState & 1 ? 1 : -1;
     if (!preservePlayerRead) {
       this.sequenceRead.reset();
@@ -132,6 +134,7 @@ export class CombatAI {
   }
 
   public recordPlayerMove(move: MoveType): void {
+    this.playerMoveAge = 0;
     this.sequenceRead.record(move);
     this.reactionSpent = false;
     this.observedWhiffAge = null;
@@ -223,6 +226,7 @@ export class CombatAI {
     const tacticalLevel = tacticalLevelFor(this.difficulty, selectedSkill);
     this.stateTimer += dt;
     this.sequenceRead.advance(dt);
+    this.playerMoveAge += dt;
     if (this.observedWhiffAge !== null) this.observedWhiffAge += dt;
     this.patternDecayTimer += dt;
     if (this.bossSpecialCooldown > 0) this.bossSpecialCooldown -= dt;
@@ -448,7 +452,9 @@ export class CombatAI {
             triggerTelegraphAudio = true;
           }
         } else if (
-          this.recentAttacks >= 2.2 &&
+          // A newly started move cannot influence a boundary decision before
+          // the same observation delay used by the direct reaction path.
+          this.playerMoveAge >= delay && this.recentAttacks >= 2.2 &&
           this.random() < (0.22 + tacticalLevel * 0.14) * aggressionMult * personality.defend
         ) {
           // Adapt: defend against rapid combo spam!

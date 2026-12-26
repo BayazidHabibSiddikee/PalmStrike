@@ -346,3 +346,10 @@ total points and recorded round results for each stage. The view remains
 available while another run is in progress. Older records without stage
 results show that the result is unavailable. All 399 tests and build checks
 passed. Production Chromium verified the saved active and completed routes.
+
+## Opponent observation timing
+
+Adaptive defense at a decision boundary now waits for the reaction delay after
+the latest player action. Seeded tests cover fresh and observed sequences at
+all four difficulty levels. All 400 tests, lint, build, bundle and Worker syntax
+checks passed.
