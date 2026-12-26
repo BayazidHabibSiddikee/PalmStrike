@@ -12,6 +12,8 @@ test('staged exclusions are shared and full builds allow optional assets', async
     lookup('/animations/private.glb'), lookup('animations/public.glb'),
   ]), [false, true]);
   assert.equal(requests, 1);
+  assert.equal(await lookup.status('animations/private.glb'), 'excluded');
+  assert.equal(await lookup.status('animations/public.glb'), 'available');
   const missing = createReleaseAssetLookup(async () => new Response(null, { status: 404 }));
   assert.equal(await missing('animations/public.glb'), true);
   const html = createReleaseAssetLookup(async () => new Response('<html></html>', {
@@ -30,7 +32,7 @@ test('stalled or malformed manifests suppress optional loads and allow retry', a
     if (requests === 2) return Response.json({ excluded: [42] });
     return Response.json({ excluded: ['animations/private.glb'] });
   }, 15);
-  assert.equal(await lookup('animations/public.glb'), false);
+  assert.equal(await lookup.status('animations/public.glb'), 'unknown');
   assert.equal(signal?.aborted, true);
   assert.equal(await lookup('animations/public.glb'), false);
   assert.equal(await lookup('animations/public.glb'), true);

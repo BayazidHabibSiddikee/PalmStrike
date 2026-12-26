@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { VrmAvatarController } from '../src/vrmAvatar.ts';
+import { ReleaseAssetExcludedError } from '../src/game/releaseAssets.ts';
 
 function makeAvatar(load: () => Promise<boolean>) {
   return Object.assign(Object.create(VrmAvatarController.prototype), {
@@ -41,4 +42,33 @@ test('failed or disposed animation loads do not retry indefinitely', async () =>
   await setImmediate();
   assert.equal(disposed.pendingPackMotions.size, 0);
   assert.equal(disposed.packRetries.get('hand_combat').delay, 0);
+});
+
+test('intentionally excluded release motions do not trigger repeated pack loads', async () => {
+  const libraries = VrmAvatarController['motionLibraries'];
+  const keys = ['axe', 'capoeira', 'extras'];
+  const previous = new Map(keys.map(key => [key, libraries.get(key)]));
+  try {
+    for (const key of keys) {
+      const rejected = Promise.reject(new ReleaseAssetExcludedError(key));
+      void rejected.catch(() => {});
+      libraries.set(key, rejected);
+    }
+    const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+      loadedPackMotions: new Set(), pendingPackMotions: new Map(), packRetries: new Map(),
+      motionMixer: {}, disposed: false,
+    });
+    avatar.queuePackMotions('hand_combat', 0);
+    await setImmediate();
+    assert.equal(avatar.loadedPackMotions.has('hand_combat'), true);
+    assert.equal(avatar.packRetries.size, 0);
+    avatar.queuePackMotions('hand_combat', 10);
+    assert.equal(avatar.pendingPackMotions.size, 0);
+  } finally {
+    for (const key of keys) {
+      const old = previous.get(key);
+      if (old) libraries.set(key, old);
+      else libraries.delete(key);
+    }
+  }
 });

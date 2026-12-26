@@ -1,4 +1,11 @@
 /** Optional exclusions emitted by the release staging script. */
+export class ReleaseAssetExcludedError extends Error {
+  constructor(path: string) {
+    super('Asset is excluded from this release: ' + path);
+    this.name = 'ReleaseAssetExcludedError';
+  }
+}
+
 export function createReleaseAssetLookup(request: typeof fetch, timeoutMs = 3000) {
   let exclusions: Promise<ReadonlySet<string> | null> | undefined;
   const readExclusions = async (): Promise<ReadonlySet<string> | null> => {
@@ -29,7 +36,7 @@ export function createReleaseAssetLookup(request: typeof fetch, timeoutMs = 3000
       clearTimeout(timer);
     }
   };
-  return async (path: string): Promise<boolean> => {
+  const status = async (path: string): Promise<'available' | 'excluded' | 'unknown'> => {
     if (!exclusions) {
       const pending = readExclusions();
       exclusions = pending;
@@ -39,8 +46,10 @@ export function createReleaseAssetLookup(request: typeof fetch, timeoutMs = 3000
       });
     }
     const files = await exclusions;
-    return files !== null && !files.has(path.replace(/^\/+/, ''));
+    if (files === null) return 'unknown';
+    return files.has(path.replace(/^\/+/, '')) ? 'excluded' : 'available';
   };
+  return Object.assign(async (path: string): Promise<boolean> => await status(path) === 'available', { status });
 }
 
 export const releaseAssetAvailable = createReleaseAssetLookup((...args) => fetch(...args));

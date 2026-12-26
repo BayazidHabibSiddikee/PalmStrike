@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
 import { MotionBlend } from './game/motionBlend.ts';
 import { VrmGrounding } from './game/vrmGrounding.ts';
-import { releaseAssetAvailable } from './game/releaseAssets.ts';
+import { releaseAssetAvailable, ReleaseAssetExcludedError } from './game/releaseAssets.ts';
 import { STRIKE_CONTACT_PHASE } from './game/strikeTiming.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -422,8 +422,9 @@ export class VrmAvatarController {
     if (existing) return existing;
     const manager = new THREE.LoadingManager();
     const path = `animations/${file}`;
-    const load = releaseAssetAvailable(path).then(available => {
-      if (!available) throw new Error('Motion is excluded from this release.');
+    const load = releaseAssetAvailable.status(path).then(availability => {
+      if (availability === 'excluded') throw new ReleaseAssetExcludedError(path);
+      if (availability === 'unknown') throw new Error('Release asset availability is unknown.');
       return new GLTFLoader(manager).loadAsync(new URL('/' + path, window.location.href).toString());
     });
     const request = withMotionLoadDeadline(load, () => manager.abort());
@@ -586,7 +587,10 @@ export class VrmAvatarController {
         }
       }
     }));
-    const complete = results.every(result => result.status === 'fulfilled');
+    // An intentional exclusion is permanent for this build. Network and
+    // manifest failures still retry through the normal backoff.
+    const complete = results.every(result => result.status === 'fulfilled' ||
+      result.reason instanceof ReleaseAssetExcludedError);
     if (!this.disposed && complete) this.loadedPackMotions.add(packId);
     return complete;
   }
