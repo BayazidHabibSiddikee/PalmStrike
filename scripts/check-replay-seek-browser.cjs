@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 (async () => {
   const base = new URL(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4190');
   assert.ok(['127.0.0.1', 'localhost'].includes(base.hostname));
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   try {
     const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
     await page.route('**/__replay-seek-test', route => route.fulfill({
