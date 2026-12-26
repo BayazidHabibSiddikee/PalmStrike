@@ -325,6 +325,7 @@ export interface CombatSnapshot {
   callout: string;
   calloutId: number;
   cameraStatus: CameraStatus;
+  keyboardMode: boolean;
   gestureLabel: string;
   handsDetected: number;
   leftSpeed: number;

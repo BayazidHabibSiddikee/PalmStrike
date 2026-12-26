@@ -1,5 +1,23 @@
 # Webcam fighting controls
 
+## Keyboard play
+
+Select **Use Keyboard Controls** on the title screen to play without camera
+permission. The choice applies to the current session. Select **Enable Camera**
+to return to webcam controls.
+
+| Keys | Action |
+| --- | --- |
+| WASD or arrow keys | Move |
+| J / K | Left / right punch |
+| L / G | Hold block / strong guard |
+| Q / E | Dodge left / right |
+| H / U | Heavy strike / special |
+| Escape | Pause or resume |
+
+Training Dojo shows the controls for the selected input mode. A special still
+requires sufficient charge.
+
 Select a style in Fighters. The preview mirrors the camera. L and R identify your anatomical hands, even when your fighter turns. The badges describe the gesture the camera sees. Recovery, range and guard still determine whether an attack lands.
 
 PalmStrike passes the raw video frame to the Tasks Hand Landmarker and normally mirrors

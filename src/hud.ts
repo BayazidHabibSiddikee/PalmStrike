@@ -67,6 +67,7 @@ export interface HudCallbacks {
   onSelectStyle: (styleId: FighterStyleId) => void;
   onUpdateFighterProfile: (profile: FighterProfile) => void;
   onToggleCamera: () => void;
+  onKeyboardModeChange: (enabled: boolean) => void;
   onCameraDeviceChange: (id: string) => void;
   onCameraMirroredChange: (mirrored: boolean) => void;
   onMicrophoneDeviceChange: (id: string) => void;
@@ -507,7 +508,7 @@ export class GameHUD {
           </span>
         </div>
         <div class="ps-title-top-right">
-          <div class="ps-title-badge"><span class="ps-status-dot"></span> HAND TRACKING REQUIRED</div>
+          <div class="ps-title-badge"><span class="ps-status-dot"></span> WEBCAM OR KEYBOARD</div>
           <div class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</div>
           <button class="ps-btn-secondary ps-settings-shortcut" id="ps-open-settings" type="button">Settings</button>
         </div>
@@ -532,7 +533,8 @@ export class GameHUD {
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
           </div>
 
-          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera required. Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</p>
+          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button>
+          <p class="ps-camera-note"><span class="ps-status-dot"></span><span id="ps-input-note">Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</span></p>
           <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
           <div class="ps-title-features" aria-label="Game features">
@@ -733,6 +735,9 @@ export class GameHUD {
     });
     this.titleCamBtn.addEventListener('click', () => {
       this.callbacks.onToggleCamera();
+    });
+    this.titleEl.querySelector('#ps-title-keyboard')!.addEventListener('click', () => {
+      this.callbacks.onKeyboardModeChange(!this.lastSnapCache?.keyboardMode);
     });
 
     // ACTIVE HUD LAYER
@@ -2376,6 +2381,16 @@ export class GameHUD {
       camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
     this.titleCamBtn.classList.toggle('active', camActive);
     this.titleCamBtn.setAttribute('aria-pressed', String(camActive));
+    const keyboardButton = this.titleEl.querySelector<HTMLButtonElement>('#ps-title-keyboard')!;
+    if (keyboardButton.getAttribute('aria-pressed') !== String(snap.keyboardMode)) {
+      keyboardButton.setAttribute('aria-pressed', String(snap.keyboardMode));
+      keyboardButton.textContent = snap.keyboardMode ? 'Keyboard Controls On' : 'Use Keyboard Controls';
+    }
+    const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
+    const note = snap.keyboardMode
+      ? 'WASD or arrows to move · J / K to punch · L / G to guard · Q / E to dodge · H for heavy · U for special.'
+      : 'Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.';
+    if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
       snap.cameraStatus === 'unavailable' ? 'Check your camera connection or select another camera in Settings.' :
@@ -2862,7 +2877,14 @@ export class GameHUD {
     // Training checklist
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING);
     if (snap.phase === GamePhase.TRAINING) {
-      const guide = trainingGuide(snap.training, snap.playerChi, MAX_CHI);
+      const guide = trainingGuide(snap.training, snap.playerChi, MAX_CHI, snap.keyboardMode);
+      const labels = snap.keyboardMode
+        ? ['J · Jab', 'K · Cross', 'L · Block', 'G · Strong guard', 'U · Special']
+        : ['Left fist · Jab', 'Right fist · Cross', 'One open palm · Block', 'Hands together · Guard', 'Both fists raised · Special'];
+      Object.values(this.trRows).forEach((row, index) => {
+        const label = row.querySelector('span');
+        if (label && label.textContent !== labels[index]) label.textContent = labels[index];
+      });
       const progress = this.trainingCardEl.querySelector('#ps-training-progress')!;
       const instruction = this.trainingCardEl.querySelector('#ps-training-instruction')!;
       const progressText = `${guide.completed} / ${guide.total}`;

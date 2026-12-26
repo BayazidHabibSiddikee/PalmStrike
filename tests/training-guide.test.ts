@@ -16,3 +16,8 @@ test('training guide follows unfinished drills and explains special charge', () 
   assert.equal(complete.next, null);
   assert.match(complete.instruction, /All drills complete/);
 });
+
+test('keyboard training explains the active controls', () => {
+  assert.equal(trainingGuide(empty, 0, 100, true).instruction, 'Press J to jab.');
+  assert.equal(trainingGuide({ ...empty, leftPunch: true }, 0, 100, true).instruction, 'Press K to cross.');
+});

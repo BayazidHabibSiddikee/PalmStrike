@@ -97,7 +97,8 @@ import {
   grantDailyTrialRewards,
 } from './dailyTrial.ts';
 import { InputHub } from './input/inputHub.ts';
-import { WebcamHandProvider } from './input/providers.ts';
+import { KeyboardTouchProvider } from './input/keyboardTouchProvider.ts';
+import { WebcamHandProvider } from './input/webcamHandProvider.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { stableRunSeed, weaponStatAdjustment, WEAPONS, WEAPON_ORDER, type WeaponId } from './platform/weaponRegistry.ts';
@@ -220,6 +221,8 @@ class PalmStrikeScript extends xb.Script {
   private prevSrvMoveZ = 0;
   private gamePack: GamePackId = 'hand_combat';
   private inputHub!: InputHub;
+  private readonly keyboard = new KeyboardTouchProvider();
+  private keyboardMode = false;
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
@@ -380,6 +383,7 @@ class PalmStrikeScript extends xb.Script {
   private readonly _headTargetB = new THREE.Vector3();
 
   private onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
+  private onKeyUpBound = (e: KeyboardEvent) => this.keyboard.setKeyState(e.code, false);
   private onBlurBound = () => this.handleBlur();
   private onVisibilityBound = () => { if (document.hidden) this.handleBlur(); };
   private onPointerDownBound = () => this.sound?.unlock();
@@ -474,9 +478,10 @@ class PalmStrikeScript extends xb.Script {
     // Build initial arena & opponent
     this.loadArena(this.arenaId);
 
-    // The webcam gesture provider is the only gameplay input source.
-    // It is attached after the player enables camera hand tracking.
+    // Webcam tracking is attached on demand. Keyboard play is an explicit opt-in.
     this.inputHub = new InputHub();
+    this.keyboard.setEnabled(false);
+    this.inputHub.register(this.keyboard);
 
     // Authoritative multi-room server client (1v1, 4v4 Team Battle up to 8 players, Battle Royale, Spectators)
     this.authClient = new AuthoritativeRoomClient(
@@ -602,7 +607,18 @@ class PalmStrikeScript extends xb.Script {
       },
       onToggleCamera: () => {
         this.sound.unlock();
+        if (this.keyboardMode) {
+          this.keyboardMode = false;
+          this.keyboard.setEnabled(false);
+          this.pushHud();
+        }
         void this.toggleCamera();
+      },
+      onKeyboardModeChange: (enabled) => {
+        this.keyboardMode = enabled;
+        this.keyboard.setEnabled(enabled);
+        if (enabled) this.stopCamera();
+        this.pushHud();
       },
       onCameraDeviceChange: (id) => {
         if (id === this.cameraDeviceId) return;
@@ -999,6 +1015,7 @@ class PalmStrikeScript extends xb.Script {
     });
 
     window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('blur', this.onBlurBound);
     document.addEventListener('visibilitychange', this.onVisibilityBound);
     window.addEventListener('pointerdown', this.onPointerDownBound, { passive: true });
@@ -1158,6 +1175,7 @@ class PalmStrikeScript extends xb.Script {
             const watchingServerRoom =
               this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator';
             if (
+              !this.keyboardMode &&
               status !== 'active' &&
               status !== 'loading' &&
               !watchingServerRoom &&
@@ -1228,7 +1246,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private requestCameraThen(action: () => void): void {
-    if (this.cameraStatus === 'active') {
+    if (this.keyboardMode || this.cameraStatus === 'active') {
       action();
       return;
     }
@@ -1551,7 +1569,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private startMatch(targetPhase: GamePhase): void {
-    if (this.cameraStatus !== 'active') {
+    if (!this.keyboardMode && this.cameraStatus !== 'active') {
       this.requestCameraThen(() => this.startMatch(targetPhase));
       return;
     }
@@ -1666,7 +1684,7 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    // Keyboard shortcuts only navigate the replay and pause UI; they never control a fighter.
+    // Replay shortcuts take priority over gameplay controls.
     if (this.phase === GamePhase.REPLAY) {
       if (code === 'Escape') {
         this.exitReplayPlayback();
@@ -1705,6 +1723,15 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
+    const target = e.target;
+    if (this.keyboardMode && (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+        this.phase === GamePhase.EXPLORE) && this.keyboard.handlesKey(code) &&
+        !(target instanceof HTMLElement && (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))) {
+      e.preventDefault();
+      if (!e.repeat) this.keyboard.setKeyState(code, true);
+      return;
+    }
     if (code !== 'Escape') return;
     if (
       this.phase === GamePhase.PLAYING ||
@@ -1718,6 +1745,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private releaseNetworkInput(): void {
+    this.keyboard.clearKeys();
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     if (this.mode === 'server_arena' && this.authClient?.isConnected) {
@@ -3158,7 +3186,7 @@ class PalmStrikeScript extends xb.Script {
     const isServerRematch = this.mode === 'server_arena' && this.lastServerRoomPhase === 'ended' && srv.phase === 'fighting';
     this.lastServerRoomPhase = srv.phase;
     if (isServerRematch) {
-      this.phase = srv.selfTeam === 'spectator' || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
+      this.phase = srv.selfTeam === 'spectator' || this.keyboardMode || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
       this.roundNumber = 1;
       this.playerRounds = 0;
       this.enemyRounds = 0;
@@ -3197,7 +3225,7 @@ class PalmStrikeScript extends xb.Script {
       if (this.mode !== 'server_arena') {
         this.mode = 'server_arena';
         const spectating = srv.selfTeam === 'spectator';
-        this.phase = spectating || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
+        this.phase = spectating || this.keyboardMode || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
         this.roundNumber = 1;
         this.playerRounds = 0;
         this.enemyRounds = 0;
@@ -4741,6 +4769,7 @@ class PalmStrikeScript extends xb.Script {
       callout: this.callout,
       calloutId: this.calloutId,
       cameraStatus: this.cameraStatus,
+      keyboardMode: this.keyboardMode,
       gestureLabel: this.gestureLabel || gSnap?.label || 'Idle',
       handsDetected: gSnap?.handsDetected ?? 0,
       leftSpeed: gSnap?.leftSpeed ?? 0,
@@ -4858,6 +4887,7 @@ class PalmStrikeScript extends xb.Script {
     this.vrmSelection.p2++;
     this.aiVrmLoadSeq++;
     window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('blur', this.onBlurBound);
     document.removeEventListener('visibilitychange', this.onVisibilityBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);
