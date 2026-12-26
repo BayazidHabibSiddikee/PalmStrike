@@ -44,8 +44,13 @@ function writeTestTone(filename) {
     const context = await browser.newContext({ permissions: ['microphone'] });
     await context.addInitScript(() => {
       window.testMicrophoneTracks = [];
+      window.denyNextMicrophoneRequest = true;
       const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async (...args) => {
+        if (args[0]?.audio && window.denyNextMicrophoneRequest) {
+          window.denyNextMicrophoneRequest = false;
+          throw new DOMException('Test permission denial', 'NotAllowedError');
+        }
         const stream = await original(...args);
         window.testMicrophoneTracks.push(...stream.getAudioTracks());
         return stream;
@@ -54,6 +59,10 @@ function writeTestTone(filename) {
     const page = await context.newPage();
     await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
     await page.locator('#ps-open-settings').click();
+    assert.equal(await page.evaluate(() => window.testMicrophoneTracks.length), 0);
+    await page.locator('#ps-microphone-test').click();
+    await page.waitForFunction(() => document.querySelector('#ps-microphone-test-status')?.textContent?.includes('permission was denied'));
+    assert.equal(await page.locator('#ps-microphone-test').getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.testMicrophoneTracks.length), 0);
     await page.locator('#ps-microphone-test').click();
     await page.waitForFunction(() => {
@@ -70,7 +79,7 @@ function writeTestTone(filename) {
       null, { polling: 200, timeout: 20000 });
     await page.locator('#ps-cal-done').click();
     await page.waitForFunction(() => window.testMicrophoneTracks.every(track => track.readyState === 'ended'));
-    console.log('Synthetic microphone level, stop, and settings-close cleanup passed.');
+    console.log('Microphone denial, retry, synthetic level, and cleanup passed.');
   } finally {
     if (browser) await browser.close();
     fs.rmSync(directory, { recursive: true, force: true });
