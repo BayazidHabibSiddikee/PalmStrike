@@ -142,6 +142,9 @@ jobs:
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-switch-pending.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-microphone-settings-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-microphone-test.cjs
+              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-microphone-test-browser.cjs
+              PALMSTRIKE_TEST_URL=http://127.0.0.1:4173/ NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-keyboard-browser.cjs
+              PALMSTRIKE_TEST_URL=http://127.0.0.1:4173/ NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-keyboard-online-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-graphics-quality-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-visual-comfort.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-vrm-studio.cjs
