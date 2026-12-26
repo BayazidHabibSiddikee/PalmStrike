@@ -43,6 +43,10 @@ function validMarker(marker:SquareMarker):boolean {
 
 /** Deterministic constant-velocity association for a small number of coded planar targets. */
 export class SquareMarkerTracker {
+  private static readonly MAX_ASSOCIATION_DISTANCE = 110;
+  private static readonly IDENTITY_CHANGE_PENALTY = 18;
+  private static readonly SAME_ID_NEW_TRACK_PENALTY = SquareMarkerTracker.MAX_ASSOCIATION_DISTANCE + 1;
+  private static readonly NEW_IDENTITY_TRACK_PENALTY = 92;
   private readonly tracks = new Map<number,TrackState>();
   private nextId = 1;
   private lastTimestamp=-Infinity;
@@ -74,15 +78,23 @@ export class SquareMarkerTracker {
       const dt=dtFor(track),predictedX=track.x+track.vx*dt,predictedY=track.y+track.vy*dt;
       const distance=Math.hypot(observation.x-predictedX,observation.y-predictedY);
       const side=track.marker.corners.reduce((sum,p,i)=>sum+Math.hypot(p.x-track.marker.corners[(i+1)%4].x,p.y-track.marker.corners[(i+1)%4].y)/4,0);
-      const gate=Math.max(42,Math.min(110,side*1.65+Math.hypot(track.vx,track.vy)*dt*0.25));
-      return distance<=gate?distance+(track.marker.weaponId===observation.marker.weaponId?0:18):Infinity;
+      const gate=Math.max(42,Math.min(SquareMarkerTracker.MAX_ASSOCIATION_DISTANCE,
+        side*1.65+Math.hypot(track.vx,track.vy)*dt*0.25));
+      return distance<=gate?distance+(track.marker.weaponId===observation.marker.weaponId?0:SquareMarkerTracker.IDENTITY_CHANGE_PENALTY):Infinity;
     }));
     const best: number[] = new Array(observations.length).fill(-1);
     let bestCost=Infinity;
     const visit=(index:number,used:number[],assignment:number[],cost:number):void=>{
       if(index===observations.length){if(cost<bestCost){bestCost=cost;for(let i=0;i<best.length;i++)best[i]=assignment[i];}return;}
-      // New-target cost biases against an identity discontinuity when motion predicts an existing track.
-      assignment[index]=-1;visit(index+1,used,assignment,cost+92);
+      // If a same-identity track is in gate, prefer its continuity even for
+      // fast movement. Otherwise retain the lower new-target bias so a newly
+      // decoded identity can replace a stale/different target cleanly.
+      const hasSameIdentityCandidate=states.some((track,stateIndex)=>
+        track.marker.weaponId===observations[index].marker.weaponId&&Number.isFinite(costs[index][stateIndex]));
+      const newTrackPenalty=hasSameIdentityCandidate
+        ?SquareMarkerTracker.SAME_ID_NEW_TRACK_PENALTY
+        :SquareMarkerTracker.NEW_IDENTITY_TRACK_PENALTY;
+      assignment[index]=-1;visit(index+1,used,assignment,cost+newTrackPenalty);
       for(let j=0;j<states.length;j++)if(!used.includes(j)&&Number.isFinite(costs[index][j])){
         used.push(j);assignment[index]=j;visit(index+1,used,assignment,cost+costs[index][j]);used.pop();
       }

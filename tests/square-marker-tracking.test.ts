@@ -77,6 +77,17 @@ test('brief occlusion retains track IDs and expiry allocates a fresh physical tr
   assert.notEqual(reacquired[0].trackId,initial.trackId);
 });
 
+test('a fast but in-gate observation keeps its track instead of paying the new-track penalty',()=>{
+  const tracker=new SquareMarkerTracker(2);
+  const [initial]=tracker.update([marker('soulsucker_sword',60)],0);
+  // 95 px is inside this marker's 99 px association gate. The old fixed
+  // new-track cost of 92 incorrectly preferred an eviction and fresh ID.
+  const fast=tracker.update([marker('soulsucker_sword',155)],100).find(track=>track.detected)!;
+  assert.equal(fast.trackId,initial.trackId);
+  assert.equal(fast.detected,true);
+  assert.equal(tracker.metrics.targetLossEvents,0);
+});
+
 test('a marker returning after an unobserved camera gap cannot inherit an expired track ID',()=>{
   const tracker=new SquareMarkerTracker(2,180,420);
   const [initial]=tracker.update([marker('soulsucker_sword',120)],0);
