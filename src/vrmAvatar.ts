@@ -3,6 +3,7 @@ import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
 import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
 import { VrmGrounding } from './game/vrmGrounding.ts';
+import { releaseAssetAvailable } from './game/releaseAssets.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import {
@@ -416,7 +417,11 @@ export class VrmAvatarController {
     const existing = this.motionLibraries.get(key);
     if (existing) return existing;
     const manager = new THREE.LoadingManager();
-    const load = new GLTFLoader(manager).loadAsync(new URL(`/animations/${file}`, window.location.href).toString());
+    const path = `animations/${file}`;
+    const load = releaseAssetAvailable(path).then(available => {
+      if (!available) throw new Error('Motion is excluded from this release.');
+      return new GLTFLoader(manager).loadAsync(new URL('/' + path, window.location.href).toString());
+    });
     const request = withMotionLoadDeadline(load, () => manager.abort());
     this.motionLibraries.set(key, request);
     void request.catch(() => {
@@ -430,9 +435,10 @@ export class VrmAvatarController {
     try {
       if (!VrmAvatarController.kickMotionPromise) {
         const manager = new THREE.LoadingManager();
-        const load = new FBXLoader(manager).loadAsync(
-          new URL('/animations/melee-kick.fbx', window.location.href).toString(),
-        );
+        const load = releaseAssetAvailable('animations/melee-kick.fbx').then(available => {
+          if (!available) throw new Error('Motion is excluded from this release.');
+          return new FBXLoader(manager).loadAsync(new URL('/animations/melee-kick.fbx', window.location.href).toString());
+        });
         const request = withMotionLoadDeadline(load, () => manager.abort());
         VrmAvatarController.kickMotionPromise = request;
         void request.catch(() => {

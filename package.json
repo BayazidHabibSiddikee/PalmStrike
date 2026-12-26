@@ -13,6 +13,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:release-assets": "node scripts/check-release-assets.mjs",
+    "stage:release": "node scripts/stage-release.mjs",
     "benchmark:marker": "node --import tsx scripts/benchmark-marker.mjs",
     "benchmark:calibrated-marker": "node --import tsx scripts/benchmark-calibrated-marker.mjs",
     "benchmark:tracking": "node --import tsx scripts/benchmark-tracking-fixture.mjs",

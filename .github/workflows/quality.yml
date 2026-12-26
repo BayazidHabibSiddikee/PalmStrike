@@ -71,6 +71,9 @@ jobs:
       - name: Verify public asset inventory and build copies
         run: node scripts/check-release-assets.mjs --inventory-only --dist
 
+      - name: Stage reviewed release assets
+        run: node scripts/stage-release.mjs "$RUNNER_TEMP/palmstrike-release"
+
       - name: Enforce bundle budgets
         run: bun run check:bundle
 

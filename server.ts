@@ -653,6 +653,8 @@ function startRoomMatch(room: ArenaRoom): void {
 
 async function main(): Promise<void> {
   const app = express();
+  const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+  const staticRoot = path.resolve(projectRoot, process.env.PALMSTRIKE_STATIC_ROOT || 'dist');
   if (process.env.NODE_ENV === 'production') app.use(productionResponseHeaders);
   app.use(express.json({ limit: '32kb' }));
 
@@ -665,8 +667,7 @@ async function main(): Promise<void> {
 
   app.get('/api/ready', (_req, res) => {
     const production = process.env.NODE_ENV === 'production';
-    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
-    const ready = !production || productionReadiness(root);
+    const ready = !production || productionReadiness(staticRoot);
     res.status(ready ? 200 : 503).json({ ready });
   });
 
@@ -1130,8 +1131,7 @@ async function main(): Promise<void> {
     closeDevelopmentServer = () => vite.close();
     app.use(vite.middlewares);
   } else {
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const distDir = path.join(__dirname, 'dist');
+    const distDir = staticRoot;
     app.use(
       '/assets',
       express.static(path.join(distDir, 'assets'), {

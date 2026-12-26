@@ -12,6 +12,21 @@ After deploying the arena Worker, run `npm run check:deployed-worker`. It checks
 
 Run `npm run build` followed by `npm run check:release-assets -- --dist` before publishing. The check compares every public asset with the SHA-256 and review status in `docs/release-assets.json` and verifies that the build contains the same files. It fails while any permission review is pending. `--inventory-only --dist` checks file integrity while reporting outstanding reviews.
 
+For a distribution that excludes pending assets, build normally and run
+`npm run stage:release`. This creates `release-dist/` from the built output,
+copies only documented public assets, and writes `release-availability.json`.
+Motion loading uses procedural fallbacks for excluded files. Publish only
+the contents of `release-dist/` for this distribution. The command refuses
+to overwrite an existing destination. To choose a fresh location, pass it
+after `--`, for example `npm run stage:release -- /tmp/palmstrike-release`.
+The staged build can have fewer animations than the full development build.
+Review the staged game and its remaining assets before publication.
+
+To serve the staged build with the Node arena server, set
+`PALMSTRIKE_STATIC_ROOT` to the staged directory when running `npm start`.
+The readiness endpoint checks that same directory. Static hosting must serve
+the entire staged directory, including `release-availability.json`.
+
 For each pending file, establish permission for the intended distribution, record the source and grant in the manifest evidence, and change its status to `documented` only after review. A matching hash verifies file identity, and the status records the reviewer's assertion. Neither proves legal permission. See `docs/ASSET_CATALOG.md` for source details. Private files in Git history require separate review before making the repository public.
 
 Full motion exports are kept in the ignored `.local-assets/motions` directory on the original development machine. CI checks packed files against the release inventory and verifies clip structure. With the source exports present, `node scripts/pack-motions.mjs --check` also regenerates and compares the packed bytes.
