@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OptionalWeaponInference, type WeaponInferenceModel, type WeaponInferenceProvider } from '../src/input/weaponInference.ts';
-import { createMediaPipeWeaponProvider, mapMediaPipeWeaponDetections } from '../src/input/mediaPipeWeaponProvider.ts';
+import { createMediaPipeWeaponProvider, mapMediaPipeWeaponDetections, resolveSameOriginModelAsset } from '../src/input/mediaPipeWeaponProvider.ts';
 
 const valid = { classId: 'chevalier_sword', score: 0.91, x: 0.2, y: 0.25, width: 0.3, height: 0.4 };
 function model(detect: WeaponInferenceModel<object>['detect'] = async () => [valid], onDispose = () => {}): WeaponInferenceModel<object> {
@@ -149,4 +149,13 @@ test('MediaPipe provider rejects invalid configuration and canceled loads before
   const controller = new AbortController();
   controller.abort(new Error('cancel test'));
   await assert.rejects(provider.load(controller.signal), /cancel test/);
+});
+
+test('MediaPipe model and WASM asset resolver rejects external origins, credentials and URL suffixes', () => {
+  const page = 'https://game.example.test/deploy/camera-workbench.html';
+  assert.equal(resolveSameOriginModelAsset('./models/sword.tflite', page), 'https://game.example.test/deploy/models/sword.tflite');
+  for (const path of ['https://evil.example/model.tflite', '//evil.example/model.tflite', 'https://user@game.example.test/model.tflite',
+    '/model.tflite?redirect=https://evil.example', '/model.tflite#external', '']) {
+    assert.throws(() => resolveSameOriginModelAsset(path, page));
+  }
 });

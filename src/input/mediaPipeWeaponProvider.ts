@@ -44,13 +44,19 @@ export function mapMediaPipeWeaponDetections(
   return result;
 }
 
-function localAssetUrl(path: string): string {
-  if (typeof window === 'undefined') throw new Error('MediaPipe weapon inference is available only in a browser.');
-  const url = new URL(path, window.location.href);
-  if (url.origin !== window.location.origin || url.protocol !== window.location.protocol || url.username || url.password || url.search || url.hash) {
+export function resolveSameOriginModelAsset(path: string, currentHref: string): string {
+  if (typeof path !== 'string' || path.trim().length === 0) throw new Error('Weapon model and WASM paths must be non-empty.');
+  const base = new URL(currentHref);
+  const url = new URL(path, base);
+  if (url.origin !== base.origin || url.protocol !== base.protocol || url.username || url.password || url.search || url.hash) {
     throw new Error('Weapon model and WASM assets must be same-origin static files.');
   }
   return url.href;
+}
+
+function localAssetUrl(path: string): string {
+  if (typeof window === 'undefined') throw new Error('MediaPipe weapon inference is available only in a browser.');
+  return resolveSameOriginModelAsset(path, window.location.href);
 }
 
 function validOptions(options: MediaPipeWeaponProviderOptions): Required<MediaPipeWeaponProviderOptions> {
