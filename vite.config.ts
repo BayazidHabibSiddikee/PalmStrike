@@ -1,6 +1,12 @@
 import { defineConfig } from 'vite';
 
+const base = process.env.PALMSTRIKE_BASE_PATH || '/';
+if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(base)) {
+  throw new Error('PALMSTRIKE_BASE_PATH must be a slash-delimited path ending in /');
+}
+
 export default defineConfig({
+  base,
   server: {
     hmr: false,
   },

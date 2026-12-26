@@ -1,5 +1,15 @@
 # Release verification
 
+## Nested static hosting
+
+The staged production build was served under `/PalmStrike/` on localhost.
+Chromium entered a duel with a synthetic camera and verified successful
+responses for the hand model, default player VRM and release manifest.
+The check also rejected HTTP requests outside the configured path, except API
+requests. The full local suite passed with 377 tests, along with lint, build,
+bundle budget and Worker syntax checks. Physical devices and a live hosting
+provider were not tested by this check.
+
 The production Chromium checks `check-keyboard-browser.cjs` and
 `check-keyboard-online-browser.cjs` verified camera-free training and
 authoritative duel movement on localhost. The online check used one rendered

@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice, readCameraMirrored, saveCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
@@ -1382,7 +1383,7 @@ class PalmStrikeScript extends xb.Script {
     try {
       const { VrmAvatarController } = await import('./vrmAvatar.ts');
       const avatar = await VrmAvatarController.loadFromUrl(
-        new URL(model.url, window.location.href).toString(),
+        new URL(publicAssetUrl(model.url), window.location.origin).toString(),
       ).then(({ controller }) => controller);
       if (seq !== this.aiVrmLoadSeq || this.p2PinnedCustomVrm || !this.autoAiVrm) {
         avatar.dispose();
@@ -1427,7 +1428,7 @@ class PalmStrikeScript extends xb.Script {
       const { VrmAvatarController } = await import('./vrmAvatar.ts');
       const defaultPlayer = BUNDLED_VRM_MODELS[1];
       const { controller } = await VrmAvatarController.loadFromUrl(
-        new URL(defaultPlayer.url, window.location.href).toString(),
+        new URL(publicAssetUrl(defaultPlayer.url), window.location.origin).toString(),
       );
       if (selection === this.vrmSelection.p1) {
         this.attachLoadedVrm('p1', controller, true);

@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { MarkerDetector, type MarkerWeaponId } from './input/weaponMarker.ts';
 import { assignAnatomicalHandSides, type AnatomicalHandSide } from './input/handMapping.ts';
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
@@ -521,11 +522,11 @@ handToggle.onchange=async()=>{
   handToggle.disabled=true;status.textContent='Loading hand tracking model…';
   try {
     const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision');
-    const vision=await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+    const vision=await FilesetResolver.forVisionTasks(publicAssetUrl('mediapipe/wasm'));
     const options={runningMode:'VIDEO' as const,numHands:2,minHandDetectionConfidence:0.55,minHandPresenceConfidence:0.55,minTrackingConfidence:0.5};
     let model:HandLandmarker;
-    try { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:'/mediapipe/hand_landmarker.task',delegate:'GPU'}}); }
-    catch { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:'/mediapipe/hand_landmarker.task',delegate:'CPU'}}); }
+    try { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:publicAssetUrl('mediapipe/hand_landmarker.task'),delegate:'GPU'}}); }
+    catch { model=await HandLandmarker.createFromOptions(vision,{...options,baseOptions:{modelAssetPath:publicAssetUrl('mediapipe/hand_landmarker.task'),delegate:'CPU'}}); }
     if(request!==handGeneration){model.close();return;}
     handModel=model;lastHandMs=-Infinity;status.textContent='Hand tracking ready.';
   } catch(e) { if(request===handGeneration){handToggle.checked=false;status.textContent=`Hand tracking unavailable: ${String(e)}`;} }

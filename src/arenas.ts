@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ARENAS } from './constants.ts';
@@ -321,7 +322,7 @@ export function buildArenaEnvironment(
     group.add(fallbackHouse);
 
     new GLTFLoader().load(
-      '/models/village-dojo.glb',
+      publicAssetUrl('models/village-dojo.glb'),
       (gltf) => {
         if (disposed) {
           disposeImportedAsset(gltf.scene);

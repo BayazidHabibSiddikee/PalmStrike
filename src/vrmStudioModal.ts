@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { CombatSnapshot } from './types.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
@@ -52,7 +53,7 @@ export class VrmStudioModal {
       BUNDLED_VRM_MODELS.map((model) => `
         <button type="button" class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" aria-pressed="false" title="${model.name} · ${model.size} · by ${model.creator}">
           <span class="ps-vrm-preview" style="--vrm-accent:${model.accent}" aria-hidden="true">
-            <img src="/vrm-previews/${model.id}.webp" alt="" width="56" height="80" loading="lazy" decoding="async" />
+            <img src="${publicAssetUrl('vrm-previews/' + model.id + '.webp')}" alt="" width="56" height="80" loading="lazy" decoding="async" />
           </span>
           <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${model.size} · ${model.creator}</small></span>
         </button>
@@ -241,7 +242,7 @@ export class VrmStudioModal {
         const slot = btn.dataset.slot as 'p1' | 'p2';
         const model = BUNDLED_VRM_MODELS.find((entry) => entry.id === btn.dataset.vrm);
         if (!model) return;
-        const url = new URL(model.url, window.location.href).toString();
+        const url = new URL(publicAssetUrl(model.url), window.location.origin).toString();
         void runLoad(slot, (signal, commit) => this.callbacks.onLoadVrmUrl(slot, url, signal, commit));
       });
     });

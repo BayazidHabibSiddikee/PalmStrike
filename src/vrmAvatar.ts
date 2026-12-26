@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
 import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
@@ -437,7 +438,7 @@ export class VrmAvatarController {
     const load = releaseAssetAvailable.status(path).then(availability => {
       if (availability === 'excluded') throw new ReleaseAssetExcludedError(path);
       if (availability === 'unknown') throw new Error('Release asset availability is unknown.');
-      return new GLTFLoader(manager).loadAsync(new URL('/' + path, window.location.href).toString());
+      return new GLTFLoader(manager).loadAsync(new URL(publicAssetUrl(path), window.location.origin).toString());
     });
     const request = withMotionLoadDeadline(load, () => manager.abort());
     this.motionLibraries.set(key, request);

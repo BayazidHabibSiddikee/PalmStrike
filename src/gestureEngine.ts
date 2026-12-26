@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import {
   FilesetResolver,
   HandLandmarker,
@@ -43,8 +44,8 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
   [0, 17],
 ];
 
-const MODEL_URL = new URL('/mediapipe/hand_landmarker.task', window.location.href).toString();
-const WASM_BASE_URL = new URL('/mediapipe/wasm', window.location.href).toString();
+const MODEL_URL = new URL(publicAssetUrl('mediapipe/hand_landmarker.task'), window.location.href).toString();
+const WASM_BASE_URL = new URL(publicAssetUrl('mediapipe/wasm'), window.location.href).toString();
 
 export class GestureEngine {
   private video: HTMLVideoElement;

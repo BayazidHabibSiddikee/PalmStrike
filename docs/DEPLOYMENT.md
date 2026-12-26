@@ -4,6 +4,21 @@ PalmStrike's camera and microphone flows require a secure browser context. Serve
 
 The browser's default authoritative arena service is `https://palmstrike-arena.palmstrike-bhs04.workers.dev`; override it at build time with `VITE_ARENA_URL` when deploying a different Worker. The service must permit HTTPS API requests and WSS upgrades at `/ws/arena`, and its Durable Object namespace must be bound. The static frontend must keep `/animations/*`, `/models/*`, `/vrm/*`, and `/mediapipe/*` available at the paths in the application. The MediaPipe model and WASM files are shipped locally so camera startup does not rely on external model CDNs. The CI production smoke test fetches representative MediaPipe files from the built server.
 
+For a static site hosted under a repository path, build with the matching
+prefix, including its trailing slash. For example
+
+```sh
+PALMSTRIKE_BASE_PATH=/PalmStrike/ VITE_ARENA_URL=https://your-arena.example bun run build
+bun run stage:release -- /tmp/palmstrike-release
+```
+
+Publish the staged directory at `/PalmStrike/`. The camera model, bundled VRMs,
+motion library, dojo model and release manifest use this prefix. The default
+build targets `/`. The nested-path browser check can be run with
+`PALMSTRIKE_EXPECT_BASE=/PalmStrike/` and
+`PALMSTRIKE_TEST_URL=http://127.0.0.1:4199/PalmStrike` against a server
+hosting the staged files at that path.
+
 Local checks cover source types, asset structure, production build, bundle budget, and server health. They do not establish cross-device combat, voice, camera permission on every browser, TURN reachability, or production frontend configuration. Verify those against the actual HTTPS deployment before advertising public multiplayer as available.
 
 After deploying the arena Worker, run `npm run check:deployed-worker`. It checks the live health response and confirms the deployed Worker exposes its SFU and TURN readiness without revealing secret values. Set `PALMSTRIKE_ARENA_URL` when the deployment uses a different Worker URL. Before releasing voice chat, run `npm run check:deployed-worker -- --require-voice`; this also requires both the Realtime SFU and TURN secrets to be configured. A passing health check does not replace a two-device microphone test.

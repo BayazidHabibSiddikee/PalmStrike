@@ -1,3 +1,4 @@
+import { publicAssetUrl } from './game/publicAssetUrl.ts';
 export interface BundledVrmModel {
   id: string;
   name: string;
@@ -57,7 +58,7 @@ export function bundledVrmIdForUrl(url: string, origin: string): string | undefi
   try {
     const parsed = new URL(url, origin);
     if (parsed.origin !== origin || parsed.search || parsed.hash) return undefined;
-    return BUNDLED_VRM_MODELS.find(model => model.url === parsed.pathname)?.id;
+    return BUNDLED_VRM_MODELS.find(model => publicAssetUrl(model.url) === parsed.pathname)?.id;
   } catch {
     return undefined;
   }

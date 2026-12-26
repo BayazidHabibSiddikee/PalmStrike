@@ -1,3 +1,5 @@
+import { publicAssetUrl } from './publicAssetUrl.ts';
+
 /** Optional exclusions emitted by the release staging script. */
 export class ReleaseAssetExcludedError extends Error {
   constructor(path: string) {
@@ -18,7 +20,7 @@ export function createReleaseAssetLookup(request: typeof fetch, timeoutMs = 3000
       }, timeoutMs);
     });
     const read = async (): Promise<ReadonlySet<string> | null> => {
-      const response = await request('/release-availability.json', { signal: controller.signal });
+      const response = await request(publicAssetUrl('release-availability.json'), { signal: controller.signal });
       // Full builds have no staging manifest. Some development servers serve
       // the application HTML for missing paths.
       if (response.status === 404) return new Set();
