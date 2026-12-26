@@ -245,7 +245,7 @@ export class GameHUD {
   private titleStatsEl!: HTMLDivElement;
   private arcadeRouteEl!: HTMLOListElement;
   private arcadeCurrentEl!: HTMLParagraphElement;
-  private arcadeRouteStage = 0;
+  private arcadeRouteKey = '';
 
   // HUD elements
   private pNameEl!: HTMLSpanElement;
@@ -2396,9 +2396,10 @@ export class GameHUD {
     if (isTitle) {
       const run = snap.save.arcadeRun;
       const routeStage = run?.stage ?? 1;
-      if (routeStage !== this.arcadeRouteStage) {
-        this.arcadeRouteStage = routeStage;
-        const route = arcadeRoute(routeStage);
+      const routeKey = JSON.stringify([routeStage, run?.results ?? []]);
+      if (routeKey !== this.arcadeRouteKey) {
+        this.arcadeRouteKey = routeKey;
+        const route = arcadeRoute(routeStage, run?.results);
         this.arcadeRouteEl.replaceChildren(...route.map(stage => {
           const item = document.createElement('li');
           item.dataset.status = stage.status;
@@ -2408,14 +2409,16 @@ export class GameHUD {
           const opponent = document.createElement('span');
           opponent.textContent = `${stage.opponent} · ${stage.title}`;
           const status = document.createElement('small');
-          status.textContent = stage.status === 'complete' ? 'Cleared' : stage.status === 'current' ? 'Current' : 'Upcoming';
+          status.textContent = stage.result ? `Cleared · ${stage.result.points} pts · ${stage.result.playerRounds}–${stage.result.opponentRounds}`
+            : stage.status === 'complete' ? 'Cleared' : stage.status === 'current' ? 'Current' : 'Upcoming';
           item.append(name, opponent, status);
           return item;
         }));
       }
       const currentArena = ARENAS[ARENA_ORDER[routeStage - 1]!];
       const routeLabel = `Stage ${routeStage} · ${currentArena.name} · vs ${currentArena.opponentName}` +
-        (run ? ` · ${DIFFICULTIES[run.difficulty].label} · ${run.score} points` : '');
+        (run ? ` · ${DIFFICULTIES[run.difficulty].label} · ${run.score} points`
+          : snap.save.lastArcade ? ` · Last clear: ${snap.save.lastArcade.score} points` : '');
       if (this.arcadeCurrentEl.textContent !== routeLabel) this.arcadeCurrentEl.textContent = routeLabel;
       const label = this.titleEl.querySelector('#ps-arcade-label')!;
       const text = run ? `Continue Arcade · ${run.stage}/${ARENA_ORDER.length}` : 'Arcade Ladder';
@@ -2926,11 +2929,12 @@ export class GameHUD {
         this.modalSubEl.textContent = `${snap.dailyTrial?.planName || 'Daily Sequence'} mastered! Streak: ${dStreak} day${dStreak === 1 ? '' : 's'}.`;
       } else if (isFinalArcade) {
         this.modalTitleEl.textContent = 'GRAND CHAMPION';
-        this.modalSubEl.textContent = `You conquered all ${snap.arcadeTotalStages} Arcade stages on ${DIFFICULTIES[snap.difficulty].label}!`;
+        this.modalSubEl.textContent = `You conquered all ${snap.arcadeTotalStages} Arcade stages on ${DIFFICULTIES[snap.difficulty].label}! · ${snap.score} points`;
       } else if (isArcade) {
         const next = arcadeRoute(snap.arcadeStage + 1)[snap.arcadeStage]!;
+        const result = snap.save.arcadeRun?.results?.find(entry => entry.stage === snap.arcadeStage);
         this.modalTitleEl.textContent = 'STAGE CLEARED';
-        this.modalSubEl.textContent = `${cfg.name} cleared · Next: ${next.arena} vs ${next.opponent}, ${next.title}`;
+        this.modalSubEl.textContent = `${cfg.name} cleared${result ? ` · ${result.points} pts · ${result.playerRounds}–${result.opponentRounds}` : ''} · Next: ${next.arena} vs ${next.opponent}, ${next.title}`;
       } else if (isOnline) {
         this.modalTitleEl.textContent = 'ONLINE VICTORY';
         this.modalSubEl.textContent = `Beat ${snap.onlinePeerName || 'Friend'} (${snap.playerRounds}-${snap.enemyRounds}) · Room ${snap.onlineRoomCode}`;

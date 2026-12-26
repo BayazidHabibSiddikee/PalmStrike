@@ -253,6 +253,7 @@ export interface SaveData {
   dailyTrial: DailyTrialProgress;
   arcadeClears: number;
   arcadeRun: import('./game/campaign.ts').ArcadeCheckpoint | null;
+  lastArcade: import('./game/campaign.ts').ArcadeCompletion | null;
   winStreak: number;
   bestStreak: number;
   customAbilities: CustomAbilityDef[];

@@ -44,7 +44,7 @@ import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
-import { advanceArcade, arcadeLoadout } from './game/campaign.ts';
+import { completeArcadeStage, arcadeLoadout } from './game/campaign.ts';
 import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, setAdaptiveShadowScale } from './game/renderer.ts';
 import { RenderCallRateMonitor } from './game/renderCallRate.ts';
@@ -2963,8 +2963,12 @@ class PalmStrikeScript extends xb.Script {
           this.save.bestStreak = this.save.winStreak;
         }
         if (this.mode === 'arcade' && this.save.arcadeRun?.stage === this.arcadeStage) {
-          this.save.arcadeRun = advanceArcade(this.save.arcadeRun, this.score);
-          if (!this.save.arcadeRun) this.save.arcadeClears += 1;
+          const result = completeArcadeStage(this.save.arcadeRun, this.score, this.playerRounds, this.enemyRounds);
+          this.save.arcadeRun = result.next;
+          if (result.completed) {
+            this.save.lastArcade = result.completed;
+            this.save.arcadeClears += 1;
+          }
         }
         const unlocks = applyUnlocks(this.save);
         this.unlockMessage = unlocks.join(' · ');

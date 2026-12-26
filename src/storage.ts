@@ -1,4 +1,4 @@
-import { readCheckpoint } from './game/campaign.ts';
+import { readArcadeCompletion, readCheckpoint } from './game/campaign.ts';
 import {
   ARENA_ORDER,
   ARENAS,
@@ -215,6 +215,7 @@ export function getDefaultSave(): SaveData {
     },
     arcadeClears: 0,
     arcadeRun: null,
+    lastArcade: null,
     winStreak: 0,
     bestStreak: 0,
     customAbilities: getDefaultCustomAbilities(),
@@ -293,6 +294,7 @@ export function loadSave(): SaveData {
             : defaults.dailyTrial.bestTimeLeft,
       },
       arcadeRun: readCheckpoint(parsed.arcadeRun),
+      lastArcade: readArcadeCompletion(parsed.lastArcade),
       arcadeClears:
         typeof parsed.arcadeClears === 'number'
           ? Math.max(0, parsed.arcadeClears)

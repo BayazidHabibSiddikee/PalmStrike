@@ -9,6 +9,44 @@ export interface ArcadeCheckpoint {
   score: number;
   difficulty: DifficultyId;
   playerWeapon?: WeaponId;
+  results?: ArcadeStageResult[];
+}
+
+export interface ArcadeStageResult {
+  stage: number;
+  points: number;
+  playerRounds: number;
+  opponentRounds: number;
+}
+
+export interface ArcadeCompletion {
+  seed: number;
+  difficulty: DifficultyId;
+  score: number;
+  results: ArcadeStageResult[];
+}
+
+function readResults(value: unknown, beforeStage: number): ArcadeStageResult[] {
+  if (!Array.isArray(value)) return [];
+  const results: ArcadeStageResult[] = [];
+  for (const entry of value) {
+    if (!entry || !Number.isInteger(entry.stage) || entry.stage < 1 || entry.stage >= beforeStage ||
+        !Number.isSafeInteger(entry.points) || entry.points < 0 ||
+        entry.playerRounds !== 2 || !Number.isInteger(entry.opponentRounds) || entry.opponentRounds < 0 || entry.opponentRounds > 1 ||
+        results.some(result => result.stage === entry.stage)) continue;
+    const { stage, points, playerRounds, opponentRounds } = entry;
+    results.push({ stage, points, playerRounds, opponentRounds });
+  }
+  return results.sort((a, b) => a.stage - b.stage);
+}
+
+export function readArcadeCompletion(value: unknown): ArcadeCompletion | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as ArcadeCompletion;
+  if (!Number.isInteger(record.seed) || record.seed < 0 || record.seed > 0xffffffff ||
+      !DIFFICULTY_ORDER.includes(record.difficulty) || !Number.isSafeInteger(record.score) || record.score < 0) return null;
+  return { seed: record.seed, difficulty: record.difficulty, score: record.score,
+    results: readResults(record.results, ARENA_ORDER.length + 1) };
 }
 
 export function readCheckpoint(value: unknown): ArcadeCheckpoint | null {
@@ -20,6 +58,8 @@ export function readCheckpoint(value: unknown): ArcadeCheckpoint | null {
   const { seed, stage, score, difficulty } = run;
   const checkpoint: ArcadeCheckpoint = { seed, stage, score, difficulty };
   if (run.playerWeapon && WEAPON_ORDER.includes(run.playerWeapon)) checkpoint.playerWeapon = run.playerWeapon;
+  const results = readResults(run.results, stage);
+  if (results.length) checkpoint.results = results;
   return checkpoint;
 }
 
@@ -41,5 +81,21 @@ export function arcadeLoadout(run: ArcadeCheckpoint) {
 
 export function advanceArcade(run: ArcadeCheckpoint, score: number): ArcadeCheckpoint | null {
   if (run.stage === ARENA_ORDER.length) return null;
-  return { seed: run.seed, stage: run.stage + 1, score, difficulty: run.difficulty };
+  return { seed: run.seed, stage: run.stage + 1, score, difficulty: run.difficulty,
+    ...(run.results?.length ? { results: run.results } : {}) };
+}
+
+/** Record a won bout once, including the final bout when no checkpoint remains. */
+export function completeArcadeStage(run: ArcadeCheckpoint, score: number, playerRounds: number, opponentRounds: number) {
+  if (!Number.isSafeInteger(score) || score < run.score || playerRounds !== 2 ||
+      !Number.isInteger(opponentRounds) || opponentRounds < 0 || opponentRounds > 1) {
+    throw new Error('Invalid best-of-three Arcade victory result.');
+  }
+  const result = { stage: run.stage, points: Math.max(0, Math.round(score - run.score)), playerRounds, opponentRounds };
+  const results = [...(run.results ?? []).filter(entry => entry.stage < run.stage), result];
+  const next = advanceArcade({ ...run, results }, score);
+  const completed: ArcadeCompletion | null = next ? null : {
+    seed: run.seed, difficulty: run.difficulty, score, results,
+  };
+  return { next, completed };
 }
