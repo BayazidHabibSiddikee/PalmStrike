@@ -2,6 +2,7 @@ import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
 import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
 import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
+import { VrmGrounding } from './game/vrmGrounding.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import {
@@ -103,6 +104,7 @@ export class VrmAvatarController {
   }> = [];
   private motionMixer: THREE.AnimationMixer | null = null;
   private poseCache?: AnimatedPoseCache;
+  private readonly grounding: VrmGrounding;
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
   private readonly pendingPackMotions = new Map<GamePackId, Promise<void>>();
@@ -152,6 +154,9 @@ export class VrmAvatarController {
 
     this.group.add(vrm.scene);
     this.retargeter = new VrmSkeletalRetargeter(vrm);
+    this.grounding = new VrmGrounding(vrm.scene, this.group, [
+      this.retargeter.getBoneNode('leftFoot'), this.retargeter.getBoneNode('rightFoot'),
+    ]);
 
     if (vrm.lookAt) {
       this.lookAtAnchor.position.set(0, 1.5, 2.5);
@@ -392,6 +397,7 @@ export class VrmAvatarController {
     strikePath?: StrikePath,
   ): void {
     if (this.disposed) return;
+    this.grounding.resetScene();
     this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
     const idle = this.activeMotion === 'brawl:unarmed_idle' ? this.motionActions.get(this.activeMotion) : undefined;
@@ -401,6 +407,7 @@ export class VrmAvatarController {
     if (strikePath && (animState === 'left_punch' || animState === 'right_punch')) {
       this.retargeter.applyStrikePath(animState === 'left_punch' ? 'left' : 'right', strikePath, progress);
     }
+    this.grounding.apply(dt, !cinematic && animState !== 'dodge_left' && animState !== 'dodge_right');
     // Transfer the final normalized pose to the skin and advance springs once.
     this.vrm.update(dt);
   }
