@@ -864,6 +864,10 @@ export class FighterRig {
     this.moveZ = moveZ;
   }
 
+  public getMovementDirection(): { moveX: number; moveZ: number } {
+    return { moveX: this.moveX, moveZ: this.moveZ };
+  }
+
   public setChiAura(ratio: number): void {
     const clamped = Math.max(0, Math.min(1, ratio));
     if (clamped >= 0.99) {

@@ -329,3 +329,12 @@ gesture history and held input. Tests cover stale disconnect events and ensure
 the next camera session starts with rearmed detectors. All 395 tests, lint,
 build, bundle and Worker syntax checks passed. Synthetic camera startup also
 entered the staged game in Chromium.
+
+## Replay movement
+
+Replay frames now retain each fighter's local movement direction and
+interpolate it during playback. Older recordings recover direction from
+positions and facing, with round resets excluded. All 398 tests, lint, build,
+bundle and Worker syntax checks passed.
+The local Chromium development smoke test also recorded backward keyboard
+movement and verified its direction after replay seeking.

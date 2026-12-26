@@ -4219,6 +4219,7 @@ class PalmStrikeScript extends xb.Script {
           anim: this.p1AnimState,
           animP: this.p1AnimP,
           speed: this.p1MoveSpd,
+          ...this.playerRig.getMovementDirection(),
           rounds: this.playerRounds,
           hitFlash: this.p1HitFlashed,
         },
@@ -4234,6 +4235,7 @@ class PalmStrikeScript extends xb.Script {
           anim: this.p2AnimState,
           animP: this.p2AnimP,
           speed: this.p2MoveSpd,
+          ...this.enemyRig.getMovementDirection(),
           rounds: this.enemyRounds,
           hitFlash: this.p2HitFlashed,
         },
@@ -4469,11 +4471,11 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.root.position.copy(this.enemyPos);
     this.enemyRig.root.rotation.y = frame.p2.yaw;
 
-    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed, 0, 0, frame.p1.strikePath);
+    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed, frame.p1.moveX ?? 0, frame.p1.moveZ ?? 0, frame.p1.strikePath);
     this.playerRig.setChiAura(frame.p1.chi / MAX_CHI);
     if (frame.p1.hitFlash && !suppressEvents) this.playerRig.triggerHitFlash(1.0);
 
-    this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed);
+    this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed, frame.p2.moveX ?? 0, frame.p2.moveZ ?? 0);
     this.enemyRig.setChiAura(frame.bossPhase2 ? 1.0 : frame.p2.chi / MAX_CHI);
     if (frame.p2.hitFlash && !suppressEvents) this.enemyRig.triggerHitFlash(1.0);
 

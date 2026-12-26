@@ -114,7 +114,7 @@ jobs:
       - name: Validate weapon dataset image decoding
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-weapon-dataset-images.cjs --self-test
 
-      - name: Smoke-test replay seek cancellation recovery
+      - name: Smoke-test replay seeking and movement recovery
         run: |
           ./node_modules/.bin/vite --host 127.0.0.1 --port 4190 --strictPort > /tmp/palmstrike-replay-vite.log 2>&1 &
           vite_pid=$!
@@ -123,6 +123,7 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4190/src/game/replaySeekControl.ts > /dev/null; then
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-replay-seek-browser.cjs
+              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-replay-gait-browser.cjs
               exit 0
             fi
 

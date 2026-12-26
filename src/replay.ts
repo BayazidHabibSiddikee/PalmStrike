@@ -62,6 +62,9 @@ export interface ReplayFighterFrame {
   anim: FighterAnimState;
   animP: number;
   speed: number;
+  /** Fighter-relative movement used for the gait. Older recordings omit it. */
+  moveX?: number;
+  moveZ?: number;
   rounds: number;
   hitFlash?: boolean;
 }
@@ -269,6 +272,8 @@ export class ReplayRecorder {
         anim: frame.p1.anim,
         animP: roundNum(frame.p1.animP, 3),
         speed: roundNum(frame.p1.speed, 2),
+        moveX: frame.p1.moveX === undefined ? undefined : roundNum(frame.p1.moveX, 3),
+        moveZ: frame.p1.moveZ === undefined ? undefined : roundNum(frame.p1.moveZ, 3),
         rounds: frame.p1.rounds,
         hitFlash: frame.p1.hitFlash || undefined,
       },
@@ -284,6 +289,8 @@ export class ReplayRecorder {
         anim: frame.p2.anim,
         animP: roundNum(frame.p2.animP, 3),
         speed: roundNum(frame.p2.speed, 2),
+        moveX: frame.p2.moveX === undefined ? undefined : roundNum(frame.p2.moveX, 3),
+        moveZ: frame.p2.moveZ === undefined ? undefined : roundNum(frame.p2.moveZ, 3),
         rounds: frame.p2.rounds,
         hitFlash: frame.p2.hitFlash || undefined,
       },
@@ -545,6 +552,30 @@ export function lerpAngle(a: number, b: number, t: number): number {
   return a + diff * t;
 }
 
+/** Recover a direction for recordings made before gait inputs were saved. */
+function replayDirection(frame: ReplayFighterFrame, from: ReplayFighterFrame, to: ReplayFighterFrame) {
+  if (frame.moveX !== undefined && frame.moveZ !== undefined) {
+    return { moveX: frame.moveX, moveZ: frame.moveZ };
+  }
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const distance = Math.hypot(dx, dz);
+  if (frame.anim !== 'walk' || distance < 0.0001 || distance > 1.4) return { moveX: 0, moveZ: 0 };
+  const sin = Math.sin(frame.yaw), cos = Math.cos(frame.yaw);
+  const scale = Math.min(1, Math.max(0, frame.speed)) / distance;
+  return { moveX: (dz * sin - dx * cos) * scale, moveZ: (dx * sin + dz * cos) * scale };
+}
+
+function replayFrameWithDirections(frames: ReplayKeyframe[], index: number): ReplayKeyframe {
+  const frame = frames[index];
+  const before = index > 0 && frames[index - 1].round === frame.round ? frames[index - 1] : frame;
+  const after = index + 1 < frames.length && frames[index + 1].round === frame.round ? frames[index + 1] : frame;
+  return { ...frame,
+    p1: { ...frame.p1, ...replayDirection(frame.p1, before.p1, after.p1) },
+    p2: { ...frame.p2, ...replayDirection(frame.p2, before.p2, after.p2) },
+  };
+}
+
 export function sampleReplayAt(
   replay: SavedReplay,
   timeSec: number,
@@ -557,11 +588,11 @@ export function sampleReplayAt(
     throw new Error('Replay has no keyframes');
   }
   if (frames.length === 1 || timeSec <= frames[0].t) {
-    return { frame: frames[0], index: 0 };
+    return { frame: replayFrameWithDirections(frames, 0), index: 0 };
   }
   const lastIdx = frames.length - 1;
   if (timeSec >= frames[lastIdx].t) {
-    return { frame: frames[lastIdx], index: lastIdx };
+    return { frame: replayFrameWithDirections(frames, lastIdx), index: lastIdx };
   }
 
   // Binary search for bracketing keyframes [lo, lo + 1]
@@ -586,8 +617,13 @@ export function sampleReplayAt(
     fb: ReplayFighterFrame,
     snap: boolean,
   ): ReplayFighterFrame => {
-    if (snap) return alpha < 0.5 ? fa : fb;
+    if (snap) {
+      const selected = alpha < 0.5 ? fa : fb;
+      return { ...selected, ...replayDirection(selected, selected, selected) };
+    }
     const sameAnim = fa.anim === fb.anim && fb.animP >= fa.animP;
+    const da = replayDirection(fa, fa, fb);
+    const db = replayDirection(fb, fa, fb);
     return {
       weaponId: fa.weaponId,
       x: fa.x + (fb.x - fa.x) * alpha,
@@ -605,6 +641,8 @@ export function sampleReplayAt(
           ? fa.animP
           : fb.animP,
       speed: fa.speed + (fb.speed - fa.speed) * alpha,
+      moveX: da.moveX + (db.moveX - da.moveX) * alpha,
+      moveZ: da.moveZ + (db.moveZ - da.moveZ) * alpha,
       rounds: alpha < 0.5 ? fa.rounds : fb.rounds,
       hitFlash: fa.hitFlash || fb.hitFlash,
     };
