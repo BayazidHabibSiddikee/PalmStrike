@@ -16,8 +16,10 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Connect selected difficulty to tactical decisions and add delayed, interruptible counters to observed misses with regression tests.
 - [x] Improve village sand relief, add instanced ground cover and tree contact shading, and review the rendered scene in Chromium.
 - [x] Add camera selection and local preference in Settings, refresh available devices, and verify live switching with synthetic Chromium capture.
+- [x] Preserve the pending play action when changing cameras during a permission prompt; verify late stale-stream release and a subsequent active-camera switch in production Chromium.
 - [x] Bound VRM downloads and validate binary containers before parsing, report storage failures, and verify real-model selection and restoration in Chromium.
 - [x] Order voice cleanup and replacement joins, retain the original room identity for leave requests, and explain microphone failures.
+- [x] Add a local-only microphone input meter with explicit start/stop, selected-device support, a 15-second limit, and cleanup when settings close or the page is hidden; add unit and production Chromium coverage and include the smoke in CI.
 - [x] Release canceled or abandoned camera requests and isolate stale tracker startups from replacement streams; verify delayed grants in Chromium and stream ownership in unit tests.
 - [x] Add an offline browser-backed PNG/JPEG/WebP dataset decode gate with compressed/decoded size bounds and heuristic dHash duplicate candidates; CI verifies decode failure and re-encoded cross-split detection without a runtime decoder dependency.
 - [x] Validate imported and persisted camera profiles with a 7×7 distortion-inversion round-trip grid and broad focal/principal-point sanity bounds; reject unusable legacy profiles without claiming physical accuracy.
@@ -27,6 +29,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Require guided calibration views to cover both horizontal and vertical position, not a one-axis sweep; regression-test metric and uncalibrated image-space assessments.
 - [x] Add distinct printed codes for both registered sword markers.
 - [x] Decode marker identity and in-plane orientation in the camera detector.
+- [x] Expose bounded square-marker thresholds in the camera workbench for contrast, component/marker size, border votes, payload errors/margin and pose-landmark count; reset tracks on apply, export active settings, preserve defaults and verify strict rejection/default restore in Chromium. When result count is constrained, rank lower payload error before apparent size.
 - [x] Add synthetic rotation and identity regression tests.
 - [x] Feed stable high-confidence marker identity into local sword selection with a stability window.
 - [x] Integrate calibrated 72 mm square marker identity and metric pose into local Sword Duel using matching saved camera intrinsics, smoothed translation/quaternion and a legacy ring fallback. Physical accuracy, planar ambiguity and target-device validation remain open.
@@ -61,7 +64,8 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Show bounded local per-marker raw and filtered position/orientation, heuristic detector-confidence plots, reprojection RMS, and raw-to-filter residual graphs; include pose samples in explicit JSON export.
 - [x] Add bounded detection-latency and workbench processed/display/video-callback FPS histories with separate stage labels and explicit JSON export.
 - [x] Export cumulative square-target loss, reacquisition and decoded-identity-change events with synthetic transition regressions; label them separately from camera sensor loss.
-- [ ] Add confirmed capture-loss and track-ID swap metrics from repeatable labelled camera fixtures, then validate those measurements on physical cameras.
+- [x] Add repeatable annotated-fixture metrics for reciprocal two-target ID swaps and source-index gap discontinuities; these fixture gaps do not prove sensor frame loss.
+- [ ] Validate capture continuity and identity swaps on physical camera recordings.
 - [x] Add a bounded annotated-replay evaluator for target matches, misses, false positives, track-ID switches, reacquisition, source-frame gaps and latency distributions; expose it in the camera workbench and CLI with local JSON export. Physical-camera fixture collection and results remain open; frame-index gaps are not sensor-loss claims. See `docs/TRACKING_BENCHMARK.md`.
 - [x] Separate active processed-frame rate, workbench display callbacks, observed video callbacks and video callback gaps; pause timing when the diagnostic freezes or playback ends.
 - [ ] Measure true capture loss, display-present/game FPS, identity switches and end-to-end latency on representative devices. Settings now reports WebGL renderer submission rate only; hardware validation remains open.
@@ -71,12 +75,14 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Add experimental 72 mm square marker artwork and workbench-only automatic corner/identity detection feeding the planar solver.
 - [x] Detect two separated square marker identities and expose independently filtered workbench poses.
 - [x] Support persistent track IDs and independent pose filters for multiple copies of one square weapon ID; expose track IDs, identity changes, held poses and per-track axes in the workbench. Synthetic crossings and short occlusions are covered; physical validation remains below.
+- [x] Reject out-of-order multi-marker tracker updates and discard malformed/non-convex observations without poisoning established tracks; count rejected observations and add regression coverage.
 - [ ] Validate square-marker identity continuity through physical hand crossings, lighting changes and occlusions.
 - [x] Replace diagonal-sensitive corner extrema with a reduced convex hull and test diagonal rotations and one synthetic perspective pose.
 - [x] Add quaternion pose smoothing, bounded speed-adaptive response, short-loss translation/orientation prediction and marked hold/expiry to workbench and local weapon-hand control; preserve shortest-arc reacquisition.
 - [x] Reject short-interval calibrated pose translation outliers and near-180° rotation flips while preserving bounded prediction/hold and normal reacquisition.
 - [x] Validate planar correspondence consensus again at the pose-filter boundary; reject malformed counts and estimates below the solver's 80% inlier floor before they can update a tracked weapon hand.
 - [x] Project experimental pose axes onto the workbench preview using calibrated, distortion-aware projection for both distinct square markers.
+- [x] Add an oblique, metric 3D camera-space pose preview with marker planes and quaternion-oriented local axes; verify its geometry and rendered X/Y/Z axes with unit and Chromium smoke tests.
 - [x] Connect filtered calibrated pose to local VRM weapon-hand rendering with bounded per-hand translation, orientation alignment and loss grace. Physical recordings and pose ambiguity validation remain open.
 - [x] Improve planar pose numerical conditioning with scaled, column-pivoted Householder QR and synthetic scale/rank-deficiency regressions.
 - [ ] Resolve planar pose ambiguity and validate correspondence accuracy with physical cameras. The experimental 12-point marker estimator improves correspondence redundancy but remains planar pose estimation and is not production-validated 6DoF tracking.
@@ -91,16 +97,21 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Exercise the source-view threshold through the real calibration CLI and assert rejected fits leave no output file.
 - [x] Visualize local fit/held-out JSON reports in the camera workbench with aggregate and per-view reprojection errors, fit warnings and held-out threshold result.
 - [x] Add offline per-board sharpness, brightness/clipping, image coverage and solved tilt-diversity diagnostics.
+- [x] Bound held-out reports to the workbench's 200-view import limit and reject boolean or fractional calibration JSON numeric fields before OpenCV evaluation.
+- [x] Validate that imported calibration report summaries and held-out pass/fail status agree with the individual view errors and thresholds; preserve compatible reports that omit the optional maximum-view threshold.
 - [x] Implement a guided in-browser checkerboard capture sequence with board settings, local frames and offline-fit command.
 - [x] Add objective frame sharpness, brightness/clipping diagnostics and near-duplicate capture rejection with an explicit manual override.
 - [x] Evaluate live and captured-frame sharpness, luminance, clipping and fingerprints inside the detected checkerboard hull so background detail cannot mask a poor board image; retain full-frame diagnostics outside the guided capture.
 - [x] Detect and overlay live checkerboard corners in a lazy-loaded local WASM worker; expose corner stability, coverage and a perspective scale-change proxy; offer stable, quality-gated automatic frame capture with manual fallback. The detector returns subpixel coordinates. Its perspective proxy is not a pose estimate, and offline OpenCV still performs the calibrated fit.
 - [x] Validate the detected checkerboard lattice before capture: reject duplicate/missing coordinates, extremely inconsistent spacing and folded/nonlinear row-column geometry; use the gate for automatic capture and manual quality review while preserving explicit override. Synthetic projective and folded-grid tests pass; physical-camera behavior remains to validate.
+- [x] Base guided checkerboard coverage gates on the detected quadrilateral hull instead of its axis-aligned bounds, and report actionable wait reasons for undersized, low-quality or repeated views. Regression-test a rotated diamond board; physical camera behavior remains to validate.
+- [x] Surface the detector-native median and minimum corner scores in live calibration quality diagnostics without applying an unvalidated model-specific cutoff; add scored and unscored grid regressions.
 - [x] When matching intrinsics are loaded, sample a spread 3×3 grid of detected checkerboard corners and report metric translation, estimated tilt and reprojection error in the workbench and benchmark export. This is conditional on existing intrinsics and inherits the experimental planar solver's ambiguity limitations.
 - [x] Cross-check live nine-point checkerboard pose and tilt spread against independent OpenCV PnP across nine identical distorted synthetic views, comparing translation, orientation and reprojection error.
 - [x] Track live checkerboard views using solved metric translation and full rotation-matrix differences when matching intrinsics are available; gate automatic capture on a valid pose and assess final position, distance and tilt spread. Retain image-space fallback for first-time calibration without intrinsics.
 - [x] Manage saved calibration profiles per camera: list valid stored resolutions, load a selected profile, and delete a selected profile while retaining exact-resolution pose gating.
 - [x] Compare live calibrated checkerboard pose and tilt diversity against independently fitted OpenCV poses across nine identical distorted synthetic views; translation, orientation, reprojection and tilt-span tolerances pass. This is algorithm cross-validation, not camera validation.
+- [x] Run the guided checkerboard detector and local frame capture against a selected video replay, including a deterministic Chromium checkerboard-video fixture. Replay exercises capture and quality gates without claiming physical-camera accuracy.
 - [ ] Validate all calibration stages and live-versus-OpenCV pose diversity using physical-camera recordings.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
 - [x] Remove the unused AdSense client request until ad slots and a consent policy exist; self-host the used OFL fonts and assert no Google Fonts/AdSense requests in the browser smoke. See `docs/THIRD_PARTY_NOTICES.md`.
