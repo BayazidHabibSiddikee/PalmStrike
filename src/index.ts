@@ -519,6 +519,11 @@ class PalmStrikeScript extends xb.Script {
         this.loadArena(ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING);
       },
+      onResetTraining: () => {
+        if (this.phase !== GamePhase.TRAINING) return;
+        this.training = { leftPunch: false, rightPunch: false, block: false, strongGuard: false, special: false };
+        this.pushHud();
+      },
       onStartDailyTrial: () => {
         this.sound.unlock();
         this.startDailyTrial();

@@ -774,7 +774,13 @@ canvas {
   color: var(--ps-gold);
   text-transform: uppercase;
   margin-bottom: 6px;
+  cursor: pointer;
 }
+
+#ps-training-progress { float: right; color: var(--ps-jade); }
+.ps-training-instruction { margin: 8px 0 0; color: var(--ps-muted); line-height: 1.35; }
+.ps-training-reset { margin-top: 8px; }
+.ps-training-title:focus-visible { outline: 2px solid var(--ps-gold); outline-offset: 3px; }
 
 .ps-training-row {
   display: flex;
@@ -1499,7 +1505,11 @@ canvas {
     bottom: 72px;
   }
   .ps-training-card {
-    display: none;
+    top: 90px;
+    right: 10px;
+    width: 165px;
+    max-height: calc(100vh - 190px);
+    overflow-y: auto;
   }
   .ps-tutorial-card {
     padding: 14px;

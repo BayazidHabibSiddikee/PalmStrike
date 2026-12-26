@@ -7,6 +7,8 @@ import { containDialogFocus } from './game/dialogFocus.ts';
 import { bindReplaySeekControl } from './game/replaySeekControl.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
 import { bindSaveBackupControls } from './game/saveBackupControls.ts';
+import { trainingGuide } from './game/trainingGuide.ts';
+import { MAX_CHI } from './constants.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
   ARENA_ORDER,
@@ -54,6 +56,7 @@ export interface HudCallbacks {
   onStartDuel: (arenaId: ArenaId) => void;
   onStartArcade: (fresh: boolean) => void;
   onStartTraining: () => void;
+  onResetTraining: () => void;
   onStartDailyTrial: () => void;
   onSelectDifficulty: (diff: DifficultyId) => void;
   onSelectGamePack: (pack: GamePackId) => void;
@@ -838,7 +841,8 @@ export class GameHUD {
       </div>
 
       <div class="ps-training-card hidden" id="ps-training-card">
-        <div class="ps-training-title">Gesture Drills</div>
+        <details id="ps-training-details" open>
+        <summary class="ps-training-title">Gesture drills <span id="ps-training-progress">0 / 5</span></summary>
         <div class="ps-training-row" data-drill="leftPunch"><span>Left fist · Jab</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="rightPunch"><span>Right fist · Cross</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
@@ -848,6 +852,9 @@ export class GameHUD {
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
         </label>
+        <button class="ps-btn-secondary ps-training-reset" id="ps-training-reset" type="button">Reset drills</button>
+        </details>
+        <p class="ps-training-instruction" id="ps-training-instruction" role="status"></p>
       </div>
 
       <div class="ps-pip-card hidden" id="ps-pip-card">
@@ -979,6 +986,9 @@ export class GameHUD {
     this.comboFxEl = this.hudLayerEl.querySelector('#ps-combo-fx')!;
 
     this.trainingCardEl = this.hudLayerEl.querySelector('#ps-training-card')!;
+    const trainingDetails = this.trainingCardEl.querySelector<HTMLDetailsElement>('#ps-training-details')!;
+    if (window.matchMedia('(max-width: 760px)').matches) trainingDetails.open = false;
+    this.trainingCardEl.querySelector('#ps-training-reset')!.addEventListener('click', () => this.callbacks.onResetTraining());
     this.trainingCardEl.querySelectorAll<HTMLDivElement>('[data-drill]').forEach((el) => {
       this.trRows[el.dataset.drill!] = el;
     });
@@ -2821,6 +2831,12 @@ export class GameHUD {
     // Training checklist
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING);
     if (snap.phase === GamePhase.TRAINING) {
+      const guide = trainingGuide(snap.training, snap.playerChi, MAX_CHI);
+      const progress = this.trainingCardEl.querySelector('#ps-training-progress')!;
+      const instruction = this.trainingCardEl.querySelector('#ps-training-instruction')!;
+      const progressText = `${guide.completed} / ${guide.total}`;
+      if (progress.textContent !== progressText) progress.textContent = progressText;
+      if (instruction.textContent !== guide.instruction) instruction.textContent = guide.instruction;
       const checks: Array<[keyof typeof snap.training, string]> = [
         ['leftPunch', 'leftPunch'],
         ['rightPunch', 'rightPunch'],
