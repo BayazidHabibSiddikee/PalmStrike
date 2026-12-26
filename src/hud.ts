@@ -1901,7 +1901,8 @@ export class GameHUD {
 
     const camActive = snap.cameraStatus === 'active';
     const camLoading = snap.cameraStatus === 'loading';
-    this.cameraDeviceSelect.disabled = camLoading;
+    // A different device can recover a stalled permission or startup request.
+    this.cameraDeviceSelect.disabled = false;
     const voice = this.callbacks.getVoiceChatState();
     this.microphoneDeviceSelect.disabled = voice.joined || voice.status === 'connecting';
     this.settingsEl.querySelector<HTMLButtonElement>('#ps-microphone-test')!.disabled = this.microphoneDeviceSelect.disabled;
@@ -1919,7 +1920,7 @@ export class GameHUD {
     this.calCamToggleBtn.textContent = camActive
       ? 'Disable Camera'
       : camLoading
-        ? 'Loading Hand AI...'
+        ? 'Cancel camera startup'
         : 'Enable Camera';
     if (!camActive) {
       this.calCamMsgEl.textContent =

@@ -584,8 +584,9 @@ class PalmStrikeScript extends xb.Script {
         if (id === this.cameraDeviceId) return;
         this.cameraDeviceId = id;
         saveCameraDevice(id);
-        if (this.cameraStatus === 'active') {
-          void this.toggleCamera();
+        if (this.cameraStatus === 'active' || this.cameraStatus === 'loading') {
+          // Keep a pending start/resume action across a deliberate device switch.
+          this.stopCamera(false);
           void this.toggleCamera();
         }
       },
@@ -1190,25 +1191,22 @@ class PalmStrikeScript extends xb.Script {
     if (this.cameraStatus !== 'loading') void this.toggleCamera();
   }
 
+  private stopCamera(clearPendingAction = true): void {
+    // Permission prompts can resolve after cancellation. The lease releases
+    // any late stream and the generation prevents stale startup from taking it.
+    this.cameraRequestGeneration++;
+    this.cameraLease?.cancel();
+    this.cameraLease = null;
+    if (clearPendingAction) this.pendingCameraAction = null;
+    this.gesture?.stop();
+    this.cameraStatus = 'off';
+    this.gestureLabel = 'Camera Off';
+    this.pushHud();
+  }
+
   private async toggleCamera(): Promise<void> {
-    if (this.cameraStatus === 'loading') {
-      // A browser permission prompt cannot be dismissed by the page, but the
-      // user can cancel the pending start. If permission is granted later, the
-      // returned stream is stopped immediately instead of silently activating.
-      this.cameraRequestGeneration++;
-      this.cameraLease?.cancel();
-      this.cameraLease = null;
-      this.pendingCameraAction = null;
-      this.gesture?.stop();
-      this.cameraStatus = 'off';
-      this.gestureLabel = 'Camera Off';
-      this.pushHud();
-      return;
-    }
-    if (this.cameraStatus === 'active') {
-      this.cameraRequestGeneration++;
-      this.pendingCameraAction = null;
-      this.gesture?.stop();
+    if (this.cameraStatus === 'loading' || this.cameraStatus === 'active') {
+      this.stopCamera();
       return;
     }
 
