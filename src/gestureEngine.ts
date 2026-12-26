@@ -248,7 +248,9 @@ export class GestureEngine {
       }
       this.video.srcObject = this.stream;
       startupPhase = 'video';
-      await cameraStartupStage(this.video.play(), 10000);
+      // Video playback can start slowly while the first WebGL scene and camera
+      // pipeline initialize, especially with software rendering.
+      await cameraStartupStage(this.video.play(), 30000);
       if (gen !== this.startGeneration) {
         this.stopStreamOnly(stream);
         return;

@@ -1101,7 +1101,10 @@ class PalmStrikeScript extends xb.Script {
           (status, label) => {
             this.cameraStatus = status;
             this.gestureLabel = label;
-            if (status !== 'active') this.handTrails?.clear();
+            if (status !== 'active') {
+              this.webcamProvider?.reset();
+              this.handTrails?.clear();
+            }
             if (status === 'active') {
               if (this.pendingCameraAction) {
                 const pending = this.pendingCameraAction;
