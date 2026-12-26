@@ -7,7 +7,7 @@ import { estimateCheckerboardPose } from './input/checkerboardPose.ts';
 import { assessCalibrationViewDiversity, calibrationViewSignature, isDistinctCalibrationView, type CalibrationViewSignature } from './input/calibrationViewDiversity.ts';
 import { listCameraCalibrations, loadCameraCalibration, resetCameraCalibration, saveCameraCalibration } from './input/calibrationStore.ts';
 import { WorkbenchTiming } from './input/workbenchTiming.ts';
-import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
+import { DEFAULT_SQUARE_MARKER_OPTIONS, SquareMarkerDetector, type SquareMarker, type SquareMarkerDetectorOptions } from './input/squareMarker.ts';
 import { SquareMarkerTracker } from './input/squareMarkerTracking.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
 import { projectPosePreview } from './input/posePreview.ts';
@@ -31,7 +31,15 @@ const trackingRun=el<HTMLButtonElement>('tracking-benchmark-run'),trackingExport
 const trackingStatus=el<HTMLElement>('tracking-benchmark-status'),trackingReportEl=el<HTMLElement>('tracking-benchmark-report');
 let trackingReport:TrackingBenchmarkReport|undefined;
 const detector=new MarkerDetector(320,240);
-const squareDetector=new SquareMarkerDetector(320,240),squareTracker=new SquareMarkerTracker(2,180,420),squareToggle=el<HTMLInputElement>('square-marker');
+let squareDetector=new SquareMarkerDetector(320,240);
+const squareTracker=new SquareMarkerTracker(2,180,420),squareToggle=el<HTMLInputElement>('square-marker');
+const squareThresholdInputs:Record<keyof SquareMarkerDetectorOptions,HTMLInputElement>={
+  minContrast:el<HTMLInputElement>('square-min-contrast'),minBoundsArea:el<HTMLInputElement>('square-min-area'),
+  maxBoundsAreaFraction:el<HTMLInputElement>('square-max-area-fraction'),minComponentPixels:el<HTMLInputElement>('square-min-component'),
+  minBorderCellVotes:el<HTMLInputElement>('square-min-border'),maxPayloadErrors:el<HTMLInputElement>('square-max-errors'),
+  minPayloadMargin:el<HTMLInputElement>('square-min-margin'),poseLandmarkCount:el<HTMLInputElement>('square-pose-landmarks'),
+};
+const squareThresholdStatus=el<HTMLElement>('square-threshold-status');
 let squareMarker:SquareMarker | null=null, squarePose:PlanarPose | null=null, lastSquareMs=-Infinity, squareDetectionMs:number | null=null;
 const squareIds:MarkerWeaponId[]=['chevalier_sword','soulsucker_sword'];
 const squarePoseFilters=new Map<number,PoseFilter>();
@@ -414,7 +422,8 @@ function updateReplayControls():void {
 function renderReplayFrameOnce():void {replayFramePending=true;lastTime=-1;if(!animation)animation=requestAnimationFrame(tick);}
 function metrics(includePoseHistory=false) { const rate=timing.snapshot(performance.now(),frames);const snapshot:Record<string,unknown>={frames,...rate,videoCallbackSupported,
   observedVideoFps:videoCallbackSupported?rate.observedVideoFps:null,missedVideoCallbacks:videoCallbackSupported?rate.missedVideoCallbacks:null,
-  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, smoothedSquareTrackPoses, squareAxes, squareTrackAxes, squareTrackingMetrics:{...squareTracker.metrics}, squareDetectionMs};
+  trackingLosses:losses, handModelReady:!!handModel, handInferenceFrames, handsDetected:handResult?.landmarks.length??0, meanDetectorMs:processing/Math.max(1,frames), maxDetectorMs:maxProcessing, detector:detector.metrics, manualPose:pose, checkerboardDetection:calibrationDetection??null, calibrationViews:capturedViewSignatures, calibrationViewDiversity:assessCalibrationViewDiversity(capturedViewSignatures), squareMarker, squarePose, smoothedSquarePose, squareObservations, smoothedSquarePoses, smoothedSquareTrackPoses, squareAxes, squareTrackAxes, squareTrackingMetrics:{...squareTracker.metrics}, squareDetectionMs,
+  squareDetectorOptions:squareDetector.options};
   if(includePoseHistory){snapshot.poseHistory=poseHistory.snapshot();snapshot.performanceHistory=performanceHistory.snapshot();}return snapshot; }
 function tick():void {
   animation=0;
@@ -521,6 +530,25 @@ handToggle.onchange=async()=>{
     handModel=model;lastHandMs=-Infinity;status.textContent='Hand tracking ready.';
   } catch(e) { if(request===handGeneration){handToggle.checked=false;status.textContent=`Hand tracking unavailable: ${String(e)}`;} }
   finally { if(request===handGeneration)handToggle.disabled=false; }
+};
+function applySquareThresholds():boolean {
+  const options=Object.fromEntries(Object.entries(squareThresholdInputs).map(([key,input])=>[key,Number(input.value)])) as unknown as SquareMarkerDetectorOptions;
+  try {
+    const replacement=new SquareMarkerDetector(320,240,options);
+    squareDetector=replacement;squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;
+    resetSquareFilters(false);
+    squareThresholdStatus.textContent='Thresholds applied. Tracking restarted; the active values are included in metrics export.';
+    return true;
+  } catch(error) {
+    squareThresholdStatus.textContent=`Thresholds not applied: ${error instanceof Error?error.message:String(error)}`;
+    return false;
+  }
+}
+for(const [key,input] of Object.entries(squareThresholdInputs))input.value=String(DEFAULT_SQUARE_MARKER_OPTIONS[key as keyof SquareMarkerDetectorOptions]);
+el<HTMLButtonElement>('square-apply-thresholds').onclick=()=>{applySquareThresholds();};
+el<HTMLButtonElement>('square-reset-thresholds').onclick=()=>{
+  for(const [key,input] of Object.entries(squareThresholdInputs))input.value=String(DEFAULT_SQUARE_MARKER_OPTIONS[key as keyof SquareMarkerDetectorOptions]);
+  applySquareThresholds();
 };
 squareToggle.onchange=()=>{squareMarker=null;squarePose=null;squareObservations=[];lastSquareMs=-Infinity;squareDetectionMs=null;resetSquareFilters(false);};
 el<HTMLButtonElement>('camera').onclick=async()=>{

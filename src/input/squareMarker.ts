@@ -13,7 +13,7 @@ export interface SquareMarkerDetectorOptions {
   minPayloadMargin:number;
   poseLandmarkCount:number;
 }
-const DEFAULT_OPTIONS:Readonly<SquareMarkerDetectorOptions>=Object.freeze({minContrast:75,minBoundsArea:400,maxBoundsAreaFraction:0.7,
+export const DEFAULT_SQUARE_MARKER_OPTIONS:Readonly<SquareMarkerDetectorOptions>=Object.freeze({minContrast:75,minBoundsArea:400,maxBoundsAreaFraction:0.7,
   minComponentPixels:80,minBorderCellVotes:19,maxPayloadErrors:1,minPayloadMargin:2,poseLandmarkCount:8});
 const patterns:ReadonlyArray<readonly [MarkerWeaponId,readonly number[]]>=[
   ['chevalier_sword',[0,1,7,9,14]], ['soulsucker_sword',[0,2,5,11,13,15]],
@@ -65,7 +65,7 @@ export class SquareMarkerDetector {
   readonly options:Readonly<SquareMarkerDetectorOptions>;
   constructor(readonly width=320,readonly height=240,options:Partial<SquareMarkerDetectorOptions>={}) {
     if(!Number.isInteger(width)||!Number.isInteger(height)||width<16||height<16||width*height>16_777_216)throw new Error('Invalid square marker image dimensions.');
-    this.options=Object.freeze({...DEFAULT_OPTIONS,...options});
+    this.options=Object.freeze({...DEFAULT_SQUARE_MARKER_OPTIONS,...options});
     const o=this.options;
     if(!Number.isInteger(o.minContrast)||o.minContrast<0||o.minContrast>255||!Number.isFinite(o.minBoundsArea)||o.minBoundsArea<1||o.minBoundsArea>width*height||
       !Number.isFinite(o.maxBoundsAreaFraction)||o.maxBoundsAreaFraction<=0||o.maxBoundsAreaFraction>1||

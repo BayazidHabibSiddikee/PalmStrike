@@ -133,6 +133,16 @@ async function check() {
     await page.evaluate(()=>{window.__setChessboard(false);window.__setCapturePose(0);});await page.waitForTimeout(250);
     await page.check('#square-marker');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'chevalier_sword');
+    const defaultSquareOptions=await page.evaluate(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').squareDetectorOptions);
+    if(defaultSquareOptions?.minContrast!==75||defaultSquareOptions?.poseLandmarkCount!==8)throw new Error('Workbench did not export the default square-marker settings');
+    await page.locator('#square-threshold-settings summary').click();
+    await page.locator('#square-min-area').fill('76800');await page.click('#square-apply-thresholds');
+    await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').squareDetectorOptions?.minBoundsArea===76800);
+    await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').squareMarker===null);
+    if(!(await page.locator('#square-threshold-status').textContent()).includes('Tracking restarted'))throw new Error('Applying square-marker settings did not report tracker reset');
+    await page.click('#square-reset-thresholds');
+    await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').squareDetectorOptions?.minBoundsArea===400);
+    await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').squareMarker?.weaponId==='chevalier_sword');
     await page.evaluate(() => window.__setPoseMarker('soulsucker'));
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squareMarker?.weaponId === 'soulsucker_sword');
     await page.uncheck('#square-marker');
