@@ -5,6 +5,7 @@ import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDe
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
+import { ArenaShadowFraming } from './game/arenaShadowFraming.ts';
 import { localFrameSteps, transitionFrameSeconds } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { graphicsProfile, readGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
@@ -139,6 +140,9 @@ class PalmStrikeScript extends xb.Script {
   private enemyRig!: FighterRig;
 
   private keyLight!: THREE.DirectionalLight;
+  private readonly sunOffset = new THREE.Vector3(7, 13, 8);
+  private readonly shadowFraming = new ArenaShadowFraming();
+  private readonly shadowFighters: THREE.Vector3[] = [];
   private hemiLight!: THREE.HemisphereLight;
   private rimLight!: THREE.DirectionalLight;
   private envRT: THREE.WebGLRenderTarget | null = null;
@@ -444,6 +448,7 @@ class PalmStrikeScript extends xb.Script {
     this.baseShadowSize = lowPower ? 512 : 1024;
     configureOptimizedShadowLight(this.keyLight, this.baseShadowSize);
     this.add(this.keyLight);
+    this.add(this.keyLight.target);
 
     this.rimLight = new THREE.DirectionalLight(0xaad0ff, 0.85);
     this.rimLight.position.set(-7, 6, -9);
@@ -1075,10 +1080,10 @@ class PalmStrikeScript extends xb.Script {
     this.keyLight.color.setHex(cfg.keyColor);
     this.keyLight.intensity = cfg.keyIntensity;
     // Preserve the shadow camera's coverage while changing sun angle per arena.
-    if (id === ArenaId.MOUNTAIN_DOJO) this.keyLight.position.set(-9, 10, 7);
-    else if (id === ArenaId.SKY_SHRINE) this.keyLight.position.set(4, 16, -5);
-    else if (id === ArenaId.DARK_ARENA) this.keyLight.position.set(-6, 12, -8);
-    else this.keyLight.position.set(7, 13, 8);
+    if (id === ArenaId.MOUNTAIN_DOJO) this.sunOffset.set(-9, 10, 7);
+    else if (id === ArenaId.SKY_SHRINE) this.sunOffset.set(4, 16, -5);
+    else if (id === ArenaId.DARK_ARENA) this.sunOffset.set(-6, 12, -8);
+    else this.sunOffset.set(7, 13, 8);
     this.hemiLight.color.setHex(cfg.hemiSky);
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.hemiLight.intensity = cfg.hemiIntensity;
@@ -3563,6 +3568,17 @@ class PalmStrikeScript extends xb.Script {
     const transitionDt = this.phase === GamePhase.ROUND_TRANSITION
       ? transitionFrameSeconds(rawDt, !document.hidden) / steps.count : steps.dt;
     for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs, transitionDt);
+    // Follow the rendered positions once per frame, including remote fighters.
+    this.shadowFighters.length = 0;
+    if (this.phase !== GamePhase.TITLE) {
+      if (this.playerRig.root.visible) this.shadowFighters.push(this.playerPos);
+      if (this.mode === 'server_arena') {
+        for (const position of this.remotePositions.values()) this.shadowFighters.push(position);
+      } else if (this.phase !== GamePhase.EXPLORE) {
+        this.shadowFighters.push(this.enemyPos);
+      }
+    }
+    this.shadowFraming.update(this.keyLight, this.sunOffset, this.shadowFighters);
     // Arena decoration is presentation-only. Update its instance matrices
     // once per rendered frame even when simulation needs catch-up steps.
     this.arena?.update(this.simTime, steps.dt * steps.count);

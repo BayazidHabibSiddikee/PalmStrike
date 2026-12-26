@@ -9,7 +9,7 @@ test('instanced evergreen crowns have finite shaded branch geometry within the e
   const colors = crown.getAttribute('color');
   assert.equal(positions.count, normals.count);
   assert.equal(positions.count, colors.count);
-  assert.equal(positions.count, 9 * 5 * 3);
+  assert.equal(positions.count, 9 * 11 * 3);
   for (const attribute of [positions, normals, colors]) {
     for (const value of attribute.array) assert.ok(Number.isFinite(value));
   }

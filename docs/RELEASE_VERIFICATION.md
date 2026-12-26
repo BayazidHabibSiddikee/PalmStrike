@@ -1,5 +1,13 @@
 # Release verification
 
+## Arena presentation
+
+The local suite passed 388 tests. Shadow-frustum tests cover dispersed
+fighters, sun direction and sub-texel stability. The village grove uses
+instanced branch sprays with blended normals. A staged Chromium training
+session rendered the updated scene without page errors. Target-device
+frame rates and subjective visual quality still need hardware review.
+
 ## Opponent sequence adaptation
 
 The local suite passed 386 tests. New checks cover repeated three- and

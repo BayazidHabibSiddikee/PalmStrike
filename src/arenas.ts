@@ -386,7 +386,7 @@ export function buildArenaEnvironment(
     const trunkMesh = new THREE.InstancedMesh(
       trackGeo(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 7)), woodMat, pineCount,
     );
-    const foliageMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true }));
+    const foliageMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true }));
     const crown = trackGeo(createEvergreenCrown());
     foliageMat.side = THREE.DoubleSide;
     const crownMesh = new THREE.InstancedMesh(crown, foliageMat, pineCount * 3);
