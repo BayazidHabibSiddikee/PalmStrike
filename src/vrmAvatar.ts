@@ -24,6 +24,22 @@ import {
 
 export type VrmAnimState = FighterAnimState;
 
+/** Isolate one extension and align its peak with the simulation's contact window. */
+export function createUnarmedPunchSegment(source: THREE.AnimationClip): THREE.AnimationClip {
+  const segment = THREE.AnimationUtils.subclip(source, 'unarmed_left_punch', 33, 58, 30);
+  if (segment.duration <= 0) return segment;
+  for (const track of segment.tracks) {
+    for (let i = 0; i < track.times.length; i++) {
+      const phase = track.times[i] / segment.duration;
+      const contactPhase = phase <= 0.68
+        ? phase / 0.68 * 0.39
+        : 0.39 + (phase - 0.68) / 0.32 * 0.61;
+      track.times[i] = contactPhase * segment.duration;
+    }
+  }
+  return segment;
+}
+
 /** Uses the supplied blade animations for sword attacks, not the unarmed axe drills. */
 export function swordAttackMotionForState(state: VrmAnimState): string | null {
   if (state === 'left_punch') return 'sword:sword_and_shield_slash';
@@ -464,8 +480,9 @@ export class VrmAvatarController {
       action.setLoop(loopedMotion ? THREE.LoopRepeat : THREE.LoopOnce, loopedMotion ? Infinity : 1);
       action.clampWhenFinished = animState === 'victory' || motion === 'die' || motion.endsWith(':dying') || motion.endsWith('_death');
       action.play();
-      if (previous?.enabled && previous !== action) previous.crossFadeTo(action, 0.16, false);
-      else if (previous !== action) action.fadeIn(0.16);
+      const fade = animState === 'left_punch' || animState === 'right_punch' ? 0.07 : 0.16;
+      if (previous?.enabled && previous !== action) previous.crossFadeTo(action, fade, false);
+      else if (previous !== action) action.fadeIn(fade);
       this.activeMotion = motion;
     }
     const active = this.motionActions.get(this.activeMotion);
@@ -531,6 +548,18 @@ export class VrmAvatarController {
         const action = this.motionMixer.clipAction(clip);
         action.enabled = true;
         this.motionActions.set(`${prefix}:${sourceKey}`, action);
+        if (prefix === 'extra' && sourceKey === 'fist_fight_a') {
+          // Isolate the second left-hand extension from the supplied combo.
+          const segment = createUnarmedPunchSegment(source);
+          for (const side of ['left', 'right'] as const) {
+            const key = 'extra:unarmed_' + side + '_punch';
+            if (this.motionActions.has(key)) continue;
+            const punch = retargetAnimationClipToVrm(segment, this.vrm, {
+              sourceRig: library.scene, mirror: side === 'right',
+            });
+            if (punch.tracks.length) this.motionActions.set(key, this.motionMixer.clipAction(punch));
+          }
+        }
       }
     }));
     const complete = results.every(result => result.status === 'fulfilled');
@@ -573,9 +602,9 @@ export class VrmAvatarController {
     if (state === 'hit') return 'brawl:standing_react_large_gut';
     if (state === 'guard_break') return 'brawl:standing_block_react_large';
     if (state === 'strong_guard') return 'brawl:standing_block_idle';
-    // The private Last Bell library is excluded from releases. The retargeter
-    // supplies independent procedural punches when no suitable clip is loaded.
-    if (state === 'left_punch' || state === 'right_punch') return '';
+    // The procedural pose remains available until the supplied motion loads.
+    if (state === 'left_punch') return 'extra:unarmed_left_punch';
+    if (state === 'right_punch') return 'extra:unarmed_right_punch';
     if (packId === 'wrestling_brawl') {
       if (boss && state === 'victory') return 'brawl:standing_taunt_battlecry';
       if (boss && state === 'ko') return 'extra:dying';

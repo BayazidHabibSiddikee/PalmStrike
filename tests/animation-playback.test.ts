@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { VrmAvatarController } from '../src/vrmAvatar.ts';
+import { createUnarmedPunchSegment, VrmAvatarController } from '../src/vrmAvatar.ts';
 import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 
 test('incoming action gains influence, follows combat time and fades back to idle', () => {
@@ -31,11 +31,11 @@ test('incoming action gains influence, follows combat time and fades back to idl
   assert.ok(root.position.x < 0.001);
 });
 
-test('unarmed states use procedural punches and bundled footwork without private motion', () => {
+test('unarmed states select supplied punches and bundled footwork', () => {
   const avatar = Object.assign(Object.create(VrmAvatarController.prototype), { style: 'boxing' });
   for (const pack of ['hand_combat', 'wrestling_brawl', 'sorcery_clash']) {
-    assert.equal(avatar.motionForState('left_punch', 0, pack, 0, 0), '');
-    assert.equal(avatar.motionForState('right_punch', 0, pack, 0, 0), '');
+    assert.equal(avatar.motionForState('left_punch', 0, pack, 0, 0), 'extra:unarmed_left_punch');
+    assert.equal(avatar.motionForState('right_punch', 0, pack, 0, 0), 'extra:unarmed_right_punch');
     assert.equal(avatar.motionForState('idle', 0, pack, 0, 0), 'brawl:unarmed_idle');
   }
   assert.equal(avatar.motionForState('walk', 1, 'sorcery_clash', 0, 1), 'brawl:unarmed_run_forward');
@@ -337,6 +337,26 @@ test('all bundled VRM skeletons transfer unarmed motion and footwork to raw skin
       mixer.stopAllAction();
       mixer.uncacheRoot(gltf.scene);
     }
+    const source = library.animations.find(clip => clip.name === 'fist_fight_a')!;
+    const segment = createUnarmedPunchSegment(source);
+    for (const side of ['left', 'right'] as const) {
+      const clip = retargetAnimationClipToVrm(segment, vrm, { sourceRig: library.scene, mirror: side === 'right' });
+      const mixer = new THREE.AnimationMixer(gltf.scene);
+      mixer.clipAction(clip).play();
+      mixer.update(0);
+      humanoid.update();
+      const elbow = humanoid.getRawBoneNode(side + 'LowerArm');
+      const start = elbow.quaternion.clone();
+      let travel = 0;
+      for (let frame = 0; frame < 12; frame++) {
+        mixer.update(clip.duration / 13);
+        humanoid.update();
+        travel = Math.max(travel, start.angleTo(elbow.quaternion));
+      }
+      assert.ok(travel > 0.25, model.name + ' ' + side + ' punch elbow ' + travel);
+      mixer.stopAllAction();
+      mixer.uncacheRoot(gltf.scene);
+    }
     rig.dispose();
   }
 });
@@ -421,4 +441,63 @@ test('each fighting style has a distinct heavy and special pair in the deployed 
   const pairs = Object.values(STYLE_MOTIONS);
   assert.equal(new Set(pairs.map(pair => pair.join('/'))).size, 6);
   for (const name of pairs.flat()) assert.ok(name === 'punch' || available.has(name), name);
+});
+
+test('supplied unarmed sequence produces independent mirrored punch actions', async () => {
+  const extras = await loadMotion('combat-extras');
+  const source = extras.animations.find(clip => clip.name === 'fist_fight_a')!;
+  const original = THREE.AnimationUtils.subclip(source, 'original', 33, 58, 30);
+  const timed = createUnarmedPunchSegment(source);
+  const oldTrack = original.tracks.find(track => track.name.endsWith('LeftForeArm.quaternion'))!;
+  const newTrack = timed.tracks.find(track => track.name === oldTrack.name)!;
+  const peakIndex = Array.from(oldTrack.times).reduce((best, time, i) =>
+    Math.abs(time / original.duration - 0.68) < Math.abs(oldTrack.times[best] / original.duration - 0.68) ? i : best, 0);
+  assert.ok(Math.abs(newTrack.times[peakIndex] / timed.duration - 0.39) < 0.04);
+  assert.deepEqual(newTrack.values, oldTrack.values);
+  const root = new THREE.Group();
+  const bones = new Map<string, THREE.Group>();
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+    vrm: { scene: root, humanoid: { getNormalizedBoneNode(name: string) {
+      if (!bones.has(name)) {
+        const bone = new THREE.Group();
+        bone.name = name;
+        root.add(bone);
+        bones.set(name, bone);
+      }
+      return bones.get(name);
+    } } },
+    motionMixer: new THREE.AnimationMixer(root), motionActions: new Map(),
+    loadedPackMotions: new Set(), activeMotion: '', style: 'boxing',
+  });
+  const libraries = VrmAvatarController['motionLibraries'];
+  libraries.set('axe', Promise.resolve({ animations: [], scene: root }));
+  libraries.set('extras', Promise.resolve(extras));
+  try {
+    assert.equal(await avatar.loadPackMotions('sorcery_clash'), true);
+    const left = avatar.motionActions.get('extra:unarmed_left_punch');
+    const right = avatar.motionActions.get('extra:unarmed_right_punch');
+    assert.ok(left && right);
+    const leftClip = left.getClip() as THREE.AnimationClip;
+    const rightClip = right.getClip() as THREE.AnimationClip;
+    assert.ok(leftClip.duration > 0.6 && leftClip.duration < 1);
+    for (const side of ['left', 'right']) {
+      const track = leftClip.tracks.find(t => t.name === side + 'LowerArm.quaternion')!;
+      const mirrored = rightClip.tracks.find(t => t.name === (side === 'left' ? 'right' : 'left') + 'LowerArm.quaternion')!;
+      assert.ok(track && mirrored);
+      for (let i = 0; i < track.values.length; i += 4) {
+        const expected = new THREE.Quaternion().fromArray(track.values, i);
+        expected.y *= -1;
+        expected.z *= -1;
+        assert.ok(expected.angleTo(new THREE.Quaternion().fromArray(mirrored.values, i)) < 0.001);
+      }
+    }
+    avatar.updateIncludedMotion(0.08, 'left_punch', 0.5, 0, 'sorcery_clash', 0, 0);
+    assert.equal(avatar.activeMotion, 'extra:unarmed_left_punch');
+    assert.ok(Math.abs(left.time / leftClip.duration - 0.5) < 0.001);
+    avatar.updateIncludedMotion(0.08, 'right_punch', 0.4, 0, 'sorcery_clash', 0, 0);
+    assert.equal(avatar.activeMotion, 'extra:unarmed_right_punch');
+    assert.ok(Math.abs(right.time / rightClip.duration - 0.4) < 0.001);
+  } finally {
+    libraries.clear();
+  }
 });
