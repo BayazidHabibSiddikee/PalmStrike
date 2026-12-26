@@ -176,3 +176,15 @@ transient failures. Tests cover missing, malformed and stalled responses.
 The staged build excluded six pending assets. Its local production server
 returned healthy status, and Chromium entered the game with a synthetic
 camera. This does not establish physical device compatibility.
+
+## VRM 1.0 and camera startup verification
+
+The feature branch passed 351 automated tests, lint, production build, bundle
+budget and Worker syntax checks. Production Chromium verified startup with
+external requests blocked and persistence of the camera mirroring preference.
+
+A generated VRM 1.0 humanoid test verifies required bone mapping, playback of
+bundled locomotion, and procedural fallback. Local browser checks also imported
+a supplied VRM 1.0 and a supplied VRM 0.x model and exported both byte-for-byte.
+The VRM 1.0 model restored after a browser reload. These supplied files are not
+included in the repository. Visual quality on physical devices remains unverified.
