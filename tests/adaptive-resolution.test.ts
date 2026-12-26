@@ -27,3 +27,16 @@ test('hidden tabs and invalid intervals do not lower quality', () => {
     assert.equal(quality.update(NaN, true), null);
   }
 });
+
+test('sustained sub-one-FPS rendering lowers resolution but isolated stalls do not', () => {
+  const quality = new AdaptiveResolution();
+  assert.equal(quality.update(5000, true), null);
+  assert.equal(quality.update(16, true), null);
+  assert.equal(quality.update(1400, true), null);
+  assert.equal(quality.update(1400, true), null);
+  assert.equal(quality.update(1400, true), 0.85);
+  assert.equal(quality.update(1400, false), null);
+  assert.equal(quality.update(1400, true), null);
+  assert.equal(quality.update(1400, true), null);
+  assert.equal(quality.update(1400, true), 0.7);
+});
