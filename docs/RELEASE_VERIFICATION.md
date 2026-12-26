@@ -321,3 +321,11 @@ movement crossfades through a separate reversed walking action. Tests verify
 guard height and unchanged leg rotations on all four bundled VRM 0.x models.
 All 394 tests and the build checks passed. Chromium completed the four keyboard
 training drills against the staged build without camera access.
+
+## Camera disconnect recovery
+
+Camera disconnects, stalled tracking and explicit stops now clear the same
+gesture history and held input. Tests cover stale disconnect events and ensure
+the next camera session starts with rearmed detectors. All 395 tests, lint,
+build, bundle and Worker syntax checks passed. Synthetic camera startup also
+entered the staged game in Chromium.

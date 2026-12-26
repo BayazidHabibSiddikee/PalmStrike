@@ -40,6 +40,7 @@ test('a stalled tracker releases camera resources and clears held input', async 
       stopStreamOnly() { events.push('stream'); },
       closeLandmarker() { events.push('model'); },
       prevHands: { clear() {} }, handMotion: { reset() {} }, handDepth: { reset() {} }, displayLandmarks: { clear() {} },
+      leftMarkerTracker: { reset() {} }, rightMarkerTracker: { reset() {} }, calibratedMarkerTracker: { reset() {} },
       setStatus(status: string) { events.push(status); },
     });
     engine.checkTrackingHealth(6000);
@@ -53,6 +54,36 @@ test('a stalled tracker releases camera resources and clears held input', async 
   } finally {
     globals.window = previous;
   }
+});
+
+test('disconnect clears held gestures and detector history before a camera restart', async () => {
+  const { GestureEngine } = await import('../src/gestureEngine.ts');
+  const { MoveType } = await import('../src/types.ts');
+  const stream = {};
+  const events: string[] = [];
+  const engine = Object.assign(Object.create(GestureEngine.prototype), {
+    startGeneration: 4, stream, leftArmed: false, rightArmed: false, specialHeld: true,
+    lastSnapshot: { move: MoveType.BLOCK, moveX: 1, leftPower: 1, handsDetected: 2,
+      trackedHands: { left: {}, right: {} } },
+    stopPolling() { events.push('poll'); },
+    stopStreamOnly() { events.push('stream'); },
+    prevHands: { clear() {} }, handMotion: { reset() {} }, handDepth: { reset() {} }, displayLandmarks: { clear() {} },
+    leftMarkerTracker: { reset() { events.push('left'); } }, rightMarkerTracker: { reset() {} },
+    calibratedMarkerTracker: { reset() {} },
+    setStatus(status: string) { events.push(status); },
+  });
+  engine.handleVideoTrackEnded(stream, 3);
+  assert.deepEqual(events, []);
+  engine.handleVideoTrackEnded(stream, 4);
+  assert.deepEqual(events, ['poll', 'stream', 'left', 'unavailable']);
+  assert.equal(engine.startGeneration, 5);
+  assert.equal(engine.lastSnapshot.move, MoveType.NONE);
+  assert.equal(engine.lastSnapshot.moveX, 0);
+  assert.equal(engine.lastSnapshot.handsDetected, 0);
+  assert.deepEqual(engine.lastSnapshot.trackedHands, { left: null, right: null });
+  assert.equal(engine.leftArmed, true);
+  assert.equal(engine.rightArmed, true);
+  assert.equal(engine.specialHeld, false);
 });
 
 test('startup falls back to CPU when the GPU initializes but cannot infer', async () => {

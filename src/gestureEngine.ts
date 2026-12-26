@@ -406,15 +406,7 @@ export class GestureEngine {
     this.startGeneration++;
     this.stopPolling();
     this.stopStreamOnly();
-    this.prevHands.clear();
-    this.handMotion.reset();
-    this.handDepth.reset();
-    this.displayLandmarks.clear();
-    this.previousIdentityMs = -Infinity;
-    this.leftMarkerTracker.reset();
-    this.rightMarkerTracker.reset();
-    this.calibratedMarkerTracker.reset();
-    this.cameraCalibration=undefined;
+    this.resetTrackingState('Camera Disconnected', performance.now());
     this.setStatus('unavailable', 'Camera Disconnected');
   }
 
@@ -445,6 +437,12 @@ export class GestureEngine {
     this.startGeneration++;
     this.stopPolling();
     this.stopStreamOnly();
+    this.resetTrackingState('Camera Off', performance.now());
+    this.setStatus('off', 'Camera Off');
+  }
+
+  /** Clear all held input and detector history before a camera can restart. */
+  private resetTrackingState(label: string, timestamp: number): void {
     this.prevHands.clear();
     this.handMotion.reset();
     this.handDepth.reset();
@@ -457,14 +455,14 @@ export class GestureEngine {
     this.leftArmed = this.rightArmed = true;
     this.specialHeld = false;
     this.displayLandmarks.clear();
-    this.previousIdentityMs = -Infinity;
+    this.previousDetectionMs = this.previousIdentityMs = -Infinity;
     this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
     this.holdLabel = '';
     this.holdLabelUntil = 0;
     this.lastSnapshot = {
       move: MoveType.NONE,
-      label: 'Camera Off',
+      label,
       moveX: 0,
       moveZ: 0,
       leftSpeed: 0,
@@ -481,9 +479,8 @@ export class GestureEngine {
       handsDetected: 0,
       confidence: 0,
       trackedHands: { left: null, right: null },
-      timestamp: performance.now(),
+      timestamp,
     };
-    this.setStatus('off', 'Camera Off');
   }
 
   /**
@@ -594,14 +591,9 @@ export class GestureEngine {
     this.stopStreamOnly();
     if (this.landmarkerDelegate === 'GPU') this.preferCpu = true;
     this.closeLandmarker();
-    this.prevHands.clear();
-    this.handMotion.reset();
-    this.handDepth.reset();
-    this.displayLandmarks.clear();
-    this.previousIdentityMs = -Infinity;
-    this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
-      leftPower: 0, rightPower: 0, trackedHands: { left: null, right: null }, timestamp: now };
-    this.setStatus('error', cameraStartupFailureMessage('inference', ''));
+    const message = cameraStartupFailureMessage('inference', '');
+    this.resetTrackingState(message, now);
+    this.setStatus('error', message);
   }
 
   private processLandmarks(result: ReturnType<HandLandmarker['detectForVideo']>, now: number): void {
