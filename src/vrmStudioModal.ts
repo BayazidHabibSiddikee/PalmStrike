@@ -7,6 +7,7 @@ export interface VrmStudioCallbacks {
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
+  onExportVrm: (slot: 'p1' | 'p2') => Promise<void>;
   onVisibilityChange: (open: boolean) => void;
 }
 
@@ -87,6 +88,7 @@ export class VrmStudioModal {
                 Upload .VRM
                 <input type="file" accept=".vrm" id="ps-vrm-p1-file" hidden />
               </label>
+              <button class="ps-btn-secondary" id="ps-vrm-p1-export" type="button">Export saved VRM</button>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p1-reset">Reset</button>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p1-cancel" type="button">Cancel load</button>
             </div>
@@ -113,6 +115,7 @@ export class VrmStudioModal {
                 Upload .VRM
                 <input type="file" accept=".vrm" id="ps-vrm-p2-file" hidden />
               </label>
+              <button class="ps-btn-secondary" id="ps-vrm-p2-export" type="button">Export saved VRM</button>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p2-reset">Reset</button>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p2-cancel" type="button">Cancel load</button>
             </div>
@@ -130,6 +133,8 @@ export class VrmStudioModal {
         </div>
 
         <div class="ps-studio-err hidden" id="ps-vrm-err"></div>
+        <p class="ps-vrm-meta" id="ps-vrm-export-status" role="status"></p>
+        <p class="ps-vrm-meta">Export saved VRM downloads the custom model stored for that slot. To restore it on another device, upload the downloaded file.</p>
         <p class="ps-studio-note">
           Drop any <strong>.vrm</strong> file onto either card (saved locally on your device via IndexedDB). VRM 0.x &amp; 1.0 humanoid bones are retargeted with 2-bone arm IK, finger clench, spring bones, look-at gaze, facial expressions, and Game Pack weapons (Katanas, Gauntlets, Focus Orbs).
         </p>
@@ -242,6 +247,16 @@ export class VrmStudioModal {
     });
 
     for (const slot of ['p1', 'p2'] as const) {
+      this.el.querySelector(`#ps-vrm-${slot}-export`)!.addEventListener('click', async () => {
+        const status = this.el.querySelector<HTMLElement>('#ps-vrm-export-status')!;
+        status.textContent = 'Reading saved VRM…';
+        try {
+          await this.callbacks.onExportVrm(slot);
+          status.textContent = 'Saved VRM download started. Keep it with your progress backup.';
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : 'Could not export the saved VRM.';
+        }
+      });
       this.el.querySelector(`#ps-vrm-${slot}-cancel`)!.addEventListener('click', () => this.cancelLoad());
     }
     this.p1ResetBtn.addEventListener('click', () => { if (this.loadingSlot === 'p1') this.cancelLoad(); this.callbacks.onResetVrm('p1'); });

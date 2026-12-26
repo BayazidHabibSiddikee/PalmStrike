@@ -15,7 +15,7 @@ export function bindSaveBackupControls(root: HTMLElement, getSave: () => SaveDat
     staged = null;
     fileInput.value = '';
     confirm.hidden = cancel.hidden = true;
-    status.textContent = 'Backups include game progress and settings. Custom VRMs and replays are stored separately.';
+    status.textContent = 'Backups include progress and settings. Export custom models separately in VRM Studio. Replays are stored separately.';
   };
   exportButton.addEventListener('click', () => {
     const save = getSave();

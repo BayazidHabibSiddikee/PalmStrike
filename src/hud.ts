@@ -94,6 +94,7 @@ export interface HudCallbacks {
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
+  onExportVrm: (slot: 'p1' | 'p2') => Promise<void>;
   onCreateOnlineRoom: () => Promise<string>;
   onJoinOnlineByCode: (roomCode: string) => Promise<boolean>;
   onJoinOnlineOffer: (offerToken: string) => Promise<string>;
@@ -1084,6 +1085,7 @@ export class GameHUD {
       onLoadVrmUrl: (slot, url, signal, commit) => this.callbacks.onLoadVrmUrl(slot, url, signal, commit),
       onToggleAutoAiVrm: (enabled) => this.callbacks.onToggleAutoAiVrm(enabled),
       onResetVrm: (slot) => this.callbacks.onResetVrm(slot),
+      onExportVrm: (slot) => this.callbacks.onExportVrm(slot),
       onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
     });
     this.onlineModal = new OnlineRoomModal(this.root, {

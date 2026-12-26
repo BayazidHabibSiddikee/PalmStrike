@@ -11,6 +11,7 @@ import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
 import { readVisualComfort, reduceVisuals, saveVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
+import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -768,6 +769,9 @@ class PalmStrikeScript extends xb.Script {
       onTestAudio: () => {
         this.sound.unlock();
         this.sound.playHit('right', 3, 0);
+      },
+      onExportVrm: async slot => {
+        downloadVrmBackup(await this.vrmStore.loadSlot(slot));
       },
       onLoadVrm: async (slot, file, signal, commit) => {
         const selection = ++this.vrmSelection[slot];
