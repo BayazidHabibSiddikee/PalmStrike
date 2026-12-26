@@ -247,3 +247,16 @@ renderers or behavior over a remote network.
 Run with Playwright and Chromium installed and set
 `PALMSTRIKE_TEST_URL` to the local server URL. Set `CHROMIUM_PATH` when
 using a separately installed Chromium binary.
+
+## Deployment preflight on 2026-12-26
+
+The default public arena health endpoint returned a Cloudflare Durable Objects
+response with CORS enabled. It did not report the current voice readiness
+fields, so `bun run check:deployed-worker --require-voice` failed. The local
+Worker changes have not been deployed. Voice and rate-limit bindings need
+verification on an authorized staging deployment before release.
+
+The local `release-dist/` directory was generated from the production build.
+Its Node server returned healthy and ready responses, served the cleared
+motion pack, and omitted all five pending assets. Staging now makes the
+output directory traversable by a separate static-server user on POSIX.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -23,6 +23,7 @@ test('staging copies reviewed and generated files while excluding pending assets
     } }));
     const out = join(root, 'release');
     assert.equal(stageRelease(root, out).excluded, 1);
+    if (process.platform !== 'win32') assert.equal(statSync(out).mode & 0o777, 0o755);
     assert.equal(readFileSync(join(out, 'approved.txt'), 'utf8'), 'approved');
     assert.equal(readFileSync(join(out, 'assets/app.js'), 'utf8'), 'app');
     assert.equal(existsSync(join(out, 'pending.txt')), false);

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkReleaseAssets } from './check-release-assets.mjs';
@@ -39,6 +39,8 @@ export function stageRelease(root, destination) {
     };
     copy(source);
     writeFileSync(join(temporary, 'release-availability.json'), JSON.stringify({ excluded: [...excluded].sort() }) + '\n');
+    // mkdtemp creates a private directory. Static hosts may run as another user.
+    chmodSync(temporary, 0o755);
     renameSync(temporary, destination);
     return { excluded: excluded.size, destination };
   } catch (error) {
