@@ -97,3 +97,12 @@ budget and Worker syntax checks passed. Camera damping now follows an arc
 around the duel focus when fighters exchange sides. Tests cover opposite
 camera positions, angle wrapping and recovery from a centered camera.
 Visual comfort during rapid crossings still needs human playtesting.
+
+## VRM foot grounding
+
+At `033de7c`, lint, 313 automated tests, the production build, bundle
+budget and Worker syntax checks passed. Grounded poses now use a bounded,
+smoothed vertical correction based on each foot's calibrated rest height.
+Tests cover missing feet, correction limits, reset behavior and procedural
+walking on all bundled VRM skeletons. Airborne and cinematic poses release
+the correction. Sole contact and visual comfort still need playtesting.
