@@ -534,3 +534,64 @@ test('invalid room joins preserve membership and eight-player matches transfer h
   spectator.socket.close();
   for (const socket of peers) socket.close();
 });
+
+function waitForJoined(socket: WebSocket): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error('Missing joined message')); }, 3000);
+    function onMessage(data: WebSocket.RawData) {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      if (message.type !== 'joined') return;
+      clearTimeout(timer);
+      socket.off('message', onMessage);
+      resolve(message);
+    }
+    socket.on('message', onMessage);
+  });
+}
+
+test('interrupted fighters reclaim their authoritative identity with a rotating private token', async () => {
+  await startServer();
+  const host = await openSocket();
+  const joinedHost = waitForJoined(host);
+  host.send(JSON.stringify({ type: 'create_room', mode: '1v1', name: 'Returning' }));
+  const identity = await joinedHost;
+  assert.match(String(identity.resumeToken), /^[0-9a-f]{64}$/);
+  const guest = await browserJoin('action=join&room=' + identity.roomCode + '&name=Opponent');
+  const started = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  await readyGuests(host, [guest.socket]);
+  host.send(JSON.stringify({ type: 'start_match' }));
+  await started;
+
+  const moved = waitForRoomState(guest.socket, state => (state.fighters as Array<{ id: string; x: number }>)
+    .some(f => f.id === identity.selfId && Math.abs(f.x) > 0.2));
+  host.send(JSON.stringify({ type: 'input', moveX: 1, moveZ: 0, action: 'none', pressed: false }));
+  await moved;
+  const stillFighting = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  host.terminate();
+  await stillFighting;
+  const url = 'ws://127.0.0.1:' + serverPort + '/ws/arena?action=join&room=' + identity.roomCode;
+  const invalid = new WebSocket(url, ['ps-resume.' + '0'.repeat(64)]);
+  sockets.push(invalid);
+  const [invalidCode] = await once(invalid, 'close');
+  assert.equal(invalidCode, 1008);
+
+  const returning = new WebSocket(url, ['ps-resume.' + identity.resumeToken]);
+  sockets.push(returning);
+  const resumed = await waitForJoined(returning);
+  assert.equal(resumed.selfId, identity.selfId);
+  assert.equal(resumed.team, identity.team);
+  assert.notEqual(resumed.resumeToken, identity.resumeToken);
+  const replay = new WebSocket(url, ['ps-resume.' + identity.resumeToken]);
+  sockets.push(replay);
+  assert.equal((await once(replay, 'close'))[0], 1008);
+  const replaced = once(returning, 'close');
+  const takeover = new WebSocket(url, ['ps-resume.' + resumed.resumeToken]);
+  sockets.push(takeover);
+  const replacedIdentity = await waitForJoined(takeover);
+  assert.equal(replacedIdentity.selfId, identity.selfId);
+  assert.equal((await replaced)[0], 4001);
+  const end = waitForRoomState(guest.socket, state => state.phase === 'ended');
+  takeover.close(1000);
+  assert.match(String((await end).winnerText), /FORFEIT/);
+  guest.socket.close();
+});

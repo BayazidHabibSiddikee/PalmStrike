@@ -46,3 +46,10 @@ Install locked dependencies with `bun install --frozen-lockfile`.
 Marker unit fixtures are in `tests/marker.test.ts`. They cover five-position asymmetric codes for two identities, four planar angles, legacy three-mark codes, damaged-code rejection, synthetic ellipse foreshortening, scale variation, moderate luminance gradients, small ring occlusion, mild blur, unmarked-ring rejection, confidence thresholds, circular angle smoothing, swing rearming, ambiguous hands and brief loss. Confidence is heuristic and these synthetic fixtures do not establish camera accuracy under real perspective, motion blur, hand occlusion or varied lighting. Use physical-camera recordings and report measured latency before making those claims.
 The full-circle synthetic identity check exercises 24 rotations per marker using angular error that distinguishes a 180-degree mistake. Multi-marker tests also check that input pixels remain unchanged across repeated scans.
 Marker and webcam tests cover joint assignment, a greedy-assignment failure case, ambiguous single markers, synthetic wrist crossings, reordered detections and clear transfers. They do not prove identity stability for real webcam recordings.
+
+To check a half-open match connection in Chromium, start the Vite development
+server and run `PALMSTRIKE_TEST_URL=http://127.0.0.1:3000 NODE_PATH=<playwright-directory> node scripts/check-reconnect-browser.cjs`.
+The smoke uses two live room clients and simulates a client-side socket loss
+while the old server connection remains open. It verifies recovery of the
+same fighter in the active match. This does not exercise a real network outage
+or a deployed Cloudflare Durable Object.

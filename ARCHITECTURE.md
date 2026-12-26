@@ -24,3 +24,17 @@ The browser can run an object detector only after choosing a model and a compati
 The model options review is recorded in `docs/MARKERLESS_MODEL_EVALUATION.md`. The existing MediaPipe Web runtime is a plausible host for a custom EfficientDet-Lite0 model, but the generic COCO model has no sword class. The review therefore recommends against shipping it as a weapon recognizer. Dataset creation, custom model training, licence review and device measurements remain required.
 
 The current camera transform mirrors preview coordinates and reports 2D image pose. Full world alignment needs calibrated intrinsics and a defined physical marker plane and dimensions. Until that is added, `tiltRadians` is only an ellipse foreshortening estimate and cannot provide metric depth or full 3D orientation.
+
+## Match reconnection
+
+During a fight, an unexpectedly closed fighter socket reserves its authoritative
+fighter for 15 seconds. The server clears held inputs and suppresses pending
+hits without resetting the current move recovery. A private session token is sent only in the join acknowledgement and
+presented on reconnection through the WebSocket subprotocol header. A successful
+resume rotates the token and preserves the fighter ID and match state. A valid
+token can also replace a half-open socket. Clean departures still resolve
+immediately. Expired reservations follow the normal departure rules.
+
+The browser retries for up to 12 seconds and cancels retries when leaving.
+Voice sessions are released on interruption and can be rejoined after recovery.
+The Worker persists reservations and uses a Durable Object alarm for expiry.

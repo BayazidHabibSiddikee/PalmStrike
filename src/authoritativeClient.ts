@@ -52,7 +52,7 @@ export interface AuthRoomSummary {
 
 export interface AuthRoomSnapshot {
   connected: boolean;
-  status: 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
+  status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected';
   error: string;
   roomCode: string;
   mode: ServerRoomMode;
@@ -126,6 +126,16 @@ const ARENA_BASE_URL = (() => {
 })();
 const ARENA_WS_URL = ARENA_BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
 
+interface RoomConnectionOptions {
+  action: 'create' | 'join';
+  roomCode?: string;
+  mode: ServerRoomMode;
+  gamePack: GamePackId;
+  name: string;
+  styleId: FighterStyleId;
+  spectate?: boolean;
+}
+
 /**
  * WebSocket client for the server-authoritative multi-room arena engine.
  * Clients transmit ONLY normalized movement axes and actions; the server
@@ -135,6 +145,11 @@ export class AuthoritativeRoomClient {
   private ws: WebSocket | null = null;
   private seq = 1;
   private pingTimer: number | null = null;
+  private retryTimer: number | null = null;
+  private connectTimer: number | null = null;
+  private resumeToken = '';
+  private reconnectDeadline = 0;
+  private retryCount = 0;
   private seenEventIds = new Set<number>();
 
   private state: AuthRoomSnapshot = {
@@ -239,15 +254,7 @@ export class AuthoritativeRoomClient {
     }
   }
 
-  private getWsEndpoint(opts: {
-    action: 'create' | 'join';
-    roomCode?: string;
-    mode: ServerRoomMode;
-    gamePack: GamePackId;
-    name: string;
-    styleId: FighterStyleId;
-    spectate?: boolean;
-  }): string {
+  private getWsEndpoint(opts: RoomConnectionOptions): string {
     const url = new URL(ARENA_WS_URL + '/ws/arena');
     url.searchParams.set('action', opts.action);
     url.searchParams.set('mode', opts.mode);
@@ -260,15 +267,7 @@ export class AuthoritativeRoomClient {
     return url.toString();
   }
 
-  public connectAndJoin(opts: {
-    action: 'create' | 'join';
-    roomCode?: string;
-    mode: ServerRoomMode;
-    gamePack: GamePackId;
-    name: string;
-    styleId: FighterStyleId;
-    spectate?: boolean;
-  }): void {
+  public connectAndJoin(opts: RoomConnectionOptions): void {
     this.disconnect();
     this.state = {
       ...this.state,
@@ -280,10 +279,21 @@ export class AuthoritativeRoomClient {
       voiceToken: '',
     };
     this.onSnapshot(this.state);
+    this.openSocket(opts);
+  }
 
+  private openSocket(opts: RoomConnectionOptions, reconnecting = false): void {
+    let awaitingResume = reconnecting;
     try {
-      const ws = new WebSocket(this.getWsEndpoint(opts));
+      const ws = reconnecting
+        ? new WebSocket(this.getWsEndpoint(opts), ['ps-resume.' + this.resumeToken])
+        : new WebSocket(this.getWsEndpoint(opts));
       this.ws = ws;
+      if (reconnecting) {
+        this.connectTimer = window.setTimeout(() => {
+          if (this.ws === ws && awaitingResume) ws.close();
+        }, Math.min(3000, Math.max(1, this.reconnectDeadline - Date.now())));
+      }
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
@@ -304,6 +314,10 @@ export class AuthoritativeRoomClient {
             return;
           }
           if (msg.type === 'error' && typeof msg.message === 'string') {
+            if (awaitingResume) {
+              ws.close();
+              return;
+            }
             this.state = {
               ...this.state,
               status: 'error',
@@ -313,6 +327,11 @@ export class AuthoritativeRoomClient {
             return;
           }
           if (msg.type === 'joined') {
+            awaitingResume = false;
+            this.resumeToken = String(msg.resumeToken ?? '');
+            this.reconnectDeadline = 0;
+            this.retryCount = 0;
+            this.clearReconnectTimers();
             this.state = {
               ...this.state,
               connected: true,
@@ -385,6 +404,7 @@ export class AuthoritativeRoomClient {
 
       ws.onerror = () => {
         if (this.ws !== ws) return;
+        if (awaitingResume || (this.resumeToken && this.state.phase === 'fighting')) return;
         this.state = {
           ...this.state,
           connected: false,
@@ -394,9 +414,15 @@ export class AuthoritativeRoomClient {
         this.onSnapshot(this.state);
       };
 
-      ws.onclose = () => {
+      ws.onclose = event => {
         if (this.ws !== ws) return;
         this.stopPing();
+        this.clearReconnectTimers();
+        if (this.resumeToken && (awaitingResume || (this.state.phase === 'fighting' && (event.code === 1006 || event.code === 1011)))) {
+          if (!this.reconnectDeadline) this.reconnectDeadline = Date.now() + 12000;
+          this.scheduleReconnect(opts);
+          return;
+        }
         if (this.state.status !== 'idle') {
           this.state = {
             ...this.state,
@@ -408,6 +434,10 @@ export class AuthoritativeRoomClient {
         }
       };
     } catch {
+      if (reconnecting) {
+        this.scheduleReconnect(opts);
+        return;
+      }
       this.state = {
         ...this.state,
         connected: false,
@@ -416,6 +446,30 @@ export class AuthoritativeRoomClient {
       };
       this.onSnapshot(this.state);
     }
+  }
+
+  private clearReconnectTimers(): void {
+    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+    if (this.connectTimer !== null) window.clearTimeout(this.connectTimer);
+    this.retryTimer = null;
+    this.connectTimer = null;
+  }
+
+  private scheduleReconnect(opts: RoomConnectionOptions): void {
+    if (Date.now() >= this.reconnectDeadline) {
+      this.resumeToken = '';
+      this.state = { ...this.state, connected: false, status: 'disconnected', error: 'Reconnect window expired.' };
+      this.onSnapshot(this.state);
+      return;
+    }
+    this.state = { ...this.state, connected: false, voiceToken: '', status: 'reconnecting', error: '' };
+    this.onSnapshot(this.state);
+    const delay = Math.min(2000, 400 * 2 ** this.retryCount++);
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = null;
+      if (Date.now() >= this.reconnectDeadline) this.scheduleReconnect(opts);
+      else this.openSocket({ ...opts, action: 'join', roomCode: this.state.roomCode, spectate: false }, true);
+    }, Math.min(delay, this.reconnectDeadline - Date.now()));
   }
 
   public setReady(ready: boolean): void {
@@ -482,6 +536,10 @@ export class AuthoritativeRoomClient {
 
   public disconnect(): void {
     this.stopPing();
+    this.clearReconnectTimers();
+    this.resumeToken = '';
+    this.reconnectDeadline = 0;
+    this.retryCount = 0;
     if (this.ws) {
       try {
         this.ws.close();

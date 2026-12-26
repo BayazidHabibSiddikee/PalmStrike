@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { WEAPONS, weaponStatAdjustment } from './src/platform/weaponRegistry.ts';
 import type { WeaponId } from './src/platform/weaponRegistry.ts';
 
@@ -93,6 +93,7 @@ interface ClientConn {
   styleId: string;
   messageWindowStartedAt: number;
   messageCount: number;
+  resumeToken: string;
 }
 
 interface ArenaRoom {
@@ -112,6 +113,7 @@ interface ArenaRoom {
   nextEventId: number;
   fighters: Map<string, ServerFighter>;
   clients: Map<string, ClientConn>;
+  reservations: Map<string, { conn: ClientConn; expiresAt: number }>;
   events: RoomEvent[];
 }
 
@@ -702,10 +704,11 @@ async function main(): Promise<void> {
     if (!room) return;
 
     room.clients.delete(conn.id);
+    room.reservations.delete(conn.id);
     room.fighters.delete(conn.id);
     room.rematchVotes.delete(conn.id);
 
-    if (room.clients.size === 0) {
+    if (room.clients.size === 0 && room.reservations.size === 0) {
       rooms.delete(room.code);
       return;
     }
@@ -738,6 +741,24 @@ async function main(): Promise<void> {
     broadcastRoom(room);
   };
 
+  const reserveClient = (conn: ClientConn) => {
+    const room = conn.roomCode ? rooms.get(conn.roomCode) : undefined;
+    if (!room || room.phase !== 'fighting' || !room.fighters.has(conn.id) || room.reservations.has(conn.id)) {
+      detachClient(conn);
+      return;
+    }
+    const fighter = room.fighters.get(conn.id)!;
+    fighter.inputX = 0;
+    fighter.inputZ = 0;
+    fighter.blocking = false;
+    fighter.strongGuard = false;
+    // Suppress pending hits without resetting recovery or attack cooldowns.
+    fighter.hitDone = true;
+    room.clients.delete(conn.id);
+    room.reservations.set(conn.id, { conn, expiresAt: Date.now() + 15000 });
+    broadcastRoom(room);
+  };
+
   wss.on('connection', (ws, request) => {
     const conn: ClientConn = {
       id: `p_${clientSeq++}_${Math.random().toString(36).slice(2, 6)}`,
@@ -748,6 +769,7 @@ async function main(): Promise<void> {
       styleId: 'boxing',
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
+      resumeToken: randomBytes(32).toString('hex'),
     };
 
     const handleMessage = (raw: unknown) => {
@@ -833,6 +855,7 @@ async function main(): Promise<void> {
             nextEventId: 1,
             fighters: new Map(),
             clients: new Map(),
+            reservations: new Map(),
             events: [],
           };
           rooms.set(code, room);
@@ -894,6 +917,7 @@ async function main(): Promise<void> {
             selfId: conn.id,
             roomCode: room.code,
             team,
+            resumeToken: asSpectator ? '' : conn.resumeToken,
           }),
         );
         broadcastRoom(room);
@@ -1033,15 +1057,49 @@ async function main(): Promise<void> {
     // Keep the message-based handshake for existing native clients.
     const params = new URL(request.url ?? '/', 'http://localhost').searchParams;
     const action = params.get('action');
-    if (action === 'create' || action === 'join') {
+    if (action === 'join' && ws.protocol.startsWith('ps-resume.')) {
+      const token = ws.protocol.slice('ps-resume.'.length);
+      const code = (params.get('room') ?? '').toUpperCase();
+      const room = rooms.get(code);
+      const reservation = room && [...room.reservations.values()].find(item =>
+        item.expiresAt > Date.now() && item.conn.resumeToken === token);
+      // A network partition can leave the old socket apparently open.
+      const active = room?.phase === 'fighting'
+        ? [...room.clients.values()].find(item => !item.spectator && item.resumeToken === token)
+        : undefined;
+      const previous = reservation?.conn ?? active;
+      if (!room || !previous || room.phase === 'lobby') {
+        ws.send(JSON.stringify({ type: 'error', message: 'The reconnect window has expired.' }));
+        ws.close(1008, 'Invalid reconnect');
+      } else {
+        room.reservations.delete(previous.id);
+        room.clients.delete(previous.id);
+        conn.id = previous.id;
+        conn.roomCode = room.code;
+        conn.name = previous.name;
+        conn.styleId = previous.styleId;
+        previous.roomCode = null;
+        if (active) previous.ws.close(4001, 'Session resumed elsewhere');
+        room.clients.set(conn.id, conn);
+        const fighter = room.fighters.get(conn.id)!;
+        fighter.inputX = 0;
+        fighter.inputZ = 0;
+        fighter.blocking = false;
+        fighter.strongGuard = false;
+        fighter.hitDone = true;
+        ws.send(JSON.stringify({ type: 'joined', selfId: conn.id, roomCode: room.code,
+          team: fighter.team, resumeToken: conn.resumeToken }));
+        broadcastRoom(room);
+      }
+    } else if (action === 'create' || action === 'join') {
       handleMessage(JSON.stringify({
         type: action + '_room', roomCode: params.get('room'), mode: params.get('mode'),
         gamePack: params.get('gamePack'), name: params.get('name'),
         styleId: params.get('styleId'), spectate: params.get('spectate') === '1',
       }));
     }
-    ws.on('close', () => detachClient(conn));
-    ws.on('error', () => detachClient(conn));
+    ws.on('close', code => code === 1006 || code === 1011 ? reserveClient(conn) : detachClient(conn));
+    ws.on('error', () => { /* The close event handles cleanup. */ });
   });
 
   // 20 Hz Authoritative Simulation Tick across all independent rooms
@@ -1050,6 +1108,9 @@ async function main(): Promise<void> {
     const steps = simulationClock.advance(performance.now());
     if (steps === 0) return;
     for (const room of rooms.values()) {
+      for (const reservation of room.reservations.values()) {
+        if (reservation.expiresAt <= Date.now()) detachClient(reservation.conn);
+      }
       const previousPhase = room.phase;
       for (let i = 0; i < steps; i++) stepRoom(room, 0.05);
       // Send one snapshot per callback even when recovering several ticks.

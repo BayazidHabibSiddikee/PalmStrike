@@ -70,6 +70,7 @@ function serializeRoomClient(conn) {
     styleId: conn.styleId,
     spectator: conn.spectator,
     voiceToken: conn.voiceToken,
+    resumeToken: conn.resumeToken || "",
     voice: conn.voice || null,
     messageWindowStartedAt: conn.messageWindowStartedAt,
     messageCount: conn.messageCount,
@@ -174,6 +175,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     matchRecorded: false,
     fighters: new Map(),
     clients: new Map(),
+    reservations: new Map(),
     events: [],
   };
 }
@@ -314,6 +316,11 @@ function serializeRoom(room) {
     matchStartedAt: room.matchStartedAt || 0,
     matchRecorded: room.matchRecorded === true,
     fighters: Array.from(room.fighters.values()),
+    reservations: Array.from(room.reservations || [], ([id, entry]) => [id, {
+      expiresAt: entry.expiresAt,
+      conn: { id, playerId: entry.conn.playerId, name: entry.conn.name,
+        styleId: entry.conn.styleId, spectator: false, resumeToken: entry.conn.resumeToken },
+    }]),
     events: room.events,
   };
 }
@@ -333,6 +340,7 @@ function restoreRoom(data) {
       vz: Number.isFinite(fighter.vz) ? fighter.vz : 0,
     }])),
     clients: new Map(),
+    reservations: new Map(data.reservations || []),
     events: Array.isArray(data.events) ? data.events : [],
   };
 }
@@ -675,6 +683,7 @@ export class RoomHub extends DurableObject {
     const live = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       try {
+        if (ws.readyState !== WebSocket.OPEN) continue;
         const attachment = ws.deserializeAttachment();
         if (!attachment || typeof attachment.id !== "string") continue;
         live.set(attachment.id, {
@@ -693,7 +702,7 @@ export class RoomHub extends DurableObject {
     }
 
     for (const id of this.room.fighters.keys()) {
-      if (!live.has(id)) {
+      if (!live.has(id) && !this.room.reservations.has(id)) {
         this.room.fighters.delete(id);
         this.room.rematchVotes.delete(id);
       }
@@ -701,7 +710,7 @@ export class RoomHub extends DurableObject {
     this.room.clients = live;
     if (live.size) this.resolveDepartures(this.room);
 
-    if (live.size === 0) {
+    if (live.size === 0 && this.room.reservations.size === 0) {
       const code = this.room.code;
       this.room = null;
       await this.persistRoom();
@@ -709,7 +718,7 @@ export class RoomHub extends DurableObject {
       return;
     }
 
-    if (!this.room.clients.has(this.room.hostId)) {
+    if (!this.room.clients.has(this.room.hostId) && !this.room.reservations.has(this.room.hostId)) {
       const nextPlayer = Array.from(live.values()).find((client) => !client.spectator);
       this.room.hostId = nextPlayer?.id || Array.from(live.keys())[0] || "";
     }
@@ -739,6 +748,11 @@ export class RoomHub extends DurableObject {
     const styleId = safeStyle(url.searchParams.get("styleId"));
     const playerId = safePlayerId(url.searchParams.get("playerId"));
     const spectate = url.searchParams.get("spectate") === "1";
+    const protocol = request.headers.get("Sec-WebSocket-Protocol") || "";
+    const resume = protocol.startsWith("ps-resume.");
+    if (resume && (action !== "join" || !/^ps-resume\.[0-9a-f]{64}$/.test(protocol))) {
+      return json({ error: "Invalid reconnect credential." }, 403);
+    }
 
     if (action !== "create" && action !== "join") {
       return json({ error: "Invalid room action." }, 400);
@@ -757,30 +771,58 @@ export class RoomHub extends DurableObject {
       return json({ error: "Room " + (code || "?") + " not found." }, 404);
     }
 
+    const reservation = resume && action === "join" && this.room.phase !== "lobby"
+      ? Array.from(this.room.reservations.values()).find(entry =>
+        entry.expiresAt > Date.now() && entry.conn.resumeToken === protocol.slice("ps-resume.".length))
+      : null;
+    const active = resume && this.room.phase === "fighting"
+      ? Array.from(this.room.clients.values()).find(member =>
+        !member.spectator && member.resumeToken === protocol.slice("ps-resume.".length))
+      : null;
+    const previous = reservation?.conn || active;
+    if (resume && !previous) return json({ error: "Reconnect window expired." }, 403);
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     const conn = {
-      id: "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
+      id: previous ? previous.id : "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       ws: server,
       spectator: false,
-      playerId,
-      name,
-      styleId,
+      playerId: previous ? previous.playerId : playerId,
+      name: previous ? previous.name : name,
+      styleId: previous ? previous.styleId : styleId,
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
       voiceToken: crypto.randomUUID() + crypto.randomUUID(),
+      resumeToken: (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, ""),
       voice: null,
     };
     const room = this.room;
     const full = room.fighters.size >= maxFighters(room.mode);
-    conn.spectator = spectate || full || room.phase === "fighting";
+    conn.spectator = !previous && (spectate || full || room.phase === "fighting");
+    if (previous) {
+      room.reservations.delete(conn.id);
+      room.clients.delete(conn.id);
+      if (active) {
+        this.ctx.waitUntil(this.discardVoiceSessions(active));
+        try { active.ws.close(4001, "Session resumed elsewhere"); } catch { /* already closed */ }
+      }
+      const fighter = room.fighters.get(conn.id);
+      fighter.inputX = 0;
+      fighter.inputZ = 0;
+      fighter.blocking = false;
+      fighter.strongGuard = false;
+      fighter.hitDone = true;
+    }
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(serializeRoomClient(conn));
     room.clients.set(conn.id, conn);
 
     let team = "spectator";
-    if (!conn.spectator) {
+    if (previous) {
+      team = room.fighters.get(conn.id).team;
+    } else if (!conn.spectator) {
       if (!room.fighters.has(room.hostId)) room.hostId = conn.id;
       team = pickTeam(room);
       room.fighters.set(conn.id, makeFighter(conn, team));
@@ -794,11 +836,13 @@ export class RoomHub extends DurableObject {
       roomCode: room.code,
       team,
       voiceToken: conn.voiceToken,
+      resumeToken: conn.spectator ? "" : conn.resumeToken,
     }));
     broadcastRoom(room);
     await this.persistRoom();
     await this.updateDirectory();
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client,
+      headers: resume ? { "Sec-WebSocket-Protocol": protocol } : undefined });
   }
 
   async webSocketMessage(ws, message) {
@@ -833,9 +877,15 @@ export class RoomHub extends DurableObject {
     } catch {
       return;
     }
-    await this.restoreLiveConnections(attachment);
+    if (attachment && this.room?.reservations.has(attachment.id)) return;
+    const current = attachment && this.room?.clients.get(attachment.id);
+    if (current?.ws && current.ws !== ws) return;
+    await this.restoreLiveConnections(attachment ? { ...attachment, ws } : null);
     const conn = attachment && this.room?.clients.get(attachment.id);
-    if (conn) await this.detachClient(conn);
+    if (conn && (!conn.ws || conn.ws === ws)) {
+      if (!wasClean && (code === 1006 || code === 1011)) await this.reserveClient(conn);
+      else await this.detachClient(conn);
+    }
     try {
       if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
         ws.close(code, reason);
@@ -1171,14 +1221,50 @@ export class RoomHub extends DurableObject {
     }
   }
 
+  async reserveClient(conn) {
+    const room = this.room;
+    const fighter = room?.fighters.get(conn.id);
+    if (!room || room.phase !== "fighting" || !fighter || !conn.resumeToken) {
+      await this.detachClient(conn);
+      return;
+    }
+    fighter.inputX = 0;
+    fighter.inputZ = 0;
+    fighter.blocking = false;
+    fighter.strongGuard = false;
+    // Suppress pending hits without resetting recovery or attack cooldowns.
+    fighter.hitDone = true;
+    room.clients.delete(conn.id);
+    room.reservations.set(conn.id, { conn, expiresAt: Date.now() + 15000 });
+    this.ctx.waitUntil(this.discardVoiceSessions(conn));
+    await this.ctx.storage.setAlarm(Math.min(...Array.from(room.reservations.values(), entry => entry.expiresAt)));
+    await this.persistRoom();
+    await this.updateDirectory();
+    broadcastRoom(room);
+  }
+
+  async alarm() {
+    await this.ready;
+    await this.restoreLiveConnections();
+    const room = this.room;
+    if (!room) return;
+    for (const entry of Array.from(room.reservations.values())) {
+      if (entry.expiresAt <= Date.now()) await this.detachClient(entry.conn);
+    }
+    if (this.room?.reservations.size) {
+      await this.ctx.storage.setAlarm(Math.min(...Array.from(this.room.reservations.values(), entry => entry.expiresAt)));
+    }
+  }
+
   async detachClient(conn) {
     const room = this.room;
-    if (!room || !room.clients.has(conn.id)) return;
+    if (!room || (!room.clients.has(conn.id) && !room.reservations.has(conn.id))) return;
     this.ctx.waitUntil(this.discardVoiceSessions(conn));
     room.clients.delete(conn.id);
+    room.reservations.delete(conn.id);
     room.rematchVotes.delete(conn.id);
     room.fighters.delete(conn.id);
-    if (room.clients.size === 0) {
+    if (room.clients.size === 0 && room.reservations.size === 0) {
       const code = room.code;
       this.room = null;
       if (this.tickTimer !== null) clearInterval(this.tickTimer);

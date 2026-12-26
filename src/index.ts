@@ -193,6 +193,7 @@ class PalmStrikeScript extends xb.Script {
   private netSyncTimer = 0;
   private authClient!: AuthoritativeRoomClient;
   private lastServerRoomPhase: 'lobby' | 'fighting' | 'ended' = 'lobby';
+  private lastServerConnectionStatus: AuthRoomSnapshot['status'] = 'idle';
   private voiceChat!: RoomVoiceChat;
   private readonly activeRemoteIds = new Set<string>();
   private remoteRigs = new Map<string, FighterRig>();
@@ -3049,6 +3050,13 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    const previousConnectionStatus = this.lastServerConnectionStatus;
+    this.lastServerConnectionStatus = srv.status;
+    if (this.mode === 'server_arena' && srv.status === 'reconnecting' && previousConnectionStatus !== 'reconnecting') {
+      this.triggerCallout('RECONNECTING');
+    } else if (this.mode === 'server_arena' && srv.connected && previousConnectionStatus === 'reconnecting') {
+      this.triggerCallout('CONNECTION RESTORED');
+    }
     if (this.mode === 'server_arena' && !srv.connected &&
         (srv.status === 'disconnected' || srv.status === 'error')) {
       this.leaveServerRoom();

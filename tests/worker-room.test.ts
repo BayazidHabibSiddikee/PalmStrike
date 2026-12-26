@@ -131,3 +131,92 @@ test('Royale records one surviving winner across timeouts, persistence and dupli
     assert.deepEqual(result.players.map((f: any) => f.outcome), ['loss', 'win', 'loss']);
   }
 });
+
+test('Worker reserves interrupted fighters across persistence and rotates reconnect credentials', async () => {
+  const { hub, room, clients, send } = fixture('1v1', 2);
+  const alarms: number[] = [];
+  hub.ctx = { waitUntil() {}, storage: { async setAlarm(time: number) { alarms.push(time); } } };
+  clients[0].resumeToken = 'a'.repeat(64);
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  const fighter = room.fighters.get('p0');
+  fighter.hp = 63;
+  fighter.inputX = 1;
+  fighter.blocking = true;
+  fighter.move = 'right_punch';
+  fighter.moveTimer = 0.2;
+  fighter.moveDur = 0.4;
+  fighter.hitDone = false;
+  await hub.reserveClient(clients[0]);
+  assert.equal(fighter.inputX, 0);
+  assert.equal(fighter.blocking, false);
+  assert.equal(fighter.move, 'right_punch');
+  assert.equal(fighter.moveTimer, 0.2);
+  assert.equal(fighter.hitDone, true);
+  assert.equal(room.clients.has('p0'), false);
+  assert.equal(room.reservations.has('p0'), true);
+  assert.equal(alarms.length, 1);
+
+  const restored = api.restoreRoom(JSON.parse(JSON.stringify(api.serializeRoom(room))));
+  assert.equal(restored.reservations.get('p0').conn.resumeToken, 'a'.repeat(64));
+  assert.equal(restored.fighters.get('p0').hp, 63);
+  hub.room = restored;
+  hub.ctx.getWebSockets = () => [{
+    readyState: 1,
+    deserializeAttachment: () => ({ id: 'p1', name: 'Player 1', spectator: false }),
+    send() {},
+  }];
+  await hub.restoreLiveConnections();
+  assert.equal(restored.fighters.has('p0'), true);
+  assert.equal(restored.hostId, 'p0');
+  hub.restoreLiveConnections = async () => {};
+  hub.persistRoom = async () => {};
+  hub.updateDirectory = async () => {};
+  hub.removeFromDirectory = async () => {};
+
+  const messages: any[] = [];
+  const server = { readyState: 1, serializeAttachment() {}, send(raw: string) { messages.push(JSON.parse(raw)); } };
+  hub.ctx.acceptWebSocket = () => {};
+  const originalPair = (globalThis as any).WebSocketPair;
+  const originalResponse = globalThis.Response;
+  (globalThis as any).WebSocketPair = class { 0 = {}; 1 = server; };
+  (globalThis as any).Response = class extends originalResponse {
+    constructor(body: any, init: any) {
+      if (init?.status === 101) return { status: 101, headers: new Headers(init.headers) } as any;
+      super(body, init);
+    }
+  };
+  try {
+    const request = (token: string) => new Request('https://unit.test/ws/arena?action=join&room=ABC123', {
+      headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': 'ps-resume.' + token },
+    });
+    assert.equal((await hub.fetch(request('b'.repeat(64)))).status, 403);
+    assert.equal((await hub.fetch(request(''))).status, 403);
+    const response = await hub.fetch(request('a'.repeat(64)));
+    assert.equal(response.status, 101);
+    assert.equal(messages[0].selfId, 'p0');
+    assert.notEqual(messages[0].resumeToken, 'a'.repeat(64));
+    assert.equal(restored.fighters.get('p0').hp, 63);
+    assert.equal(restored.reservations.size, 0);
+    assert.equal((await hub.fetch(request('a'.repeat(64)))).status, 403);
+  } finally {
+    (globalThis as any).WebSocketPair = originalPair;
+    globalThis.Response = originalResponse;
+  }
+});
+
+test('Worker expires a reserved fighter and resolves the forfeit', async () => {
+  const { hub, room, clients, send } = fixture('1v1', 2);
+  hub.ctx = { waitUntil() {}, storage: { async setAlarm() {} } };
+  clients[0].resumeToken = 'c'.repeat(64);
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  await hub.reserveClient(clients[0]);
+  room.reservations.get('p0').expiresAt = 0;
+  hub.ready = Promise.resolve();
+  hub.restoreLiveConnections = async () => {};
+  await hub.alarm();
+  assert.equal(room.fighters.has('p0'), false);
+  assert.equal(room.phase, 'ended');
+  assert.match(room.winnerText, /FORFEIT/);
+});
