@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMHumanoidLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
-import { hasCompleteLimbTracks, retargetAnimationClipToVrm } from '../src/vrmRetargeter.ts';
+import { hasCompleteLimbTracks, retargetAnimationClipToVrm, VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 
 test('release unarmed motions bind and extend on every bundled VRM 0.x skeleton', async () => {
   const bytes = readFileSync(new URL('../public/animations/unarmed-cc0.glb', import.meta.url));
@@ -44,5 +44,24 @@ test('release unarmed motions bind and extend on every bundled VRM 0.x skeleton'
       action.stop();
       mixer.uncacheRoot(vrm.humanoid.normalizedHumanBonesRoot);
     }
+    const rig = new VrmSkeletalRetargeter(vrm);
+    rig.update(1 / 60, 'walk', 0, 0.6, 0, 1);
+    const walk = retargetAnimationClipToVrm(source.animations.find(clip => clip.name === 'walk')!, vrm,
+      { sourceRig: source.scene });
+    const mixer = new THREE.AnimationMixer(vrm.humanoid.normalizedHumanBonesRoot);
+    mixer.clipAction(walk).play();
+    mixer.update(walk.duration * 0.25);
+    const leg = vrm.humanoid.getNormalizedBoneNode('leftUpperLeg')!;
+    const legRotation = leg.quaternion.clone();
+    rig.applyIdleGuard(1);
+    assert.ok(leg.quaternion.angleTo(legRotation) < 1e-6, model.name + ' guard preserves gait');
+    const hip = vrm.humanoid.getNormalizedBoneNode('hips')!.getWorldPosition(new THREE.Vector3());
+    for (const side of ['leftHand', 'rightHand'] as const) {
+      const hand = vrm.humanoid.getNormalizedBoneNode(side)!.getWorldPosition(new THREE.Vector3());
+      assert.ok(hand.y - hip.y > 0.25, model.name + ' ' + side + ' stays in guard');
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(vrm.humanoid.normalizedHumanBonesRoot);
+    rig.dispose();
   }
 });

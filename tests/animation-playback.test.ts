@@ -45,6 +45,8 @@ test('unarmed states select supplied punches and bundled footwork', () => {
 test('cleared motions play when preferred unarmed assets are absent and yield when available', () => {
   assert.equal(unarmedFallbackMotion('walk', 0.9, 0, 1), 'cc0:run');
   assert.equal(unarmedFallbackMotion('walk', 0.4, 0, 1), 'cc0:walk');
+  assert.equal(unarmedFallbackMotion('walk', 0.4, 0, -1), 'cc0:backward');
+  assert.equal(unarmedFallbackMotion('walk', 0.4, 0.8, -0.3), '');
   assert.equal(unarmedFallbackMotion('walk', 0.4, 1, 0), '');
   assert.equal(unarmedFallbackMotion('heavy_strike', 0, 0, 0), 'cc0:right_hook');
   assert.equal(unarmedFallbackMotion('guard_break', 0, 0, 0), 'cc0:knockback');
@@ -65,6 +67,31 @@ test('cleared motions play when preferred unarmed assets are absent and yield wh
   avatar.updateIncludedMotion(0.2, 'idle', 0, 0, 'hand_combat', 0, 0);
   assert.equal(avatar.activeMotion, 'brawl:unarmed_idle');
   assert.equal(root.position.x, 2);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+});
+
+test('backward gait reverses a separate action and crossfades into forward movement', () => {
+  const root = new THREE.Group();
+  const mixer = new THREE.AnimationMixer(root);
+  const clip = new THREE.AnimationClip('walk', 1, [
+    new THREE.NumberKeyframeTrack('.position[x]', [0, 0.5, 1], [0, 1, 0]),
+  ]);
+  const forward = mixer.clipAction(clip);
+  const backward = mixer.clipAction(clip.clone());
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+    motionMixer: mixer, motionActions: new Map([['cc0:walk', forward], ['cc0:backward', backward]]),
+    loadedPackMotions: new Set(['hand_combat']), packRetries: new Map(), activeMotion: '',
+  });
+  avatar.updateIncludedMotion(0.1, 'walk', 0, 0.5, 'hand_combat', 0, -1);
+  assert.equal(avatar.activeMotion, 'cc0:backward');
+  assert.ok(backward.time < 1 && backward.time > 0.7);
+  const time = backward.time;
+  avatar.updateIncludedMotion(0.05, 'walk', 0, 0.5, 'hand_combat', 0, -1);
+  assert.ok(backward.time < time);
+  avatar.updateIncludedMotion(0.08, 'walk', 0, 0.5, 'hand_combat', 0, 1);
+  assert.equal(avatar.activeMotion, 'cc0:walk');
+  assert.ok(forward.getEffectiveWeight() > 0 && backward.getEffectiveWeight() > 0);
   mixer.stopAllAction();
   mixer.uncacheRoot(root);
 });
@@ -92,6 +119,12 @@ test('release-cleared idle retains the fighting guard overlay', () => {
   });
   avatar.update(1 / 60, 'idle', 0, 0, null, 'hand_combat');
   assert.deepEqual(weights, [0.7]);
+  for (const motion of ['cc0:walk', 'cc0:run', 'cc0:backward']) {
+    avatar.activeMotion = motion;
+    avatar.motionActions.set(motion, { isRunning: () => true, getEffectiveWeight: () => 0.8 });
+    avatar.update(1 / 60, 'walk', 0, 0.5, null, 'hand_combat');
+  }
+  assert.deepEqual(weights, [0.7, 0.8, 0.8, 0.8]);
 });
 
 test('camera IK moves only the selected arm and releases smoothly after tracking loss', () => {

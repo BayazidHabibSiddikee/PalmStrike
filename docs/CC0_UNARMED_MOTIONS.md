@@ -22,3 +22,6 @@ The script requires the `unzip` command. Omit `--check` to regenerate.
 These clips are used for unarmed states when the preferred supplied motion is
 unavailable. The procedural pose remains available while loading or on failure.
 The hook's peak extension is mapped to the simulation's strike contact phase.
+Backward movement uses a separate reversed walking action so it can crossfade
+with forward movement. A guard overlay keeps both hands raised during the
+cleared idle and locomotion clips while preserving their leg animation.

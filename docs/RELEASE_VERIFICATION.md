@@ -313,3 +313,11 @@ The VRM 1.0 retargeting checks cover both new clips. The pack reproduced
 byte-for-byte from the pinned archive. All 393 tests, lint, build, bundle
 budget and Worker syntax checks passed. The staged server served the updated
 pack. Five pending assets remain excluded from the staged release.
+
+## Guarded locomotion
+
+Cleared walking and running clips now retain the fighting guard. Backward
+movement crossfades through a separate reversed walking action. Tests verify
+guard height and unchanged leg rotations on all four bundled VRM 0.x models.
+All 394 tests and the build checks passed. Chromium completed the four keyboard
+training drills against the staged build without camera access.

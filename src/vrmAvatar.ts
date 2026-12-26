@@ -37,6 +37,7 @@ export function unarmedFallbackMotion(state: VrmAnimState, speed: number, moveX:
   if (state === 'walk' && moveZ > 0.16 && Math.abs(moveZ) >= Math.abs(moveX)) {
     return speed > 0.76 ? 'cc0:run' : 'cc0:walk';
   }
+  if (state === 'walk' && moveZ < -0.16 && Math.abs(moveZ) >= Math.abs(moveX)) return 'cc0:backward';
   if (state === 'left_punch' || state === 'right_punch' || state === 'hit' ||
       state === 'ko' || state === 'get_up') return 'cc0:' + state;
   if (state === 'heavy_strike') return 'cc0:right_hook';
@@ -428,7 +429,7 @@ export class VrmAvatarController {
     this.grounding.resetScene();
     this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ, boss);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
-    const idle = this.activeMotion === 'brawl:unarmed_idle' || this.activeMotion === 'cc0:idle'
+    const idle = ['brawl:unarmed_idle', 'cc0:idle', 'cc0:walk', 'cc0:run', 'cc0:backward'].includes(this.activeMotion)
       ? this.motionActions.get(this.activeMotion) : undefined;
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());
     const cinematic = animState === 'ko' || animState === 'get_up' || animState === 'victory';
@@ -513,7 +514,7 @@ export class VrmAvatarController {
     const action = motion ? this.motionActions.get(motion) : undefined;
     const loopedMotion = !!motion && (
       ['idle', 'walk', 'run', 'brawl:standing_block_idle'].includes(motion) ||
-      ['cc0:idle', 'cc0:walk', 'cc0:run'].includes(motion) ||
+      ['cc0:idle', 'cc0:walk', 'cc0:run', 'cc0:backward'].includes(motion) ||
       motion.startsWith('capoeira:ginga_') ||
       motion.startsWith('brawl:unarmed_') && /_(idle|walk_forward|walk_back|run_forward|run_back)$/.test(motion) ||
       motion.startsWith('sword:') && /_(idle|walk|run|strafe)(_variant_\d+)?$/.test(motion)
@@ -523,7 +524,10 @@ export class VrmAvatarController {
       // A returning loop may still contribute to the current pose. Preserve
       // its phase while it fades back in after an interrupted transition.
       if (loopedMotion && action.isScheduled() && action.getEffectiveWeight() > 0) action.paused = false;
-      else action.reset();
+      else {
+        action.reset();
+        if (motion === 'cc0:backward') action.time = action.getClip().duration;
+      }
       action.enabled = true;
       action.setEffectiveTimeScale(1);
       action.setLoop(loopedMotion ? THREE.LoopRepeat : THREE.LoopOnce, loopedMotion ? Infinity : 1);
@@ -547,7 +551,8 @@ export class VrmAvatarController {
       const phase = motion === 'cc0:right_hook' ? hookPlaybackPhase(progress) : Math.min(1, Math.max(0, progress));
       action.time = phase * action.getClip().duration;
     } else if (action) {
-      action.setEffectiveTimeScale(moveSpeed > 0.05 ? 0.72 + Math.min(1.2, moveSpeed) * 0.32 : 1);
+      const rate = moveSpeed > 0.05 ? 0.72 + Math.min(1.2, moveSpeed) * 0.32 : 1;
+      action.setEffectiveTimeScale(motion === 'cc0:backward' ? -rate : rate);
     }
     this.activeMotionState = animState;
     this.lastMotionProgress = progress;
@@ -605,6 +610,12 @@ export class VrmAvatarController {
         const action = this.motionMixer.clipAction(clip);
         action.enabled = true;
         this.motionActions.set(`${prefix}:${sourceKey}`, action);
+        if (prefix === 'cc0' && sourceKey === 'walk') {
+          // A separate action permits crossfading forward and reverse phases.
+          const reverse = this.motionMixer.clipAction(clip.clone());
+          reverse.enabled = true;
+          this.motionActions.set('cc0:backward', reverse);
+        }
         if (prefix === 'extra' && sourceKey === 'fist_fight_a') {
           // Isolate the second left-hand extension from the supplied combo.
           const segment = createUnarmedPunchSegment(source);
