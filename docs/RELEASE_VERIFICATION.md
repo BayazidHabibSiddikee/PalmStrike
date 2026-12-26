@@ -24,3 +24,16 @@ Before publishing, resolve the permission reviews described in
 `docs/DEPLOYMENT.md` and run the strict gate again. Review repository history
 separately before making it public. A passing inventory check alone does not
 authorize distribution.
+
+## Local feature branch verification
+
+At `4ac5e27`, the local feature branch passed lint, all 286 automated tests,
+the production build, the bundle budget and Worker syntax checks. The build
+still reports a large-chunk advisory. Voice recovery tests cover stalled
+requests, blocked playback and replacement tracks. Live voice service and
+physical microphone testing remain unverified.
+
+The remote repository's `main` was at `37f0f7c` and its
+`codex/full-combat-transformation` branch was at `333aca5` when checked.
+The local `feature/palmstrike-combat` branch was not present on the remote.
+No deployment or merge was performed.
