@@ -44,3 +44,19 @@ Audio is not saved by PalmStrike. Voice activity does not affect match results o
 ## Release verification
 
 Before releasing a fork, verify the deployed frontend and Worker point to the same room service and configure all four Worker secrets above. Automated build and syntax checks do not prove live microphone permissions, two-device voice, several simultaneous speakers, mute/unmute, or disconnect cleanup. Test those flows on separate devices and at least one network that restricts UDP.
+
+## Node server configuration
+
+The Node room server supports the same optional SFU signaling flow as the
+Worker. Set `REALTIME_SFU_APP_ID` and `REALTIME_SFU_BEARER_TOKEN` in the
+server process environment. For relay support, also set
+`REALTIME_TURN_KEY_ID` and `REALTIME_TURN_KEY_SECRET`. Keep these values on
+the server and out of source control. Without SFU configuration, voice requests
+return a configuration error. Without TURN configuration, the server returns
+STUN only and voice may fail on restrictive networks.
+
+Check `/api/health` for the two configuration flags. Each room member receives
+a private voice token over its room socket. The server limits publication and
+subscription to connected members of that room. Disconnecting revokes the
+member's voice sessions. Verify actual two-device audio, mute and leave behavior
+with configured credentials before release.

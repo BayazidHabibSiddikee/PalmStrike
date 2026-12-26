@@ -1,6 +1,7 @@
 import { productionResponseHeaders } from './server/responseHeaders.ts';
 import { FixedStepClock } from './server/fixedStepClock.ts';
 import { productionReadiness } from './server/productionReadiness.ts';
+import { RoomVoiceService, createVoiceTransport, voiceConfiguration, voiceIceServers } from './server/roomVoice.ts';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -94,6 +95,7 @@ interface ClientConn {
   messageWindowStartedAt: number;
   messageCount: number;
   resumeToken: string;
+  voiceToken: string;
 }
 
 interface ArenaRoom {
@@ -659,10 +661,36 @@ async function main(): Promise<void> {
   app.use(express.json({ limit: '32kb' }));
 
   const rooms = new Map<string, ArenaRoom>();
+  const voice = new RoomVoiceService(createVoiceTransport(process.env), () => voiceIceServers(process.env));
   let clientSeq = 1;
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.json({ ok: true, rooms: rooms.size, voice: voiceConfiguration(process.env) });
+  });
+
+  app.post('/api/voice/:room/:action', async (req, res) => {
+    const room = rooms.get(String(req.params.room).toUpperCase());
+    const body = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {};
+    const member = room?.clients.get(typeof body.playerId === 'string' ? body.playerId : '');
+    if (!room || !member || member.spectator || typeof body.voiceToken !== 'string' ||
+      body.voiceToken !== member.voiceToken) {
+      res.status(403).json({ error: 'Voice access is not authorized for this room member.' });
+      return;
+    }
+    const action = String(req.params.action);
+    if (room.phase === 'ended' && action !== 'leave') {
+      res.status(409).json({ error: 'This room is no longer active.' });
+      return;
+    }
+    if (!voiceConfiguration(process.env).sfuConfigured && action !== 'leave') {
+      res.status(503).json({ error: 'Voice chat is not configured on the room server.' });
+      return;
+    }
+    const result = await voice.handle(member, action, body,
+      () => rooms.get(room.code) === room && room.clients.get(member.id) === member &&
+        (room.phase !== 'ended' || action === 'leave'),
+      () => room.clients.values());
+    res.status(result.status).json(result.data);
   });
 
   app.get('/api/ready', (_req, res) => {
@@ -702,6 +730,7 @@ async function main(): Promise<void> {
     if (!conn.roomCode) return;
     const room = rooms.get(conn.roomCode);
     conn.roomCode = null;
+    voice.release(conn);
     if (!room) return;
 
     room.clients.delete(conn.id);
@@ -736,6 +765,9 @@ async function main(): Promise<void> {
         room.winnerText = winner ? 'TEAM ' + winner.toUpperCase() + ' WINS BY FORFEIT' : 'DRAW MATCH!';
       }
     }
+    if (room.phase === 'ended') {
+      for (const member of room.clients.values()) voice.release(member);
+    }
     if (room.phase === 'ended' && room.fighters.size >= 2 && room.rematchVotes.size >= room.fighters.size) {
       startRoomMatch(room);
     }
@@ -755,6 +787,7 @@ async function main(): Promise<void> {
     fighter.strongGuard = false;
     // Suppress pending hits without resetting recovery or attack cooldowns.
     fighter.hitDone = true;
+    voice.release(conn);
     room.clients.delete(conn.id);
     room.reservations.set(conn.id, { conn, expiresAt: Date.now() + 15000 });
     broadcastRoom(room);
@@ -771,6 +804,7 @@ async function main(): Promise<void> {
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
       resumeToken: randomBytes(32).toString('hex'),
+      voiceToken: randomBytes(32).toString('hex'),
     };
 
     const handleMessage = (raw: unknown) => {
@@ -919,6 +953,7 @@ async function main(): Promise<void> {
             roomCode: room.code,
             team,
             resumeToken: asSpectator ? '' : conn.resumeToken,
+            voiceToken: asSpectator ? '' : conn.voiceToken,
           }),
         );
         broadcastRoom(room);
@@ -1079,6 +1114,7 @@ async function main(): Promise<void> {
         conn.roomCode = room.code;
         conn.name = previous.name;
         conn.styleId = previous.styleId;
+        voice.release(previous);
         previous.roomCode = null;
         if (active) previous.ws.close(4001, 'Session resumed elsewhere');
         room.clients.set(conn.id, conn);
@@ -1089,7 +1125,7 @@ async function main(): Promise<void> {
         fighter.strongGuard = false;
         fighter.hitDone = true;
         ws.send(JSON.stringify({ type: 'joined', selfId: conn.id, roomCode: room.code,
-          team: fighter.team, resumeToken: conn.resumeToken }));
+          team: fighter.team, resumeToken: conn.resumeToken, voiceToken: conn.voiceToken }));
         broadcastRoom(room);
       }
     } else if (action === 'create' || action === 'join') {
@@ -1115,6 +1151,9 @@ async function main(): Promise<void> {
       const previousPhase = room.phase;
       for (let i = 0; i < steps; i++) stepRoom(room, 0.05);
       // Send one snapshot per callback even when recovering several ticks.
+      if (room.phase === 'ended' && previousPhase !== 'ended') {
+        for (const member of room.clients.values()) voice.release(member);
+      }
       if (room.phase === 'fighting' || room.phase !== previousPhase) {
         broadcastRoom(room);
       }
