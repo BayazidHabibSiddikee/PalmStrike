@@ -110,6 +110,7 @@ jobs:
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-microphone-settings-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-microphone-test.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-graphics-quality-browser.cjs
+              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-visual-comfort.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-vrm-studio.cjs
               PALMSTRIKE_CAPTURE_DOWNLOADS_IN_PAGE=1 NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-workbench.cjs
               exit 0

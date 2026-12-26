@@ -4902,6 +4902,26 @@ canvas {
   }
 }
 
+/* Keep combat information visible while removing decorative HUD pulses. */
+html[data-visual-comfort="reduced"] .ps-danger-indicator.visible,
+html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp,
+html[data-visual-comfort="reduced"] .ps-callout-text.combo-hot,
+html[data-visual-comfort="reduced"] .ps-combo-box.pop,
+html[data-visual-comfort="reduced"] .ps-combo-box.flash .ps-combo-num,
+html[data-visual-comfort="reduced"] .ps-combo-box.flash .ps-combo-label,
+html[data-visual-comfort="reduced"] .ps-custom-prog-pill {
+  animation: none;
+}
+
+html[data-visual-comfort="reduced"] .ps-damage-vignette {
+  background: radial-gradient(circle at center, transparent 55%, rgba(215, 38, 28, 0.28) 100%);
+  transition: none;
+}
+
+html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
+  box-shadow: inset 0 0 45px rgba(210, 42, 32, 0.2);
+}
+
 .ps-local-p2-hint {
   display: block;
   margin-top: 3px;

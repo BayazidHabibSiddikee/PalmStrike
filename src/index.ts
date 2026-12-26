@@ -8,6 +8,7 @@ import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { graphicsProfile, readGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
+import { readVisualComfort, reduceVisuals, saveVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
@@ -173,6 +174,9 @@ class PalmStrikeScript extends xb.Script {
   private hitsBlocked = 0;
   private hitstopTimer = 0;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private visualComfort = readVisualComfort();
+  private visualsReduced = false;
+  private readonly onReducedMotionChange = () => this.updateVisualComfort();
   private shakeIntensity = 0;
   private simTime = 0;
   private lastFrameMs = 0;
@@ -374,7 +378,15 @@ class PalmStrikeScript extends xb.Script {
   private onVisibilityBound = () => { if (document.hidden) this.handleBlur(); };
   private onPointerDownBound = () => this.sound?.unlock();
 
+  private updateVisualComfort(): void {
+    this.visualsReduced = reduceVisuals(this.visualComfort, this.reducedMotion.matches);
+    document.documentElement.dataset.visualComfort = this.visualsReduced ? 'reduced' : 'standard';
+    if (this.visualsReduced) this.handTrails?.clear();
+  }
+
   init() {
+    this.updateVisualComfort();
+    this.reducedMotion.addEventListener('change', this.onReducedMotionChange);
     this.sound = new SoundEngine(
       this.save.muted,
       this.save.sfxVolume,
@@ -600,6 +612,11 @@ class PalmStrikeScript extends xb.Script {
         this.graphicsScale = 1;
         this.adaptiveResolution.reset();
         this.graphicsDirty = true;
+      },
+      onVisualComfortChange: (value) => {
+        this.visualComfort = value;
+        saveVisualComfort(value);
+        this.updateVisualComfort();
       },
       onToggleVoiceChat: () => {
         this.sound.unlock();
@@ -1131,10 +1148,9 @@ class PalmStrikeScript extends xb.Script {
                 : move === MoveType.STRONG_GUARD
                   ? 0xf7dc9b
                   : null;
-            this.handTrails?.setTrackedFrame(
-              { left, right, boostColor },
-              xb.core.camera,
-            );
+            if (!this.visualsReduced) {
+              this.handTrails?.setTrackedFrame({ left, right, boostColor }, xb.core.camera);
+            }
           },
           (gSnap) => {
             this.gestureLabel = gSnap.label;
@@ -4466,7 +4482,7 @@ class PalmStrikeScript extends xb.Script {
 
   private updateCamera(dt: number): void {
     const cam = xb.core.camera;
-    const effects = cameraEffects(this.reducedMotion.matches, this.shakeIntensity, this.camZoomBoost);
+    const effects = cameraEffects(this.visualsReduced, this.shakeIntensity, this.camZoomBoost);
     const damp = 1 - Math.exp(-6.5 * dt);
     let duelView = false;
     const aspect = cam instanceof THREE.PerspectiveCamera ? cam.aspect : 1.6;
@@ -4477,7 +4493,7 @@ class PalmStrikeScript extends xb.Script {
       const span = Math.max(2.1, this.playerPos.distanceTo(this.enemyPos));
       const mode: string =
         this.replayCameraAngle === 'director'
-          ? this.replayDirectorMode
+          ? (effects.cinematicMotion ? this.replayDirectorMode : 'neutral')
           : this.replayCameraAngle;
 
       if (mode === 'low_hero' || mode === 'push_p1') {
@@ -4537,7 +4553,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerPos.z + Math.cos(orbitA) * radius,
       );
       this._camLook.set(this.playerPos.x, 2.05, this.playerPos.z);
-    } else if (this.bossCutsceneTimer > 0) {
+    } else if (this.bossCutsceneTimer > 0 && effects.cinematicMotion) {
       // Dramatic low-angle push-in onto Boss Vaelor entering Phase 2
       this._camTarget.set(this.enemyPos.x + 2.4, 1.85, this.enemyPos.z + 2.6);
       this._camLook.set(this.enemyPos.x, 1.45, this.enemyPos.z);
@@ -4601,6 +4617,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private launchVictoryFirework(openingSalvo: boolean): void {
+    if (this.visualsReduced) return;
     const palettes = [
       [0xf7dc9b, 0xffbe55, 0xff6e4a], // Gold & ember
       [0x5fb8ff, 0xa8e0ff, 0xf7dc9b], // Azure & gold
@@ -4772,6 +4789,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   dispose() {
+    this.reducedMotion.removeEventListener('change', this.onReducedMotionChange);
     this.releaseContextRecovery?.();
     this.vrmSelection.p1++;
     this.vrmSelection.p2++;

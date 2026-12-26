@@ -2,6 +2,7 @@ import { readCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { MicrophoneTest } from './input/microphoneTest.ts';
 import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
+import { readVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
@@ -62,6 +63,7 @@ export interface HudCallbacks {
   onCameraDeviceChange: (id: string) => void;
   onMicrophoneDeviceChange: (id: string) => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
+  onVisualComfortChange: (value: VisualComfort) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
   getVoiceChatState: () => VoiceChatUiState;
@@ -1390,6 +1392,12 @@ export class GameHUD {
               </select>
             </div>
             <p id="ps-graphics-profile" role="status">Graphics profile pending</p>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-visual-comfort"><strong>Visual comfort</strong><span>Reduce camera shake and decorative effects. System motion preferences always apply.</span></label>
+              <select id="ps-visual-comfort" class="ps-camera-device-select">
+                <option value="system">Follow system</option><option value="reduced">Reduced effects</option>
+              </select>
+            </div>
             <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
             <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
           </section>
@@ -1539,6 +1547,12 @@ export class GameHUD {
     });
     this.rendererPerformanceEl = this.settingsEl.querySelector('#ps-renderer-performance')!;
     const graphicsQuality = this.settingsEl.querySelector<HTMLSelectElement>('#ps-graphics-quality')!;
+    const visualComfort = this.settingsEl.querySelector<HTMLSelectElement>('#ps-visual-comfort')!;
+    visualComfort.value = readVisualComfort();
+    visualComfort.addEventListener('change', () => {
+      const value = visualComfort.value;
+      if (value === 'system' || value === 'reduced') this.callbacks.onVisualComfortChange(value);
+    });
     graphicsQuality.value = readGraphicsQuality();
     graphicsQuality.addEventListener('change', () => {
       const quality = graphicsQuality.value;
@@ -1634,6 +1648,8 @@ export class GameHUD {
       this.callbacks.onAmbianceVolumeChange(0.45);
       graphicsQuality.value = 'auto';
       this.callbacks.onGraphicsQualityChange('auto');
+      visualComfort.value = 'system';
+      this.callbacks.onVisualComfortChange('system');
       if (this.lastSnapCache?.save.muted) this.callbacks.onToggleMute();
     });
     this.calWizardBtn.addEventListener('click', () => this.startCalibrationWizard());
