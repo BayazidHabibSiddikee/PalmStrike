@@ -72,3 +72,11 @@ Worker syntax passed. Tests exercise held unarmed clip poses alongside
 procedural updates on all four bundled VRM skeletons. Production Chromium
 camera startup passed using a synthetic camera. Physical tracking and visual
 animation quality still require representative-device playtesting.
+
+## Opponent timing verification
+
+At `080da2f`, lint, 305 tests, the production build, bundle budget and
+Worker syntax passed. Seeded tests cover combo spacing and delayed reactions
+to observed misses, including short strikes that finish before the reaction
+delay. Counters retain their telegraph and expire after the observation window.
+Human playtesting is still needed to assess difficulty and feel.
