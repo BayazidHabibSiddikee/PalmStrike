@@ -46,10 +46,10 @@
       "status": "documented",
       "evidence": "public/audio/blades/License.txt; docs/ASSET_CATALOG.md."
     },
-    "favicon.ico": {
-      "sha256": "da7a274243b7767e7236a225d4b4409fd7ace96c2f75437334b48ee553f1f1a3",
-      "status": "pending",
-      "evidence": "Source and release permission need review."
+    "favicon.svg": {
+      "sha256": "101fbbd6290866b1ffebe576249125da4ae99839b56dc3bab1c33c71bb2122a7",
+      "status": "documented",
+      "evidence": "Original PalmStrike artwork created in public/favicon.svg."
     },
     "fonts/OFL-Cinzel.txt": {
       "sha256": "f5a242cf68ad6ebd0603b3359a74c593ca080318a681035be5296ba2c6b04ae6",
