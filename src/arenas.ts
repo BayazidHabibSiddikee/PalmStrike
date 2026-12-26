@@ -4,6 +4,7 @@ import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
 import { mergeStaticScene } from './game/mergeStaticScene.ts';
+import { createEvergreenCrown } from './game/evergreenCrown.ts';
 
 export interface ArenaPortal {
   targetArena: ArenaId;
@@ -363,15 +364,8 @@ export function buildArenaEnvironment(
     const trunkMesh = new THREE.InstancedMesh(
       trackGeo(new THREE.CylinderGeometry(0.1, 0.18, 2.2, 7)), woodMat, pineCount,
     );
-    const foliageMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }));
-    const crown = trackGeo(new THREE.ConeGeometry(1.32, 2.65, 17, 3, true));
-    const tips = crown.getAttribute('position');
-    for (let i = 0; i < tips.count; i++) {
-      const a = Math.atan2(tips.getX(i), tips.getZ(i));
-      const width = 0.94 + Math.sin(7 * a) * 0.18 + Math.sin(4 * a) * 0.1;
-      tips.setXYZ(i, tips.getX(i) * width, tips.getY(i) + Math.sin(a * 6) * 0.14, tips.getZ(i) * width);
-    }
-    crown.computeVertexNormals();
+    const foliageMat = trackMat(new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, vertexColors: true }));
+    const crown = trackGeo(createEvergreenCrown());
     foliageMat.side = THREE.DoubleSide;
     const crownMesh = new THREE.InstancedMesh(crown, foliageMat, pineCount * 3);
     let seed = 4186;
