@@ -2684,6 +2684,7 @@ export class GameHUD {
     const aiLabelMap: Record<AIState, string> = {
       [AIState.IDLE]: 'STANCE',
       [AIState.APPROACH]: 'CLOSING IN',
+      [AIState.RETREAT]: 'CREATING SPACE',
       [AIState.OBSERVE]: 'READING YOU',
       [AIState.TELEGRAPH]: 'WINDUP!',
       [AIState.ATTACK]: 'STRIKING',

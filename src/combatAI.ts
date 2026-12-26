@@ -307,21 +307,34 @@ export class CombatAI {
       desiredAdvance = -0.35;
     }
 
+    // Stop backing away once the fighters have regained useful spacing.
+    if (this.state === AIState.RETREAT && distance >= 1.9) this.stateTimer = this.stateDuration;
     if (this.stateTimer >= this.stateDuration) {
       this.stateTimer = 0;
       this.attackExecuted = false;
 
       if (this.state === AIState.DODGE) {
-        // The sidestep creates a readable counter opportunity, but the follow-up
-        // still has a normal telegraph and can be interrupted by a hit.
-        this.state = AIState.TELEGRAPH;
-        this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
-        this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 &&
-          this.random() < Math.min(0.55, 0.12 + tacticalLevel * 0.12) * personality.attack
-          ? 1
-          : 0;
-        this.stateDuration = Math.max(0.24, (0.38 - tacticalLevel * 0.035) / speedMult);
-        triggerTelegraphAudio = true;
+        if (distance > 2.65) {
+          this.state = AIState.APPROACH;
+          this.currentMove = MoveType.NONE;
+          this.comboAttacksRemaining = 0;
+          this.stateDuration = 0.4;
+        } else if (distance < 1.35) {
+          this.state = AIState.RETREAT;
+          this.currentMove = MoveType.NONE;
+          this.comboAttacksRemaining = 0;
+          this.stateDuration = 0.4;
+        } else {
+          // A nearby opponent creates a counter opportunity with a normal telegraph.
+          this.state = AIState.TELEGRAPH;
+          this.currentMove = this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+          this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 &&
+            this.random() < Math.min(0.55, 0.12 + tacticalLevel * 0.12) * personality.attack
+            ? 1
+            : 0;
+          this.stateDuration = Math.max(0.24, (0.38 - tacticalLevel * 0.035) / speedMult);
+          triggerTelegraphAudio = true;
+        }
       } else if (this.state === AIState.TELEGRAPH) {
         this.state = AIState.ATTACK;
         this.stateDuration = (this.currentMove === MoveType.HEAVY_STRIKE ? 0.46 : 0.34) / (0.85 + speedFactor * 0.15);
@@ -346,6 +359,10 @@ export class CombatAI {
         if (distance > 2.65) {
           this.state = AIState.APPROACH;
           this.stateDuration = 0.55;
+          this.currentMove = MoveType.NONE;
+        } else if (!isTrainingMode && distance < 1.35) {
+          this.state = AIState.RETREAT;
+          this.stateDuration = 0.4;
           this.currentMove = MoveType.NONE;
         } else if (
           !isTrainingMode &&
@@ -414,8 +431,10 @@ export class CombatAI {
           ? 1
           : this.state === AIState.ATTACK || this.state === AIState.SPECIAL
             ? 0.2
-            : this.state === AIState.RECOVER
-              ? -0.25
+          : this.state === AIState.RECOVER
+            ? -0.25
+            : this.state === AIState.RETREAT
+              ? -0.8
               : desiredAdvance * 0.3,
       triggerTelegraphAudio,
       executeAttack,

@@ -39,6 +39,7 @@ export enum GamePhase {
 export enum AIState {
   IDLE = 'idle',
   APPROACH = 'approach',
+  RETREAT = 'retreat',
   OBSERVE = 'observe',
   TELEGRAPH = 'telegraph',
   ATTACK = 'attack',

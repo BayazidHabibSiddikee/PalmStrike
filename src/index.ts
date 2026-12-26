@@ -4008,7 +4008,7 @@ class PalmStrikeScript extends xb.Script {
       } else {
         const p = decision.stateElapsed / decision.stateDuration;
         let anim: typeof this.enemyAnimState = 'idle';
-        if (decision.state === AIState.APPROACH || decision.state === AIState.RECOVER) anim = 'walk';
+        if (decision.state === AIState.APPROACH || decision.state === AIState.RETREAT || decision.state === AIState.RECOVER) anim = 'walk';
         else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
         else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
