@@ -1015,6 +1015,21 @@ export class VrmSkeletalRetargeter {
  * Retargets an external glTF/Three.js skeletal AnimationClip onto a loaded VRM's
  * normalized humanoid rig by matching standard Mixamo / glTF / VRM bone naming patterns.
  */
+/** Reject partial full-body clips so the procedural pose can take over. */
+export function hasCompleteLimbTracks(clip: THREE.AnimationClip, vrm: VRM): boolean {
+  if (!Number.isFinite(clip.duration) || clip.duration <= 0) return false;
+  const tracks = new Map(clip.tracks.map(track => [track.name, track]));
+  for (const side of ['left', 'right'] as const) {
+    for (const joint of ['UpperArm', 'LowerArm', 'UpperLeg', 'LowerLeg'] as const) {
+      const node = vrm.humanoid.getNormalizedBoneNode(`${side}${joint}`);
+      const track = node && tracks.get(node.name + '.quaternion');
+      if (!(track instanceof THREE.QuaternionKeyframeTrack) || track.times.length < 2 ||
+          !track.times.every(Number.isFinite) || !track.values.every(Number.isFinite)) return false;
+    }
+  }
+  return true;
+}
+
 export function retargetAnimationClipToVrm(
   clip: THREE.AnimationClip,
   vrm: VRM,

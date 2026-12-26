@@ -215,13 +215,20 @@ test('extras still play when a companion pack fails and disposal stops the mixer
   const libraries = VrmAvatarController['motionLibraries'];
   const extras = await loadMotion('combat-extras');
   const root = new THREE.Group();
-  const hips = new THREE.Group();
-  hips.name = 'hips';
-  root.add(hips);
+  const bones = new Map<string, THREE.Group>();
   const mixer = new THREE.AnimationMixer(root);
   let disposals = 0;
   const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
-    vrm: { scene: root, humanoid: { getNormalizedBoneNode: (name: string) => name === 'hips' ? hips : null } },
+    vrm: { scene: root, humanoid: { getNormalizedBoneNode: (name: string) => {
+      let bone = bones.get(name);
+      if (!bone) {
+        bone = new THREE.Group();
+        bone.name = name;
+        root.add(bone);
+        bones.set(name, bone);
+      }
+      return bone;
+    } } },
     motionMixer: mixer, motionActions: new Map(), pendingPackMotions: new Map(), packRetries: new Map(),
     loadedPackMotions: new Set(), activeMotion: '', group: new THREE.Group(),
     retargeter: { dispose() { disposals++; } }, flashTargets: [],

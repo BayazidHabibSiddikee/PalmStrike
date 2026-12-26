@@ -23,6 +23,7 @@ import { withMotionLoadDeadline } from './game/motionLoadDeadline.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
 import {
   retargetAnimationClipToVrm,
+  hasCompleteLimbTracks,
   VrmRetargetStats,
   VrmSkeletalRetargeter,
 } from './vrmRetargeter.ts';
@@ -457,7 +458,7 @@ export class VrmAvatarController {
       );
       if (kickSource) {
         const kickClip = retargetAnimationClipToVrm(kickSource, this.vrm, { sourceRig: kickFbx });
-        if (kickClip.tracks.length > 0) this.motionActions.set('kick', this.motionMixer.clipAction(kickClip));
+        if (hasCompleteLimbTracks(kickClip, this.vrm)) this.motionActions.set('kick', this.motionMixer.clipAction(kickClip));
       }
     } catch {
       // Procedural locomotion remains active when the optional clip cannot load.
@@ -567,7 +568,7 @@ export class VrmAvatarController {
         // Both supplied slash takes lead with the right hand.
         const mirror = prefix === 'sword' && sourceKey === 'sword_and_shield_slash';
         const clip = retargetAnimationClipToVrm(source, this.vrm, { sourceRig: library.scene, mirror });
-        if (clip.tracks.length === 0) continue;
+        if (!hasCompleteLimbTracks(clip, this.vrm)) continue;
         const action = this.motionMixer.clipAction(clip);
         action.enabled = true;
         this.motionActions.set(`${prefix}:${sourceKey}`, action);
@@ -580,7 +581,7 @@ export class VrmAvatarController {
             const punch = retargetAnimationClipToVrm(segment, this.vrm, {
               sourceRig: library.scene, mirror: side === 'right',
             });
-            if (punch.tracks.length) this.motionActions.set(key, this.motionMixer.clipAction(punch));
+            if (hasCompleteLimbTracks(punch, this.vrm)) this.motionActions.set(key, this.motionMixer.clipAction(punch));
           }
         }
       }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMHumanoidLoaderPlugin, type VRM } from '@pixiv/three-vrm';
-import { retargetAnimationClipToVrm, VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
+import { hasCompleteLimbTracks, retargetAnimationClipToVrm, VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 
 // A minimal, generated VRM 1.0 humanoid. No third-party model is embedded.
 async function createVrm1Skeleton(): Promise<VRM> {
@@ -52,6 +52,14 @@ test('VRM 1.0 normalized humanoid accepts bundled locomotion and procedural fall
   const gait = source.animations.find(clip => clip.name.toLowerCase() === 'ginga_forward');
   assert.ok(gait);
   const clip = retargetAnimationClipToVrm(gait, vrm, { sourceRig: source.scene });
+  assert.equal(hasCompleteLimbTracks(clip, vrm), true);
+  const missingArm = clip.clone();
+  missingArm.tracks = missingArm.tracks.filter(track => !track.name.endsWith('leftLowerArm.quaternion'));
+  assert.equal(hasCompleteLimbTracks(missingArm, vrm), false);
+  const invalidLeg = clip.clone();
+  const legTrack = invalidLeg.tracks.find(track => track.name.endsWith('rightUpperLeg.quaternion'))!;
+  legTrack.values[0] = NaN;
+  assert.equal(hasCompleteLimbTracks(invalidLeg, vrm), false);
   for (const bone of ['leftUpperArm', 'rightUpperArm', 'leftUpperLeg', 'rightUpperLeg'] as const) {
     const node = rig.getBoneNode(bone);
     assert.ok(node, bone);
