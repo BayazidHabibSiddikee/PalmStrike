@@ -60,6 +60,30 @@ async function main() {
     await open();
     await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
     await page.locator('#ps-vrm-close').click();
+    // A corrupt saved rival must not prevent the real arena VRM fallback.
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('palmstrike_vrm_db_v1', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('vrm_slots', 'readwrite');
+        tx.objectStore('vrm_slots').put({ slot: 'p2', kind: 'file', fileName: 'broken.vrm', buffer: new ArrayBuffer(12), savedAt: Date.now() });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    const fallback = page.waitForResponse(response => response.url().endsWith('/vrm/dress-style.vrm') && response.ok());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await fallback;
+    await open();
+    await page.waitForFunction(() => {
+      const name = document.querySelector('#ps-vrm-p2-name')?.textContent?.trim();
+      return !!name && name !== 'Arena Champion';
+    }, null, { polling: 500 });
+    await page.locator('#ps-vrm-close').click();
     assert.deepEqual(errors, []);
     console.log('Chromium selected, restored and reset the bundled VRM:', selected);
   } finally {

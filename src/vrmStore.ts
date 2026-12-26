@@ -23,14 +23,28 @@ function openDb(): Promise<IDBDatabase> {
       return;
     }
     const req = indexedDB.open(DB_NAME, 1);
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
+    const timer = setTimeout(() => fail(new Error('Opening VRM storage timed out.')), 8000);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'slot' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Failed to open VRM store'));
+    req.onsuccess = () => {
+      if (settled) { req.result.close(); return; }
+      settled = true;
+      clearTimeout(timer);
+      resolve(req.result);
+    };
+    req.onblocked = () => fail(new Error('VRM storage is blocked by another tab.'));
+    req.onerror = () => fail(req.error ?? new Error('Failed to open VRM store'));
   });
 }
 
@@ -48,7 +62,10 @@ export class VrmPersistenceStore {
 
   private getDb(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = openDb().catch(error => {
+      this.dbPromise = openDb().then(db => {
+        db.onversionchange = () => { db.close(); this.dbPromise = null; };
+        return db;
+      }).catch(error => {
         this.dbPromise = null;
         throw error;
       });

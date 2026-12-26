@@ -99,7 +99,8 @@ import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { stableRunSeed, weaponStatAdjustment, WEAPONS, WEAPON_ORDER, type WeaponId } from './platform/weaponRegistry.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
-import { VrmPersistenceStore } from './vrmStore.ts';
+import { VrmPersistenceStore, type StoredVrmRecord } from './vrmStore.ts';
+import { restoreVrmSlot } from './game/restoreVrm.ts';
 import { BUNDLED_VRM_MODELS, isBundledVrmId } from './vrmLibrary.ts';
 import type { BundledVrmModel } from './vrmLibrary.ts';
 import { showStartupFailure } from './startupError.ts';
@@ -1361,51 +1362,25 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async restoreSavedVrms(): Promise<void> {
-    const { p1, p2 } = this.vrmSelection;
-    const [p1Rec, p2Rec] = await Promise.all([
-      this.vrmStore.loadSlot('p1'),
-      this.vrmStore.loadSlot('p2'),
-    ]);
-    let playerVrmRestored = false;
-    if (p1Rec && p1 === this.vrmSelection.p1) {
-      try {
-        const { VrmAvatarController } = await import('./vrmAvatar.ts');
-        const avatar =
-          p1Rec.kind === 'preset' && p1Rec.presetId
-            ? await VrmAvatarController.loadPreset(p1Rec.presetId)
-            : p1Rec.buffer
-              ? await VrmAvatarController.loadFromBuffer(p1Rec.buffer, p1Rec.fileName)
-              : null;
-        if (avatar) {
-          if (isBundledVrmId(p1Rec.bundledModelId)) avatar.info.bundledModelId = p1Rec.bundledModelId;
-          if (p1 === this.vrmSelection.p1) this.attachLoadedVrm('p1', avatar, true);
-          else avatar.dispose();
-          playerVrmRestored = true;
-        }
-      } catch {
-        // Ignore stale stored VRM
-      }
-    }
-    if (!playerVrmRestored && p1 === this.vrmSelection.p1) await this.loadDefaultPlayerVrm(p1);
-    if (p2 !== this.vrmSelection.p2) return;
-    if (p2Rec) {
-      try {
-        const { VrmAvatarController } = await import('./vrmAvatar.ts');
-        const avatar =
-          p2Rec.kind === 'preset' && p2Rec.presetId
-            ? await VrmAvatarController.loadPreset(p2Rec.presetId)
-            : p2Rec.buffer
-              ? await VrmAvatarController.loadFromBuffer(p2Rec.buffer, p2Rec.fileName)
-              : null;
-        if (avatar && isBundledVrmId(p2Rec.bundledModelId)) avatar.info.bundledModelId = p2Rec.bundledModelId;
-        if (avatar && p2 === this.vrmSelection.p2) this.attachLoadedVrm('p2', avatar, true);
-        else avatar?.dispose();
-      } catch {
-        // Ignore stale stored VRM
-      }
-    } else if (this.autoAiVrm && !this.p2CustomVrm) {
-      await this.syncArenaAiVrm(this.arenaId);
-    }
+    const selection = { ...this.vrmSelection };
+    const decode = async (record: StoredVrmRecord) => {
+      const { VrmAvatarController } = await import('./vrmAvatar.ts');
+      const avatar = record.kind === 'preset' && record.presetId
+        ? await VrmAvatarController.loadPreset(record.presetId)
+        : record.buffer ? await VrmAvatarController.loadFromBuffer(record.buffer, record.fileName) : null;
+      if (avatar && isBundledVrmId(record.bundledModelId)) avatar.info.bundledModelId = record.bundledModelId;
+      return avatar;
+    };
+    await Promise.all((['p1', 'p2'] as const).map(slot => restoreVrmSlot({
+      read: () => this.vrmStore.loadSlot(slot),
+      decode,
+      current: () => selection[slot] === this.vrmSelection[slot],
+      attach: avatar => { this.attachLoadedVrm(slot, avatar, true); this.pushHud(); },
+      fallback: async () => {
+        if (slot === 'p1') await this.loadDefaultPlayerVrm(selection.p1);
+        else if (this.autoAiVrm && !this.p2CustomVrm && !this.p2PinnedCustomVrm) await this.syncArenaAiVrm(this.arenaId);
+      },
+    })));
     this.pushHud();
   }
 

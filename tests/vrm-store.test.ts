@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import { VrmPersistenceStore } from '../src/vrmStore.ts';
 import { setImmediate } from 'node:timers/promises';
 
+test('blocked database opens fail promptly and close a late connection', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  let closed = 0;
+  let request: any;
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
+    open() {
+      request = { result: { close() { closed++; } } };
+      queueMicrotask(() => request.onblocked());
+      return request;
+    },
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'indexedDB', previous);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+  });
+  const store = new VrmPersistenceStore();
+  assert.equal(await store.loadSlot('p1'), null);
+  request.onsuccess();
+  assert.equal(closed, 1);
+});
+
 test('unavailable storage reports an unsaved VRM and permits later retries', async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
