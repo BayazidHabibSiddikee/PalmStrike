@@ -107,6 +107,7 @@ interface ArenaRoom {
   roundTimer: number;
   roundNumber: number;
   roundTransitionTimer: number;
+  roundDraw: boolean;
   redScore: number;
   blueScore: number;
   winnerText: string;
@@ -300,10 +301,12 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     if (room.roundTransitionTimer > 0) return;
     if (room.redScore >= 2 || room.blueScore >= 2) {
       room.phase = 'ended';
+      room.winnerId = [...room.fighters.values()].find(f => f.team === (room.redScore > room.blueScore ? 'red' : 'blue'))?.id ?? '';
       room.winnerText = room.redScore > room.blueScore ? 'PLAYER RED WINS THE DUEL!' : 'PLAYER BLUE WINS THE DUEL!';
       return;
     }
-    room.roundNumber += 1;
+    if (!room.roundDraw) room.roundNumber += 1;
+    room.roundDraw = false;
     room.roundTimer = 99;
     room.events = [];
     for (const fighter of room.fighters.values()) {
@@ -474,6 +477,7 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     if (room.roundTimer <= 0) {
       const red = list.find((fighter) => fighter.team === 'red');
       const blue = list.find((fighter) => fighter.team === 'blue');
+      room.roundDraw = !!red && !!blue && red.hp === blue.hp;
       if (red && blue && red.hp !== blue.hp) {
         if (red.hp > blue.hp) room.redScore += 1;
         else room.blueScore += 1;
@@ -644,6 +648,7 @@ function startRoomMatch(room: ArenaRoom): void {
   room.blueScore = 0;
   room.roundNumber = 1;
   room.roundTransitionTimer = 0;
+  room.roundDraw = false;
   room.winnerId = '';
   room.winnerText = '';
   room.roundTimer = room.mode === '1v1' ? 99 : 120;
@@ -882,6 +887,7 @@ async function main(): Promise<void> {
             roundTimer: mode === '1v1' ? 99 : 120,
             roundNumber: 1,
             roundTransitionTimer: 0,
+            roundDraw: false,
             redScore: 0,
             blueScore: 0,
             winnerId: '',
