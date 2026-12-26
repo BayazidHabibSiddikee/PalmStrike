@@ -158,3 +158,12 @@ Boss phases are now explicitly enabled for the boss arena. Tests verify that
 the transition clears an interrupted attack and parry, stays neutral briefly,
 and does not trigger for regular or training opponents. The cinematic and
 subsequent fight still need human playtesting.
+
+## Unarmed footwork and VRM recovery
+
+At `c07fdbf`, lint, 339 automated tests, the production build, bundle
+budget and Worker syntax checks passed. Seeded tests cover eased lateral
+movement, alternating direction and suppression during committed actions,
+training and hitstun. The previous VRM recovery change was also checked in
+Chromium with bundled models and a corrupt opponent model. Footwork feel
+and physical camera tracking still need human playtesting.
