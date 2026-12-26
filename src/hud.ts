@@ -560,13 +560,14 @@ export class GameHUD {
             <span>ADAPTIVE AI</span>
             <span>ONLINE ROOMS</span>
           </div>
+          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">Match options <span aria-hidden="true">↓</span></button>
         </section>
 
-        <section class="ps-title-menu" aria-label="Main game menu">
+        <section class="ps-title-menu" id="ps-title-menu" aria-label="Main game menu">
           <div class="ps-menu-heading">
             <div>
               <span class="ps-menu-eyebrow">YOUR NEXT MATCH</span>
-              <h2>Choose your fight</h2>
+              <h2 id="ps-menu-heading" tabindex="-1">Choose your fight</h2>
             </div>
             <span class="ps-player-count"><span class="ps-status-dot"></span> 1&ndash;8 PLAYERS</span>
           </div>
@@ -637,6 +638,7 @@ export class GameHUD {
               <p class="ps-hub-note">Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.</p>
             </div>
           </div>
+          <button class="ps-mobile-jump" id="ps-mobile-start" type="button">Back to start <span aria-hidden="true">↑</span></button>
         </section>
       </main>
 
@@ -761,6 +763,16 @@ export class GameHUD {
     });
     this.titleEl.querySelector('#ps-title-keyboard')!.addEventListener('click', () => {
       this.callbacks.onKeyboardModeChange(!this.lastSnapCache?.keyboardMode);
+    });
+    const jumpTo = (target: HTMLElement) => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start', behavior: 'auto' });
+    };
+    this.titleEl.querySelector('#ps-mobile-options')!.addEventListener('click', () =>
+      jumpTo(this.titleEl.querySelector<HTMLElement>('#ps-menu-heading')!));
+    this.titleEl.querySelector('#ps-mobile-start')!.addEventListener('click', () => {
+      this.titleEl.querySelector<HTMLElement>('#ps-start-duel')!.focus({ preventScroll: true });
+      this.titleEl.scrollTo({ top: 0, behavior: 'auto' });
     });
 
     // ACTIVE HUD LAYER

@@ -13,6 +13,11 @@ const assert = require('node:assert/strict');
       try {
         await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173');
         await page.locator('#ps-tab-battle').waitFor({ timeout: 90000 });
+        await page.locator('#ps-mobile-options').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-menu-heading');
+        await page.locator('#ps-mobile-start').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-start-duel');
+        assert.equal(await page.locator('.ps-title-screen').evaluate(el => el.scrollTop), 0);
         for (const id of ['ps-tab-battle', 'ps-tab-loadout', 'ps-tab-online', 'ps-tab-battle']) {
           const tab = page.locator('#' + id);
           await tab.click();

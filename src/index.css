@@ -5508,6 +5508,36 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
   font-size: 11px;
 }
 
+.ps-mobile-jump {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .ps-title-screen .ps-mobile-jump {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid rgba(232, 194, 114, 0.35);
+    border-radius: 8px;
+    background: rgba(232, 194, 114, 0.06);
+    color: var(--ps-gold-bright);
+    font: 600 13px/1.3 var(--font-ui);
+    cursor: pointer;
+  }
+  .ps-title-hero .ps-mobile-jump {
+    align-self: center;
+  }
+  .ps-title-menu .ps-mobile-jump {
+    margin-top: 12px;
+  }
+  #ps-menu-heading, #ps-start-duel {
+    scroll-margin-block: 14px;
+  }
+}
+
 .ps-camera-error {
   margin: 0;
   max-width: 34rem;
