@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: [
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: [
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   ] });

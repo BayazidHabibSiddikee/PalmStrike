@@ -44,3 +44,15 @@ test('permission rejection remains observable', async () => {
   await assert.rejects(lease.ready, /denied/);
   lease.cancel();
 });
+
+test('canceling settles readiness even if the browser never answers permission', async () => {
+  const { stream, stops } = fakeStream();
+  let grant!: (stream: MediaStream) => void;
+  const lease = new CameraStreamLease(new Promise(resolve => { grant = resolve; }));
+  lease.cancel();
+  await lease.ready;
+  assert.equal(lease.take(), null);
+  grant(stream);
+  await Promise.resolve();
+  assert.equal(stops(), 1);
+});

@@ -228,14 +228,14 @@ export class GestureEngine {
     try {
       const stream =
         providedStream ??
-        (await navigator.mediaDevices.getUserMedia({
+        (await cameraStartupStage(navigator.mediaDevices.getUserMedia({
           video: {
             width: { ideal: 320 },
             height: { ideal: 240 },
             facingMode: 'user',
           },
           audio: false,
-        }));
+        }), 30_000, late => late.getTracks().forEach(track => track.stop())));
       if (gen !== this.startGeneration) {
         stream.getTracks().forEach((t) => t.stop());
         return;

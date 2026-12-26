@@ -2,6 +2,7 @@ import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeout
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
+import { cameraStartupStage } from './input/cameraStartup.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps, transitionFrameSeconds } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
@@ -38,7 +39,7 @@ import {
 } from './constants.ts';
 import { FighterAnimState, FighterRig } from './fighterRig.ts';
 import type { GestureEngine } from './gestureEngine.ts';
-import { cameraFailureLabel, cameraFailureStatus } from './input/cameraErrors.ts';
+import { cameraFailureStatus, cameraStartupFailureMessage, type CameraStartupPhase } from './input/cameraErrors.ts';
 import { RoomVoiceChat } from './voiceChat.ts';
 import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
@@ -1256,15 +1257,20 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const lease = cameraRequest ? new CameraStreamLease(cameraRequest) : null;
+    const permissionReady = lease ? cameraStartupStage(lease.ready, 30_000) : null;
+    // Permission can fail while the hand-tracking module is still loading.
+    if (permissionReady) void permissionReady.catch(() => undefined);
     this.cameraLease = lease;
     this.cameraStatus = 'loading';
     this.gestureLabel = cameraRequest ? 'Requesting camera permission' : 'Loading hand AI';
     this.pushHud();
 
+    let startupPhase: CameraStartupPhase = 'model';
     try {
-      const engine = await this.ensureGestureEngine();
+      const engine = await cameraStartupStage(this.ensureGestureEngine(), 20_000);
       if (lease) {
-        await lease.ready;
+        startupPhase = 'permission';
+        await permissionReady;
         if (requestGeneration !== this.cameraRequestGeneration) return;
         const stream = lease.take();
         if (!stream) return;
@@ -1278,13 +1284,15 @@ class PalmStrikeScript extends xb.Script {
       this.pendingCameraAction = null;
       const name = error instanceof DOMException ? error.name : '';
       this.cameraStatus = cameraFailureStatus(name);
-      this.gestureLabel = cameraFailureLabel(this.cameraStatus);
+      this.gestureLabel = cameraStartupFailureMessage(startupPhase, name);
       this.triggerCallout(
         this.cameraStatus === 'denied'
           ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
           : this.cameraStatus === 'unavailable'
             ? this.cameraDeviceId ? 'CHOOSE A CAMERA IN SETTINGS' : 'NO CAMERA FOUND'
-            : 'HAND TRACKING FAILED TO LOAD',
+            : name === 'TimeoutError' && startupPhase === 'permission'
+              ? 'CAMERA PERMISSION TIMED OUT · RETRY CAMERA'
+              : 'HAND TRACKING FAILED TO LOAD',
       );
       this.pushHud();
     } finally {

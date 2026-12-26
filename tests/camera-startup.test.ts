@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cameraStartupStage } from '../src/input/cameraStartup.ts';
+import { cameraStartupFailureMessage } from '../src/input/cameraErrors.ts';
+
+test('startup timeouts explain which camera stage needs a retry', () => {
+  assert.match(cameraStartupFailureMessage('permission', 'TimeoutError'), /permission timed out/);
+  assert.match(cameraStartupFailureMessage('model', 'TimeoutError'), /tracking could not load in time/);
+});
 
 test('startup stages resolve and propagate errors before the deadline', async () => {
   assert.equal(await cameraStartupStage(Promise.resolve(42), 100), 42);
