@@ -6,7 +6,7 @@ import { readVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { readUiTextSize, type UiTextSize } from './game/uiTextSize.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { bindReplaySeekControl } from './game/replaySeekControl.ts';
-import { arcadeRoute } from './game/arcadeRoute.ts';
+import { arcadeRoute, completedArcadeRoute } from './game/arcadeRoute.ts';
 import { bindSaveBackupControls } from './game/saveBackupControls.ts';
 import { trainingGuide } from './game/trainingGuide.ts';
 import { MAX_CHI } from './constants.ts';
@@ -258,6 +258,24 @@ export class GameHUD {
   private arcadeRouteEl!: HTMLOListElement;
   private arcadeCurrentEl!: HTMLParagraphElement;
   private arcadeRouteKey = '';
+  private arcadeHistoryEl!: HTMLDetailsElement;
+  private arcadeHistoryKey = '';
+
+  private arcadeStageItem(stage: ReturnType<typeof arcadeRoute>[number], history = false): HTMLLIElement {
+    const item = document.createElement('li');
+    item.dataset.status = stage.status;
+    if (stage.status === 'current') item.setAttribute('aria-current', 'step');
+    const name = document.createElement('strong');
+    name.textContent = `${stage.number}. ${stage.arena}`;
+    const opponent = document.createElement('span');
+    opponent.textContent = `${stage.opponent} · ${stage.title} · Tactics ${stage.tacticalLevel}/3`;
+    const status = document.createElement('small');
+    status.textContent = stage.result ? `Cleared · ${stage.result.points} pts · ${stage.result.playerRounds}–${stage.result.opponentRounds}`
+      : stage.status === 'complete' ? history ? 'Cleared · result unavailable' : 'Cleared'
+        : stage.status === 'current' ? 'Current' : 'Upcoming';
+    item.append(name, opponent, status);
+    return item;
+  }
 
   // HUD elements
   private pNameEl!: HTMLSpanElement;
@@ -573,9 +591,13 @@ export class GameHUD {
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
                   <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
               </div>
-              <details class="ps-arcade-route">
+              <details class="ps-arcade-route" id="ps-arcade-route-panel">
                 <summary>Arcade route <span>${ARENA_ORDER.length} stages</span></summary>
                 <ol id="ps-arcade-route"></ol>
+              </details>
+              <details class="ps-arcade-route hidden" id="ps-arcade-history">
+                <summary>Last Arcade clear <span id="ps-arcade-history-summary"></span></summary>
+                <ol id="ps-arcade-history-stages"></ol>
               </details>
               <p class="ps-arcade-current" id="ps-arcade-current"></p>
               <div class="ps-title-diff-row" id="ps-diff-row">
@@ -627,6 +649,7 @@ export class GameHUD {
 
     this.titleStatsEl = this.titleEl.querySelector('#ps-title-stats')!;
     this.arcadeRouteEl = this.titleEl.querySelector('#ps-arcade-route')!;
+    this.arcadeHistoryEl = this.titleEl.querySelector('#ps-arcade-history')!;
     this.arcadeCurrentEl = this.titleEl.querySelector('#ps-arcade-current')!;
     this.arenaStripEl = this.titleEl.querySelector('#ps-arena-strip')!;
     this.titleCamBtn = this.titleEl.querySelector('#ps-title-cam')!;
@@ -2472,20 +2495,17 @@ export class GameHUD {
       if (routeKey !== this.arcadeRouteKey) {
         this.arcadeRouteKey = routeKey;
         const route = arcadeRoute(routeStage, run?.results, routeDifficulty);
-        this.arcadeRouteEl.replaceChildren(...route.map(stage => {
-          const item = document.createElement('li');
-          item.dataset.status = stage.status;
-          if (stage.status === 'current') item.setAttribute('aria-current', 'step');
-          const name = document.createElement('strong');
-          name.textContent = `${stage.number}. ${stage.arena}`;
-          const opponent = document.createElement('span');
-          opponent.textContent = `${stage.opponent} · ${stage.title} · Tactics ${stage.tacticalLevel}/3`;
-          const status = document.createElement('small');
-          status.textContent = stage.result ? `Cleared · ${stage.result.points} pts · ${stage.result.playerRounds}–${stage.result.opponentRounds}`
-            : stage.status === 'complete' ? 'Cleared' : stage.status === 'current' ? 'Current' : 'Upcoming';
-          item.append(name, opponent, status);
-          return item;
-        }));
+        this.arcadeRouteEl.replaceChildren(...route.map(stage => this.arcadeStageItem(stage)));
+      }
+      const completion = snap.save.lastArcade;
+      this.arcadeHistoryEl.classList.toggle('hidden', !completion);
+      const historyKey = JSON.stringify(completion);
+      if (historyKey !== this.arcadeHistoryKey) {
+        this.arcadeHistoryKey = historyKey;
+        const summary = this.arcadeHistoryEl.querySelector('#ps-arcade-history-summary')!;
+        const stages = this.arcadeHistoryEl.querySelector('#ps-arcade-history-stages')!;
+        summary.textContent = completion ? `${DIFFICULTIES[completion.difficulty].label} · ${completion.score} points` : '';
+        stages.replaceChildren(...(completion ? completedArcadeRoute(completion).map(stage => this.arcadeStageItem(stage, true)) : []));
       }
       const currentArena = ARENAS[ARENA_ORDER[routeStage - 1]!];
       const routeLabel = `Stage ${routeStage} · ${currentArena.name} · vs ${currentArena.opponentName}` +

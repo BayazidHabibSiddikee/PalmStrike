@@ -338,3 +338,11 @@ positions and facing, with round resets excluded. All 398 tests, lint, build,
 bundle and Worker syntax checks passed.
 The local Chromium development smoke test also recorded backward keyboard
 movement and verified its direction after replay seeking.
+
+## Arcade completion history
+
+The title menu now shows the last completed Arcade route, including difficulty,
+total points and recorded round results for each stage. The view remains
+available while another run is in progress. Older records without stage
+results show that the result is unavailable. All 399 tests and build checks
+passed. Production Chromium verified the saved active and completed routes.
