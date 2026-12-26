@@ -3,6 +3,8 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Reconcile remote arena-admission PR #1 with the development branch: verified the Worker and tests already contain its implementation, merged its branch ancestry, and retained the existing staging-specific documentation. PR #2's standalone pose lab is superseded by the integrated camera workbench and remains excluded.
+- [ ] Locate/publish the specifically reported calibration commits `83c4c45` and `a6e6e49`; they are absent from fetched refs and unreachable local Git objects. Current calibration work is present under other commit IDs, but the reported IDs cannot be verified.
 - [x] Add a local-only human review page for validated weapon dataset annotations, with normalized box overlays, split filtering and safe no-overwrite output. Automated tests cover generated content, validation failures and path containment; real labeled data is still unavailable.
 - [x] Bound shared motion loading and request cancellation on timeout.
 - [x] Retry failed VRM motion packs with bounded backoff while preserving already loaded actions.
