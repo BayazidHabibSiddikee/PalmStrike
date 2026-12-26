@@ -269,7 +269,7 @@ function startCalibrationVision():void {
       priorCalibrationCorners=calibrationDetection?.corners;
       if(!calibrationDetection){chessStatus.textContent=`No complete ${el<HTMLInputElement>('board-cols').value} × ${el<HTMLInputElement>('board-rows').value} checkerboard found. Keep all inner corners visible.`;return;}
       const boardPose=calibrationDetection.pose;
-      const poseSummary=boardPose?` · calibrated pose x ${boardPose.pose.translation[0].toFixed(3)} m, y ${boardPose.pose.translation[1].toFixed(3)} m, z ${boardPose.pose.translation[2].toFixed(3)} m, tilt ${boardPose.tiltDegrees.toFixed(1)}°, reprojection ${boardPose.pose.reprojectionErrorPx.toFixed(2)} px`:' · pose needs matching camera intrinsics';
+      const poseSummary=boardPose?` · experimental planar calibrated pose estimate: x ${boardPose.pose.translation[0].toFixed(3)} m, y ${boardPose.pose.translation[1].toFixed(3)} m, z ${boardPose.pose.translation[2].toFixed(3)} m, tilt ${boardPose.tiltDegrees.toFixed(1)}°, reprojection ${boardPose.pose.reprojectionErrorPx.toFixed(2)} px; planar ambiguity is unresolved`:' · pose needs matching camera intrinsics';
       chessStatus.textContent=`Found ${expected} subpixel corners · corner coverage ${(calibrationDetection.coverage*100).toFixed(1)}% · perspective scale change ${calibrationDetection.perspectiveScaleChange.toFixed(1)}%${poseSummary} · ${observation.durationMs.toFixed(1)} ms · ${stableCalibrationFrames>=3?'stable':`stability ${stableCalibrationFrames}/3`}.`;
       const signature=calibrationViewSignature(observation.corners,observation.columns,observation.rows,observation.width,observation.height,
         calibrationDetection.perspectiveScaleChange,boardPose?.pose);
@@ -280,7 +280,7 @@ function startCalibrationVision():void {
         (!matchingIntrinsics||!!boardPose) && newView){
         if(!repeatedFingerprint)captureCalibrationFrame(true);
         else chessStatus.textContent+=' · image is too similar to a saved view; change board position, distance or tilt';
-      }else if(autoCapture.checked && stableCalibrationFrames>=3 && matchingIntrinsics&&!boardPose)chessStatus.textContent+=' · waiting for a valid calibrated pose';
+      }else if(autoCapture.checked && stableCalibrationFrames>=3 && matchingIntrinsics&&!boardPose)chessStatus.textContent+=' · waiting for a valid experimental planar pose estimate';
       else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=` · waiting for a distinct ${matchingIntrinsics?'calibrated board pose':'board view'}`;
       else if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage<0.05)chessStatus.textContent+=' · move the board closer so it covers at least 5% of the camera image';
       else if(autoCapture.checked && stableCalibrationFrames>=3 && (calibrationDetection.quality.warnings.length||calibrationDetection.gridQuality.warnings.length))chessStatus.textContent+=' · improve board sharpness, exposure or visibility before automatic capture';
@@ -345,7 +345,7 @@ function updateWizard():void {
     const metric= capturedViewSignatures.length>0&&capturedViewSignatures.every(view=>!!view.pose);
     wizardStep.textContent=diversity.sufficient
       ?`Nine views saved. ${metric?'Calibrated board translation and orientation':'Image position, scale and perspective cues'} vary; review the images and offline-fit warnings before trusting calibration.`
-      :`Nine views saved, but ${metric?'calibrated pose':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition horizontally and vertically, move closer/farther and tilt the board, then restart capture.`;
+      :`Nine views saved, but ${metric?'experimental planar pose estimate':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition horizontally and vertically, move closer/farther and tilt the board, then restart capture.`;
     const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
   }else wizardCommand.value='';
