@@ -11,6 +11,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Filter anatomical hand positions and velocities independently, bound reacquisition steps, and suppress ambiguous handedness samples. Verify both punch sides with synthetic landmarks.
 - [x] Recover interrupted online fighters within 15 seconds using private rotating session tokens, clear held inputs, and expire abandoned sessions on both servers.
 - [x] Preserve active room membership on invalid join requests and verify eight-player host transfer and synchronized movement through the production server.
+- [x] Verify the production 4v4 lobby through a real Chromium pointer click after authoritative readiness; confirm balanced teams and replicated movement across all eight players, and run the smoke in CI.
 - [x] Compare health percentages at local round timeouts and replay tied rounds without awarding a win.
 - [x] Add direction-aware procedural gait with smoothed transitions and alternating foot lift for fallback and VRM rigs.
 - [x] Connect selected difficulty to tactical decisions and add delayed, interruptible counters to observed misses with regression tests.

@@ -38,7 +38,32 @@ async function main() {
       await until(() => peer.id && peer.state?.fighters.length === i + 1, 'peer joined');
       socket.send(JSON.stringify({ type: 'ready', ready: true }));
     }
-    await page.getByRole('button', { name: 'Start 4v4 Match' }).click({ timeout: 30000 });
+    await until(() => peers.every(peer => peer.state?.fighters.find(f => f.id === peer.id)?.ready === true), 'all peers ready');
+    const roomDialog = page.getByRole('dialog', { name: 'Online Arena Rooms' });
+    const startButton = roomDialog.getByRole('button', { name: 'Start 4v4 Match' });
+    await page.waitForFunction(() => {
+      const button = document.querySelector('#ps-srv-start');
+      return button instanceof HTMLButtonElement && !button.disabled;
+    }, null, { timeout: 15000 });
+    await roomDialog.evaluate(dialog => { dialog.scrollTop = dialog.scrollHeight; });
+    const startBounds = await startButton.boundingBox();
+    assert.ok(startBounds, 'enabled start button should have a browser hit target');
+    try {
+      const x = startBounds.x + startBounds.width / 2;
+      const y = startBounds.y + startBounds.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.up();
+    } catch (error) {
+      const state = await page.evaluate(() => {
+        const button = document.querySelector('#ps-srv-start');
+        const rect = button?.getBoundingClientRect();
+        const target = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
+        return { disabled: button?.disabled, label: button?.textContent, target: target?.outerHTML?.slice(0, 240),
+          roster: document.querySelector('#ps-srv-roster')?.innerText, room: document.querySelector('#ps-srv-meta')?.textContent };
+      });
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; start state: ${JSON.stringify(state)}`);
+    }
     await until(() => peers.every(p => p.state?.phase === 'fighting'), 'all peers in match');
     for (const peer of peers) {
       assert.equal(peer.state.fighters.length, 8);
