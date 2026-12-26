@@ -341,11 +341,20 @@ export class CombatAI {
       } else if (this.state === AIState.ATTACK || this.state === AIState.SPECIAL) {
         if (this.state === AIState.ATTACK && this.comboAttacksRemaining > 0 && !isTrainingMode) {
           const previousMove = this.currentMove;
-          this.state = AIState.TELEGRAPH;
-          this.currentMove = previousMove === MoveType.LEFT_PUNCH ? MoveType.RIGHT_PUNCH : MoveType.LEFT_PUNCH;
-          this.comboAttacksRemaining--;
-          this.stateDuration = Math.max(0.28, (0.42 - tacticalLevel * 0.03) / speedMult);
-          triggerTelegraphAudio = true;
+          if (distance > 2.65 || distance < 1.35) {
+            // Reassess spacing before committing to the next strike. The
+            // previous attack has finished, so there is no need to swing air.
+            this.state = distance > 2.65 ? AIState.APPROACH : AIState.RETREAT;
+            this.currentMove = MoveType.NONE;
+            this.comboAttacksRemaining = 0;
+            this.stateDuration = 0.4;
+          } else {
+            this.state = AIState.TELEGRAPH;
+            this.currentMove = previousMove === MoveType.LEFT_PUNCH ? MoveType.RIGHT_PUNCH : MoveType.LEFT_PUNCH;
+            this.comboAttacksRemaining--;
+            this.stateDuration = Math.max(0.28, (0.42 - tacticalLevel * 0.03) / speedMult);
+            triggerTelegraphAudio = true;
+          }
         } else {
           this.state = AIState.RECOVER;
           this.stateDuration = isTrainingMode
