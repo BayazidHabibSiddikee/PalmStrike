@@ -1,4 +1,5 @@
 import { AIState, MoveType } from './types.ts';
+import { tacticalLevelFor } from './game/tacticalLevel.ts';
 
 export interface AIDecision {
   state: AIState;
@@ -211,7 +212,7 @@ export class CombatAI {
     attackSeconds = playerAttackProgress * 0.4,
     selectedSkill = 1,
   ): AIDecision {
-    const tacticalLevel = Math.max(0, Math.min(3, this.difficulty + selectedSkill - 1));
+    const tacticalLevel = tacticalLevelFor(this.difficulty, selectedSkill);
     this.stateTimer += dt;
     if (this.observedWhiffAge !== null) this.observedWhiffAge += dt;
     this.patternDecayTimer += dt;

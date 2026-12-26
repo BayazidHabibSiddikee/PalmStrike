@@ -2422,10 +2422,11 @@ export class GameHUD {
     if (isTitle) {
       const run = snap.save.arcadeRun;
       const routeStage = run?.stage ?? 1;
-      const routeKey = JSON.stringify([routeStage, run?.results ?? []]);
+      const routeDifficulty = run?.difficulty ?? snap.save.difficulty;
+      const routeKey = JSON.stringify([routeStage, run?.results ?? [], routeDifficulty]);
       if (routeKey !== this.arcadeRouteKey) {
         this.arcadeRouteKey = routeKey;
-        const route = arcadeRoute(routeStage, run?.results);
+        const route = arcadeRoute(routeStage, run?.results, routeDifficulty);
         this.arcadeRouteEl.replaceChildren(...route.map(stage => {
           const item = document.createElement('li');
           item.dataset.status = stage.status;
@@ -2433,7 +2434,7 @@ export class GameHUD {
           const name = document.createElement('strong');
           name.textContent = `${stage.number}. ${stage.arena}`;
           const opponent = document.createElement('span');
-          opponent.textContent = `${stage.opponent} · ${stage.title}`;
+          opponent.textContent = `${stage.opponent} · ${stage.title} · Tactics ${stage.tacticalLevel}/3`;
           const status = document.createElement('small');
           status.textContent = stage.result ? `Cleared · ${stage.result.points} pts · ${stage.result.playerRounds}–${stage.result.opponentRounds}`
             : stage.status === 'complete' ? 'Cleared' : stage.status === 'current' ? 'Current' : 'Upcoming';

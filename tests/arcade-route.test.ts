@@ -19,3 +19,9 @@ test('a new or invalid route begins at the first stage', () => {
   }
   assert.deepEqual(arcadeRoute(4).map(entry => entry.status), ['complete', 'complete', 'complete', 'current']);
 });
+
+test('route previews reflect the same bounded tactical levels used by opponents', () => {
+  assert.deepEqual(arcadeRoute(1, [], 'normal').map(stage => stage.tacticalLevel), [1, 2, 2.5, 3]);
+  assert.deepEqual(arcadeRoute(1, [], 'easy').map(stage => stage.tacticalLevel), [0, 1, 1.5, 2]);
+  assert.deepEqual(arcadeRoute(1, [], 'legend').map(stage => stage.tacticalLevel), [3, 3, 3, 3]);
+});

@@ -3,7 +3,8 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH,
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
     await page.addInitScript(() => localStorage.setItem('palmstrike_save_v1', JSON.stringify({
@@ -13,7 +14,7 @@ const assert = require('node:assert/strict');
     await page.locator('.ps-arcade-route summary').click({ timeout: 90000 });
     assert.equal(await page.locator('#ps-arcade-route li').count(), 4);
     assert.equal(await page.locator('#ps-arcade-route li[data-status=complete]').count(), 2);
-    assert.match(await page.locator('#ps-arcade-route li[aria-current=step]').innerText(), /3\. Sky Shrine.*\nSora · Tempest Monk\nCurrent/);
+    assert.match(await page.locator('#ps-arcade-route li[aria-current=step]').innerText(), /3\. Sky Shrine.*\nSora · Tempest Monk · Tactics 2\.5\/3\nCurrent/);
     assert.match(await page.locator('#ps-arcade-current').innerText(), /Stage 3.*Sky Shrine.*900 points/);
     assert.match(await page.locator('#ps-arcade-label').innerText(), /Continue Arcade/i);
     await page.locator('.ps-arcade-route summary').focus();
