@@ -45,3 +45,13 @@ budget and Worker syntax checks passed. A production Chromium run entered
 gameplay using a synthetic camera. The new tests cover saved-score recovery,
 final knockout poses and time-limit decisions. The browser run does not
 verify a complete match or physical hand tracking.
+
+## Round lifecycle browser check
+
+At `9d19ba3`, lint, 294 tests, the production build, bundle budget and
+Worker syntax passed. The local development browser check
+`scripts/check-round-lifecycle-browser.cjs` verified an automatic round
+transition under software rendering, then exercised timed victory and
+knockout defeat with deterministic simulation steps. It injects outcomes
+in the test browser and does not validate physical gestures or hit detection.
+The test handle is inserted into the browser's development response only.
