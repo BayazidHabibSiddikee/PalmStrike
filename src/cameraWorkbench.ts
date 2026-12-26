@@ -245,7 +245,8 @@ function startCalibrationVision():void {
           Number(el<HTMLInputElement>('board-square-mm').value),observation.sourceWidth,observation.sourceHeight,observation.width,observation.height):null;
         calibrationDetection={...observation,coverage,perspectiveScaleChange,quality:boardQuality,gridQuality,pose:boardPose};
         const warnings=[...gridQuality.warnings,...boardQuality.warnings];
-        qualityStatus.textContent=`Checkerboard quality: edge sharpness ${boardQuality.laplacianVariance.toFixed(1)}, brightness ${boardQuality.meanLuminance.toFixed(0)}/255, clipped ${(boardQuality.clippedFraction*100).toFixed(1)}%, coverage ${(boardQuality.coverage*100).toFixed(1)}%, grid spacing CV ${(gridQuality.spacingCoefficientOfVariation*100).toFixed(1)}%, line residual ${(gridQuality.lineResidualRatio*100).toFixed(1)}%${warnings.length?` · ${warnings.join(' ')}`:' · suitable for capture'}`;
+      const cornerScore=gridQuality.medianCornerScore===null?'':`, detector corner score median ${gridQuality.medianCornerScore.toFixed(3)}, minimum ${gridQuality.minimumCornerScore!.toFixed(3)} (higher is better; model-specific)`;
+      qualityStatus.textContent=`Checkerboard quality: edge sharpness ${boardQuality.laplacianVariance.toFixed(1)}, brightness ${boardQuality.meanLuminance.toFixed(0)}/255, clipped ${(boardQuality.clippedFraction*100).toFixed(1)}%, coverage ${(boardQuality.coverage*100).toFixed(1)}%, grid spacing CV ${(gridQuality.spacingCoefficientOfVariation*100).toFixed(1)}%, line residual ${(gridQuality.lineResidualRatio*100).toFixed(1)}%${cornerScore}${warnings.length?` · ${warnings.join(' ')}`:' · suitable for capture'}`;
       }else calibrationDetection=undefined;
       if(calibrationDetection && priorCalibrationCorners?.length===calibrationDetection.corners.length){
         let squared=0;

@@ -29,10 +29,15 @@ test('checkerboard grid assessment accepts projective spacing but flags folded a
   const quality=assessCalibrationGrid(projected,columns,rows);
   assert.equal(quality.warnings.length,0);
   assert.ok(quality.spacingCoefficientOfVariation>0.05,'perspective should be reported rather than rejected');
+  assert.equal(quality.medianCornerScore,1);
+  assert.equal(quality.minimumCornerScore,1);
   const folded=projected.map(point=>point.v===3&&point.u===4?{...point,x:point.x+28}:point);
   assert.ok(assessCalibrationGrid(folded,columns,rows).warnings.some(warning=>warning.includes('geometry')));
   assert.throws(()=>assessCalibrationGrid(projected.slice(1),columns,rows),/dimensions/);
   assert.throws(()=>assessCalibrationGrid([...projected,{...projected[0]}],columns,rows),/dimensions/);
+  const unscored=assessCalibrationGrid(projected.map(({score:_score,...point})=>point),columns,rows);
+  assert.equal(unscored.medianCornerScore,null);
+  assert.equal(unscored.minimumCornerScore,null);
 });
 
 test('checkerboard settings are bounded and command preserves measured board geometry', () => {

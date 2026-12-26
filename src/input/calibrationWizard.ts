@@ -18,6 +18,9 @@ export interface CalibrationGridQuality {
   medianSpacingPx: number;
   spacingCoefficientOfVariation: number;
   lineResidualRatio: number;
+  /** Detector-native corner scores are diagnostic only; their scale is model-specific. */
+  medianCornerScore: number | null;
+  minimumCornerScore: number | null;
   warnings: string[];
 }
 
@@ -62,11 +65,14 @@ export function assessCalibrationGrid(
     residualSquared += ((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)) ** 2 / Math.max(1e-6,length*length); residualCount++;
   }
   const lineResidualRatio = Math.sqrt(residualSquared / Math.max(1, residualCount)) / Math.max(medianSpacingPx, 1e-6);
+  const scores = corners.flatMap(corner => corner.score === undefined ? [] : [corner.score]).sort((a, b) => a - b);
+  const medianCornerScore = scores.length ? scores[Math.floor(scores.length / 2)] : null;
+  const minimumCornerScore = scores.length ? scores[0] : null;
   const warnings: string[] = [];
   if (medianSpacingPx < 2.5) warnings.push('Checkerboard corners are too close together for reliable calibration.');
   if (spacingCoefficientOfVariation > 1.25) warnings.push('Checkerboard spacing is extremely inconsistent; check partial occlusion or a false grid detection.');
   if (lineResidualRatio > 0.22) warnings.push('Checkerboard grid geometry is irregular; keep the board flat and fully visible.');
-  return { medianSpacingPx, spacingCoefficientOfVariation, lineResidualRatio, warnings };
+  return { medianSpacingPx, spacingCoefficientOfVariation, lineResidualRatio, medianCornerScore, minimumCornerScore, warnings };
 }
 
 /** Measure image quality inside the detected board hull, ignoring the background. */
