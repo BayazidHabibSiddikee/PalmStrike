@@ -85,6 +85,7 @@ export class VrmAvatarController {
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
   private readonly pendingPackMotions = new Map<GamePackId, Promise<void>>();
+  private readonly packRetries = new Map<GamePackId, { attempts: number; delay: number }>();
   public style = FighterStyleId.BOXING;
   private requestedKick = false;
   private activeMotion = '';
@@ -451,13 +452,7 @@ export class VrmAvatarController {
     boss = false,
   ): void {
     if (this.disposed || !this.motionMixer) return;
-    if (!this.loadedPackMotions.has(packId)) {
-      if (!this.pendingPackMotions.has(packId)) {
-        this.pendingPackMotions.set(packId, this.loadPackMotions(packId)
-          .catch(() => { this.loadedPackMotions.add(packId); })
-          .finally(() => this.pendingPackMotions.delete(packId)));
-      }
-    }
+    this.queuePackMotions(packId, dt);
     if (!this.requestedKick && packId === 'wrestling_brawl') {
       void this.loadKick();
     }
@@ -505,8 +500,27 @@ export class VrmAvatarController {
     this.motionMixer.update(dt);
   }
 
-  private async loadPackMotions(packId: GamePackId): Promise<void> {
-    if (this.loadedPackMotions.has(packId) || !this.motionMixer) return;
+  private queuePackMotions(packId: GamePackId, dt: number): void {
+    if (this.loadedPackMotions.has(packId) || this.pendingPackMotions.has(packId)) return;
+    const retry = this.packRetries.get(packId) ?? { attempts: 0, delay: 0 };
+    this.packRetries.set(packId, retry);
+    retry.delay = Math.max(0, retry.delay - Math.max(0, dt));
+    if (retry.delay > 0 || retry.attempts >= 3) return;
+    retry.attempts++;
+    const pending = this.loadPackMotions(packId)
+      .catch(() => false)
+      .then(complete => {
+        if (this.disposed) return;
+        if (complete) this.packRetries.delete(packId);
+        else retry.delay = 2 ** (retry.attempts - 1);
+      })
+      .finally(() => this.pendingPackMotions.delete(packId));
+    this.pendingPackMotions.set(packId, pending);
+  }
+
+  private async loadPackMotions(packId: GamePackId): Promise<boolean> {
+    if (this.loadedPackMotions.has(packId)) return true;
+    if (!this.motionMixer) return false;
     // Share reaction and recovery actions across packs. Each file is already
     // stripped to the required rotation curves by scripts/pack-motions.mjs.
     const libraries: [string, string, string][] = [['axe', 'melee-axe-pack.glb', 'brawl']];
@@ -515,7 +529,7 @@ export class VrmAvatarController {
     if (packId !== 'sword_duel') libraries.push(['extras', 'combat-extras.glb', 'extra']);
     // Each library becomes playable as soon as it arrives, even when a
     // sibling request stalls or fails. A new avatar may retry failed URLs.
-    await Promise.allSettled(libraries.map(async ([key, file, prefix]) => {
+    const results = await Promise.allSettled(libraries.map(async ([key, file, prefix]) => {
       const library = await VrmAvatarController.motionLibrary(key, file);
       if (this.disposed || !this.motionMixer) return;
       for (const source of library.animations) {
@@ -530,7 +544,9 @@ export class VrmAvatarController {
         this.motionActions.set(`${prefix}:${sourceKey}`, action);
       }
     }));
-    if (!this.disposed) this.loadedPackMotions.add(packId);
+    const complete = results.every(result => result.status === 'fulfilled');
+    if (!this.disposed && complete) this.loadedPackMotions.add(packId);
+    return complete;
   }
 
   private motionForState(
@@ -606,6 +622,7 @@ export class VrmAvatarController {
     if (this.disposed) return;
     this.disposed = true;
     this.pendingPackMotions.clear();
+    this.packRetries.clear();
     this.loadedPackMotions.clear();
     this.motionMixer?.stopAllAction();
     this.motionMixer?.uncacheRoot(this.vrm.scene);

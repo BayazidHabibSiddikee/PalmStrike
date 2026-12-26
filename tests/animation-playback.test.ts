@@ -14,7 +14,7 @@ test('incoming action gains influence, follows combat time and fades back to idl
   const punch = action('punch', 1);
   const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
     motionMixer: mixer, motionActions: new Map([['idle', idle], ['left_punch', punch]]),
-    loadedPackMotions: new Set(['hand_combat']), activeMotion: '',
+    loadedPackMotions: new Set(['hand_combat']), packRetries: new Map(), activeMotion: '',
   });
   const step = (state: string, progress: number, dt = 0.08) =>
     avatar.updateIncludedMotion(dt, state, progress, 0, 'hand_combat', 0, 0);
@@ -201,16 +201,24 @@ test('extras still play when a companion pack fails and disposal stops the mixer
   let disposals = 0;
   const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
     vrm: { scene: root, humanoid: { getNormalizedBoneNode: (name: string) => name === 'hips' ? hips : null } },
-    motionMixer: mixer, motionActions: new Map(), pendingPackMotions: new Map(),
+    motionMixer: mixer, motionActions: new Map(), pendingPackMotions: new Map(), packRetries: new Map(),
     loadedPackMotions: new Set(), activeMotion: '', group: new THREE.Group(),
     retargeter: { dispose() { disposals++; } }, flashTargets: [],
   });
   libraries.set('capoeira', Promise.reject(new Error('missing optional pack')));
   libraries.set('extras', Promise.resolve(extras));
+  libraries.set('axe', Promise.resolve(await loadMotion('melee-axe-pack')));
   try {
     await avatar.loadPackMotions('hand_combat');
+    assert.equal(avatar.loadedPackMotions.has('hand_combat'), false);
     avatar.updateIncludedMotion(0.2, 'special', 0.5, 0, 'hand_combat', 0, 0);
     assert.equal(avatar.activeMotion, 'extra:fist_fight_a');
+    const existing = avatar.motionActions.get('extra:fist_fight_a');
+    libraries.set('capoeira', Promise.resolve(await loadMotion('capoeira-pack')));
+    await avatar.pendingPackMotions.get('hand_combat');
+    await avatar.loadPackMotions('hand_combat');
+    assert.equal(avatar.loadedPackMotions.has('hand_combat'), true);
+    assert.equal(avatar.motionActions.get('extra:fist_fight_a'), existing);
     assert.ok(mixer.stats.actions.inUse > 0);
     avatar.dispose();
     avatar.dispose();
