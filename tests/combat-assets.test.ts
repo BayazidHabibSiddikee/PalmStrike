@@ -12,9 +12,9 @@ import { anatomicalSideFromMediaPipe, assignAnatomicalHandSides, trackedHandToVr
 import { chooseStageWeapon, nextWeaponId, stableRunSeed, weaponStatAdjustment, WEAPONS } from '../src/platform/weaponRegistry.ts';
 
 test('unmirrored webcam labels map to stable anatomical sides', () => {
-  assert.equal(anatomicalSideFromMediaPipe('Left'), 'right');
-  assert.equal(anatomicalSideFromMediaPipe('Right'), 'left');
-  assert.deepEqual(assignAnatomicalHandSides(['Left', 'Right'], [0.2, 0.8]), ['right', 'left']);
+  assert.equal(anatomicalSideFromMediaPipe('Left'), 'left');
+  assert.equal(anatomicalSideFromMediaPipe('Right'), 'right');
+  assert.deepEqual(assignAnatomicalHandSides(['Left', 'Right'], [0.2, 0.8]), ['left', 'right']);
   assert.deepEqual(assignAnatomicalHandSides(['Right', 'Right'], [0.2, 0.8]), [], 'no anatomical evidence at startup');
   assert.deepEqual(
     assignAnatomicalHandSides(['Right', 'Right'], [0.2, 0.8], { left: 0.8, right: 0.2 }),

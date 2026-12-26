@@ -26,8 +26,8 @@ function replay() {
 }
 
 for (const [label, side, punch] of [
-  ['Right', 'left', MoveType.LEFT_PUNCH],
-  ['Left', 'right', MoveType.RIGHT_PUNCH],
+  ['Left', 'left', MoveType.LEFT_PUNCH],
+  ['Right', 'right', MoveType.RIGHT_PUNCH],
 ] as const) {
   test('raw camera sweep triggers one anatomical ' + side + ' punch until rearmed', () => {
     const { frame, edges } = replay();
@@ -51,7 +51,7 @@ test('holding a special pose through a dropped frame emits a single special', ()
   const { frame, edges } = replay();
   for (let i = 0; i < 20; i++) {
     if (i === 8) frame(500 + i * 45);
-    else frame(500 + i * 45, ['Right', 0.65, 0.35], ['Left', 0.35, 0.35]);
+    else frame(500 + i * 45, ['Left', 0.65, 0.35], ['Right', 0.35, 0.35]);
   }
   assert.deepEqual(edges, [MoveType.SPECIAL]);
 });
@@ -77,7 +77,7 @@ function gestures(style: FighterStyleId, sword = false) {
 }
 
 test('pointing, weak or missing handedness cannot become accidental fists', () => {
-  for (const [label, score, fingers] of [['Right', 1, 1], ['Left', 0.2, 0], ['', 1, 0]] as const) {
+  for (const [label, score, fingers] of [['Left', 1, 1], ['Right', 0.2, 0], ['', 1, 0]] as const) {
     const { frame, edges } = gestures(FighterStyleId.BOXING);
     frame(0, [label, 0.1, 0.5, fingers, score]);
     const snap = frame(50, [label, 0.35, 0.5, fingers, score]);
@@ -97,8 +97,8 @@ test('different styles read direction, hand shape and anatomical side from raw l
     [FighterStyleId.CRIMSON_DRAGON, 0, 0, 0.09, 0, MoveType.LEFT_PUNCH, 'Left hammer'],
   ] as const) {
     const { frame } = gestures(style);
-    frame(0, ['Right', 0.35, 0.6, fingers]);
-    const snap = frame(50, ['Right', 0.35 + dx, 0.6 + dy, fingers, 1, z]);
+    frame(0, ['Left', 0.35, 0.6, fingers]);
+    const snap = frame(50, ['Left', 0.35 + dx, 0.6 + dy, fingers, 1, z]);
     assert.equal(snap.move, expected, style);
     assert.equal(snap.trackedHands.left?.intent?.technique, technique);
     assert.equal(snap.trackedHands.right, null);
@@ -108,9 +108,9 @@ test('different styles read direction, hand shape and anatomical side from raw l
 
 test('one hand guards while the other strikes even if detector order changes', () => {
   const { frame } = gestures(FighterStyleId.BOXING);
-  const left: [string, number, number, number] = ['Right', 0.24, 0.55, 4];
-  frame(0, left, ['Left', 0.76, 0.56, 0]);
-  const snap = frame(60, ['Left', 0.65, 0.56, 0], left);
+  const left: [string, number, number, number] = ['Left', 0.24, 0.55, 4];
+  frame(0, left, ['Right', 0.76, 0.56, 0]);
+  const snap = frame(60, ['Right', 0.65, 0.56, 0], left);
   assert.equal(snap.move, MoveType.RIGHT_PUNCH);
   assert.equal(snap.trackedHands.left?.intent?.action, MoveType.BLOCK);
   assert.equal(snap.trackedHands.right?.intent?.action, MoveType.RIGHT_PUNCH);
@@ -122,7 +122,7 @@ test('a marker slash uses the registered hand and cannot double-fire as a punch'
     const { frame, edges, engine } = gestures(FighterStyleId.BOXING, true);
     let point: {x: number; y: number; radius: number} | null = { x: 0.45, y: 0.45, radius: 0.05 };
     engine['readMarkers'] = () => point ? [point] : [];
-    const label = side === 'left' ? 'Right' : 'Left';
+    const label = side === 'left' ? 'Left' : 'Right';
     frame(0, [label, 0.44, 0.6, 0]);
     frame(110, [label, 0.44, 0.6, 0]);
     point.x = 0.52;
@@ -141,14 +141,14 @@ test('two marker identities attach to separate anatomical hands', () => {
     { x: 0.66, y: 0.6, radius: 0.05, weaponId: 'soulsucker_sword' as const, confidence: 0.9, rotation: 1.1 },
   ];
   engine['readMarkers'] = () => tags;
-  let snap = frame(0, ['Right', 0.34, 0.6, 0], ['Left', 0.66, 0.6, 0]);
+  let snap = frame(0, ['Left', 0.34, 0.6, 0], ['Right', 0.66, 0.6, 0]);
   assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
   assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
-  snap = frame(100, ['Left', 0.66, 0.6, 0], ['Right', 0.34, 0.6, 0]);
+  snap = frame(100, ['Right', 0.66, 0.6, 0], ['Left', 0.34, 0.6, 0]);
   assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
   assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
   tags[0].x=0.48; tags[1].x=0.52;
-  snap = frame(150, ['Right', 0.51, 0.6, 0], ['Left', 0.49, 0.6, 0]);
+  snap = frame(150, ['Left', 0.51, 0.6, 0], ['Right', 0.49, 0.6, 0]);
   assert.equal(snap.trackedHands.left?.marker?.weaponId, 'chevalier_sword');
   assert.equal(snap.trackedHands.left?.marker?.side, 'left');
   assert.equal(snap.trackedHands.right?.marker?.weaponId, 'soulsucker_sword');
@@ -156,7 +156,7 @@ test('two marker identities attach to separate anatomical hands', () => {
 });
 
 test('a missing frame cannot rearm a continuing punch on either side', () => {
-  for (const label of ['Left', 'Right']) {
+  for (const label of ['Right', 'Left']) {
     const { frame, edges } = gestures(FighterStyleId.BOXING);
     frame(0, [label, 0.15, 0.6, 0]);
     frame(50, [label, 0.25, 0.6, 0]);
@@ -173,13 +173,13 @@ test('a missing frame cannot rearm a continuing punch on either side', () => {
 test('duplicate labels cannot invent a hand or generate a strike across crossed wrists', () => {
   const { frame, edges } = gestures(FighterStyleId.BOXING);
   const duplicate = (time: number, x: number, y: number) =>
-    frame(time, ['Left', x, 0.6, 0], ['Left', y, 0.6, 0]);
+    frame(time, ['Right', x, 0.6, 0], ['Right', y, 0.6, 0]);
   assert.equal(duplicate(0, 0.2, 0.8).handsDetected, 0);
-  frame(50, ['Left', 0.2, 0.6, 0], ['Right', 0.8, 0.6, 0]);
+  frame(50, ['Right', 0.2, 0.6, 0], ['Left', 0.8, 0.6, 0]);
   const tracked = duplicate(100, 0.72, 0.28);
   assert.ok(tracked.trackedHands.left!.position.x > 0.65);
   assert.equal(tracked.leftPower, 0);
-  frame(150, ['Right', 0.55, 0.6, 0], ['Left', 0.45, 0.6, 0]);
+  frame(150, ['Left', 0.55, 0.6, 0], ['Right', 0.45, 0.6, 0]);
   assert.equal(duplicate(200, 0.5, 0.5).handsDetected, 0);
   assert.equal(duplicate(900, 0.2, 0.8).handsDetected, 0);
   assert.deepEqual(edges, []);

@@ -580,8 +580,7 @@ export class GestureEngine {
       classification?.score >= 0.55 && /^(left|right)$/i.test(classification.categoryName) &&
       lm.length === 21 && lm.every(pt => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z)));
 
-    // MediaPipe assumes mirrored selfie input; convert labels to anatomy here.
-    // Detection uses the raw camera frame, while only the visible preview mirrors.
+    // Tasks labels refer to the subject on raw frames. Only the preview mirrors.
     const previewXs = hands.map(({ lm }) => 1 - lm[9].x);
     const recentX = (side: 'Left' | 'Right') => {
       const hand = this.prevHands.get(side);

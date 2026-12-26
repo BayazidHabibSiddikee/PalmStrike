@@ -16,7 +16,7 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     const landmarks = (x: number) => Array.from({ length: 21 }, (_, i) => ({
       x: i === 0 ? x - 0.04 : x, y: i === 0 ? 0.72 : 0.65, z: 0,
     }));
-    const frame = (leftX: number, rightX: number, labels = ['Right', 'Left']) => ({
+    const frame = (leftX: number, rightX: number, labels = ['Left', 'Right']) => ({
       landmarks: [landmarks(leftX), landmarks(rightX)],
       handedness: labels.map(categoryName => [{ categoryName, score: 0.95 }]),
     });
@@ -29,7 +29,7 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     assert.equal(snapshot.trackedHands.right.velocity.x, 0);
     assert.deepEqual(actions, [MoveType.LEFT_PUNCH]);
 
-    process(frame(0.59, 0.3, ['Right', 'Right']), 1100);
+    process(frame(0.59, 0.3, ['Left', 'Left']), 1100);
     snapshot = engine.getSnapshot();
     assert.equal(snapshot.trackedHands.left?.valid, true);
     assert.equal(snapshot.trackedHands.right?.valid, true);
@@ -38,7 +38,7 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     assert.equal(snapshot.moveX, 0);
     assert.equal(snapshot.moveZ, 0);
     assert.equal(actions.length, 1);
-    process(frame(0.58, 0.31, ['Right', 'Right']), 1125);
+    process(frame(0.58, 0.31, ['Left', 'Left']), 1125);
     snapshot = engine.getSnapshot();
     assert.equal(snapshot.trackedHands.left?.valid, true);
     assert.equal(snapshot.trackedHands.right?.valid, true);

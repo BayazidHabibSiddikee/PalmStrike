@@ -3,12 +3,12 @@ import type { TrackedHandData } from '../types.ts';
 export type AnatomicalHandSide = 'left' | 'right';
 
 /**
- * MediaPipe Hands labels assume a mirrored selfie image. PalmStrike runs
- * detection on the unmirrored camera frame and mirrors only the preview, so
- * convert MediaPipe's label once here and keep anatomy stable downstream.
+ * The Tasks Hand Landmarker labels refer to the subject's hands for raw
+ * camera frames. PalmStrike mirrors only the preview. Mirroring the input
+ * itself would invert the labels.
  */
 export function anatomicalSideFromMediaPipe(categoryName: string): AnatomicalHandSide {
-  return categoryName.toLowerCase() === 'left' ? 'right' : 'left';
+  return categoryName.toLowerCase() === 'right' ? 'right' : 'left';
 }
 
 /** Resolve MediaPipe labels, retaining tracked identities if both labels briefly collapse to one. */

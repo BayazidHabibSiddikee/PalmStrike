@@ -15,7 +15,7 @@ test('forward hands can cross the midline without changing anatomical identity',
   const right = trackedHandToVrmTarget('right', hand(0, 0.2));
   assert.ok(left.x < 0 && left.x >= -0.13);
   assert.ok(right.x > 0 && right.x <= 0.13);
-  assert.deepEqual(assignAnatomicalHandSides(['Right', 'Left'], [1, 0]), ['left', 'right']);
+  assert.deepEqual(assignAnatomicalHandSides(['Left', 'Right'], [1, 0]), ['left', 'right']);
 });
 
 test('targets near the torso remain on their anatomical side and all axes are bounded', () => {
