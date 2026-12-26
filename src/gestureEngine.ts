@@ -72,6 +72,7 @@ export class GestureEngine {
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private previousDetectionMs = -Infinity;
+  private previousIdentityMs = -Infinity;
   private style = FighterStyleId.BOXING;
   private useMarker = false;
   private readonly leftMarkerTracker = new MarkerTracker();
@@ -377,6 +378,7 @@ export class GestureEngine {
     this.prevHands.clear();
     this.handMotion.reset();
     this.displayLandmarks.clear();
+    this.previousIdentityMs = -Infinity;
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
     this.calibratedMarkerTracker.reset();
@@ -422,6 +424,7 @@ export class GestureEngine {
     this.leftArmed = this.rightArmed = true;
     this.specialHeld = false;
     this.displayLandmarks.clear();
+    this.previousIdentityMs = -Infinity;
     this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
     this.holdLabel = '';
@@ -561,6 +564,7 @@ export class GestureEngine {
     this.prevHands.clear();
     this.handMotion.reset();
     this.displayLandmarks.clear();
+    this.previousIdentityMs = -Infinity;
     this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
       leftPower: 0, rightPower: 0, trackedHands: { left: null, right: null }, timestamp: now };
     this.setStatus('error', cameraStartupFailureMessage('inference', ''));
@@ -579,7 +583,7 @@ export class GestureEngine {
     const previewXs = hands.map(({ lm }) => 1 - lm[9].x);
     const recentX = (side: 'Left' | 'Right') => {
       const hand = this.prevHands.get(side);
-      return hand && hand.time === this.previousDetectionMs && now - hand.time < 180 ? hand.rawX : undefined;
+      return hand && hand.time === this.previousIdentityMs && now > hand.time && now - hand.time < 180 ? hand.rawX : undefined;
     };
     const resolvedSides = assignAnatomicalHandSides(
       hands.map(({ classification }) => classification.categoryName),
@@ -619,12 +623,14 @@ export class GestureEngine {
     for (const side of ['Left', 'Right'] as const) {
       const hand = assigned.find(entry => entry.side === side);
       const anatomicalSide = side === 'Left' ? 'left' : 'right';
-      if (!hand || inferred) {
+      if (!hand) {
         this.handMotion.miss(anatomicalSide, now);
         continue;
       }
       const palm = hand.lm[9];
-      const sample = this.handMotion.update(anatomicalSide, { x: 1 - palm.x, y: palm.y, z: -palm.z * 1.1 }, now);
+      // A spatially resolved duplicate label can still animate the hands.
+      // Its motion cannot establish a strike or movement velocity.
+      const sample = this.handMotion.update(anatomicalSide, { x: 1 - palm.x, y: palm.y, z: -palm.z * 1.1 }, now, !inferred);
       if (sample) handSamples[side] = sample;
     }
 
@@ -718,6 +724,7 @@ export class GestureEngine {
     }
     // Inferred positions can smooth the preview but cannot establish strike velocity.
     this.previousDetectionMs = inferred ? -Infinity : now;
+    this.previousIdentityMs = assigned.length ? now : -Infinity;
     const avgHandScale = handScaleCount > 0 ? handScaleSum / handScaleCount : 0;
     const peakThrustVel = Math.max(0, leftRelScaleVel, rightRelScaleVel);
 
@@ -900,8 +907,8 @@ export class GestureEngine {
     this.lastSnapshot = {
       move,
       label: displayLabel,
-      moveX,
-      moveZ,
+      moveX: inferred ? 0 : moveX,
+      moveZ: inferred ? 0 : moveZ,
       leftSpeed,
       rightSpeed,
       leftPower,

@@ -50,3 +50,15 @@ test('large jumps and irregular frame intervals remain bounded', () => {
   const gap = filter.update('left', point(0, 0, 0), 300)!;
   assert.equal(magnitude(gap.velocity), 0);
 });
+
+test('spatially inferred hands remain smooth without generating velocity on recovery', () => {
+  const filter = new HandMotionFilter();
+  filter.update('left', point(0.2), 0);
+  const inferred = filter.update('left', point(0.9), 50, false)!;
+  assert.ok(inferred.position.x > 0.2 && inferred.position.x < 0.46);
+  assert.equal(magnitude(inferred.velocity), 0);
+  const recovered = filter.update('left', point(0.92), 100)!;
+  assert.equal(magnitude(recovered.velocity), 0);
+  const continuous = filter.update('left', point(0.94), 150)!;
+  assert.ok(continuous.velocity.x > 0);
+});

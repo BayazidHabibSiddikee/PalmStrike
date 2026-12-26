@@ -34,7 +34,7 @@ export class HandMotionFilter {
     hand.velocity = zero();
   }
 
-  update(side: AnatomicalHandSide, raw: Point, time: number): HandMotionSample | null {
+  update(side: AnatomicalHandSide, raw: Point, time: number, trusted = true): HandMotionSample | null {
     if (![raw.x, raw.y, raw.z, time].every(Number.isFinite)) {
       this.miss(side, time);
       return null;
@@ -42,14 +42,14 @@ export class HandMotionFilter {
     const old = this.hands.get(side);
     const elapsed = old ? (time - old.time) / 1000 : 0;
     if (!old || elapsed <= 0 || elapsed > 0.6) {
-      const initial = { position: { ...raw }, velocity: zero(), raw: { ...raw }, time, missing: false };
+      const initial = { position: { ...raw }, velocity: zero(), raw: { ...raw }, time, missing: !trusted };
       this.hands.set(side, initial);
       return { position: { ...initial.position }, velocity: zero() };
     }
 
     // A gap cannot establish a strike velocity. Reacquisition uses a bounded
     // visual step even when the hand reappears far from its previous position.
-    const continuous = !old.missing && elapsed <= 0.18;
+    const continuous = trusted && !old.missing && elapsed <= 0.18;
     const dt = continuous ? elapsed : Math.min(elapsed, 0.045);
     const velocity = zero();
     if (continuous) {
@@ -70,7 +70,7 @@ export class HandMotionFilter {
       y: old.position.y + (raw.y - old.position.y) * step,
       z: old.position.z + (raw.z - old.position.z) * step,
     };
-    this.hands.set(side, { position, velocity, raw: { ...raw }, time, missing: false });
+    this.hands.set(side, { position, velocity, raw: { ...raw }, time, missing: !trusted });
     return { position: { ...position }, velocity: { ...velocity } };
   }
 }
