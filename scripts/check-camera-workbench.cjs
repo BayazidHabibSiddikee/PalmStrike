@@ -214,12 +214,31 @@ async function check() {
     await page.click('#record'); await page.waitForTimeout(1200); await page.click('#end-record');
     await page.waitForSelector('#download:visible');
     const pending = page.waitForEvent('download'); await page.click('#download');
-    const path = join(directory, 'recording.webm'); await (await pending).saveAs(path);
+    const recordingPath = join(directory, 'recording.webm'); await (await pending).saveAs(recordingPath);
+    const checkerboardVideo=await page.evaluate(async()=>{
+      const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;const context=canvas.getContext('2d');
+      const draw=()=>{context.fillStyle='#ddd';context.fillRect(0,0,320,240);for(let row=0;row<7;row++)for(let col=0;col<10;col++){context.fillStyle=(row+col)%2?'#fff':'#111';context.fillRect(40+col*24,36+row*24,24,24);}};
+      draw();const recorder=new MediaRecorder(canvas.captureStream(15)),chunks=[];
+      const completed=new Promise(resolve=>{recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};recorder.onstop=async()=>{const bytes=new Uint8Array(await new Blob(chunks,{type:recorder.mimeType}).arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));resolve({mimeType:recorder.mimeType,base64:btoa(binary)});};});
+      recorder.start(100);const redraw=setInterval(draw,50);await new Promise(resolve=>setTimeout(resolve,1800));clearInterval(redraw);recorder.stop();return completed;
+    });
+    const path=join(directory,'checkerboard-replay.webm');await writeFile(path,Buffer.from(checkerboardVideo.base64,'base64'));
     await page.click('#stop'); await page.setInputFiles('#file', path);
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').frames >= 3);
     try{await page.waitForFunction(() => !document.querySelector('#replay-controls').disabled && Number(document.querySelector('#replay-timeline').max)>0.2,null,{timeout:30000});}
     catch(error){const diagnostics=await page.evaluate(()=>({duration:document.querySelector('#video').duration,timelineMax:document.querySelector('#replay-timeline').max,controlsDisabled:document.querySelector('#replay-controls').disabled,status:document.querySelector('#status').textContent}));throw new Error(`Replay metadata did not become usable: ${JSON.stringify(diagnostics)}; ${error.message}`);}
     const replayDuration=await page.locator('#replay-timeline').evaluate(el=>Number(el.max));
+    await page.locator('#replay-timeline').evaluate((slider,duration)=>{slider.value=String(Math.min(0.15,duration/4));slider.dispatchEvent(new Event('input',{bubbles:true}));},replayDuration);
+    await page.click('#wizard-start');
+    await page.click('#replay-play');
+    try { await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('Found 54 subpixel corners'), null, { timeout: 30000 }); }
+    catch { throw new Error('Guided checkerboard detection did not start on local replay: ' + await page.locator('#chess-status').textContent()); }
+    await page.click('#replay-play');
+    await page.check('#board-quality');
+    const replayCaptureDownload=page.waitForEvent('download');await page.click('#capture-calibration');
+    const replayCapture=await replayCaptureDownload;
+    if(!/^palmstrike-checkerboard-[a-z0-9]+-01\.png$/.test(replayCapture.suggestedFilename()))throw new Error('Guided calibration did not capture a frame from local replay');
+    await page.click('#wizard-reset');
     await page.evaluate(()=>{const video=document.querySelector('#video');video.pause();video.currentTime=Math.min(0.2,video.duration/3);});
     const beforeStep=await page.locator('#video').evaluate(video=>video.currentTime);
     const framesBeforeStep=await page.locator('#metrics').evaluate(el=>JSON.parse(el.textContent||'{}').frames);

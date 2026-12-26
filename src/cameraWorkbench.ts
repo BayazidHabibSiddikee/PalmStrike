@@ -199,6 +199,7 @@ let calibrationVisionWorker:Worker|undefined, calibrationVisionPending=false, ca
 let lastCalibrationVisionMs=-Infinity, calibrationDetection:CalibrationDetection|undefined;
 let priorCalibrationCorners:CalibrationCorner[]|undefined, stableCalibrationFrames=0;
 let automaticCapturePending=false;
+function hasCalibrationVideoSource():boolean { return !!stream || replayActive; }
 const calibrationDetectCanvas=document.createElement('canvas');
 const calibrationDetectContext=calibrationDetectCanvas.getContext('2d',{willReadFrequently:true});
 function stopCalibrationVision():void {
@@ -529,16 +530,16 @@ el<HTMLButtonElement>('camera').onclick=async()=>{
 el<HTMLButtonElement>('stop').onclick=()=>{ stop();status.textContent='Stopped.'; };
 wizardStart.onclick=()=>{
   const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
-  if(!stream){wizardStep.textContent='Start a camera before beginning the capture guide.';return;}
+  if(!hasCalibrationVideoSource() || video.readyState<2){wizardStep.textContent='Start a camera or load a local replay before beginning the capture guide.';return;}
   if(!validBoardSettings(settings)){wizardStep.textContent='Enter 3–50 internal corners per side and a measured square width from 0.1–1000 mm.';return;}
   wizardIndex=0;wizardSession=Date.now().toString(36);capturedFingerprints=[];capturedViewSignatures=[];updateWizard();startCalibrationVision();captureStatus.textContent='Ready. Follow each view prompt, check image clarity, then save the frame.';
 };
 wizardReset.onclick=()=>{wizardIndex=-1;capturedFingerprints=[];capturedViewSignatures=[];stopCalibrationVision();updateWizard();chessStatus.textContent='Live checkerboard detector is not loaded.';captureStatus.textContent='Capture guide reset. Existing downloaded frames remain in your download folder.';};
 boardQuality.onchange=()=>{captureButton.disabled=wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || !boardQuality.checked;};
 function captureCalibrationFrame(automatic=false):void {
-  if(!stream || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera before capturing.';return;}
+  if(!hasCalibrationVideoSource() || video.readyState<2 || video.videoWidth<=0 || video.videoHeight<=0){captureStatus.textContent='Start a camera or load a local replay before capturing.';return;}
   if(wizardIndex<0 || wizardIndex>=CALIBRATION_VIEWS.length || (!automatic && !boardQuality.checked)){captureStatus.textContent='Start the guide and confirm the board is sharp and fully visible.';return;}
-  const matchingIntrinsics=!!calibration && !!stream && calibration.width===video.videoWidth && calibration.height===video.videoHeight;
+  const matchingIntrinsics=!!calibration && calibration.width===video.videoWidth && calibration.height===video.videoHeight;
   if(automatic && (automaticCapturePending || !autoCapture.checked || !calibrationDetection || calibrationDetection.corners.length!==Number(el<HTMLInputElement>('board-cols').value)*Number(el<HTMLInputElement>('board-rows').value) || stableCalibrationFrames<3 || calibrationDetection.quality.warnings.length || calibrationDetection.gridQuality.warnings.length || (matchingIntrinsics&&!calibrationDetection.pose))){return;}
   if(automatic)automaticCapturePending=true;
   const signature=calibrationDetection?calibrationViewSignature(calibrationDetection.corners,calibrationDetection.columns,calibrationDetection.rows,
@@ -632,7 +633,7 @@ canvas.addEventListener('click',event=>{
   poseStatus.textContent=pose?`Experimental estimate (metres): ${pose.translation.map(v=>v.toFixed(3)).join(', ')}; reprojection RMS ${pose.reprojectionErrorPx.toFixed(2)} px. Planar ambiguity is unresolved.`:'Pose rejected. Check calibration, corner order and marker dimensions.';
   display.textContent=JSON.stringify(metrics(),null,2);
 });
-file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();replayActive=true;sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();replayControls.disabled=false;updateReplayControls();}catch(e){replayActive=false;replayControls.disabled=true;status.textContent=`Cannot play video: ${String(e)}`;} };
+file.onchange=async()=>{ const selected=file.files?.[0];if(!selected)return;stop();replayActive=true;sourceUrl=URL.createObjectURL(selected);video.src=sourceUrl;video.loop=false;try{await play();replayControls.disabled=false;wizardStart.disabled=false;record.disabled=true;wizardStep.textContent='Replay ready. Pause or seek to a clear checkerboard view, then start the local capture guide.';captureStatus.textContent='Captured frames are downloaded locally from the selected replay.';updateReplayControls();}catch(e){replayActive=false;replayControls.disabled=true;wizardStart.disabled=true;status.textContent=`Cannot play video: ${String(e)}`;} };
 video.addEventListener('loadedmetadata',updateReplayControls);
 video.addEventListener('timeupdate',updateReplayControls);
 video.addEventListener('play',updateReplayControls);
