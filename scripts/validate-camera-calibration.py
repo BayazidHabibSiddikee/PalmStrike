@@ -19,6 +19,8 @@ def load_calibration(path):
     values = [data[key] for key in required]
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
         raise ValueError('Calibration fields must be finite numbers.')
+    if not float(data['width']).is_integer() or not float(data['height']).is_integer():
+        raise ValueError('Calibration resolution must use integer pixel dimensions.')
     width, height = int(data['width']), int(data['height'])
     if width <= 0 or height <= 0 or data['fx'] <= 0 or data['fy'] <= 0:
         raise ValueError('Calibration resolution and focal lengths must be positive.')
@@ -49,6 +51,8 @@ def evaluate(paths, calibration_path, cols, rows, square_mm, max_rms, min_views,
         raise ValueError('Checkerboard dimensions must be 3–50 and square size must be positive.')
     if not math.isfinite(max_rms) or max_rms <= 0 or not math.isfinite(max_view_rms) or max_view_rms <= 0 or not 3 <= min_views <= 200:
         raise ValueError('RMS thresholds must be positive and minimum views must be 3–200.')
+    if len(paths) > 200:
+        raise ValueError('Provide at most 200 held-out checkerboard images.')
     resolution, matrix, distortion, source_hashes = load_calibration(calibration_path)
     grid = np.zeros((rows * cols, 3), np.float32)
     grid[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * (square_mm / 1000)

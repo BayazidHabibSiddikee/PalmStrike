@@ -19,6 +19,23 @@ validation_spec.loader.exec_module(validation)
 
 
 class CalibrationTests(unittest.TestCase):
+    def test_held_out_profile_and_report_view_limits_match_browser_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory) / 'intrinsics.json'
+            valid = {'width': 640, 'height': 480, 'fx': 620, 'fy': 615, 'cx': 320, 'cy': 240,
+                     'k1': -0.12, 'k2': 0.025, 'p1': 0.001, 'p2': -0.001, 'k3': 0}
+            profile.write_text(json.dumps(valid))
+            resolution, _matrix, _distortion, _hashes = validation.load_calibration(profile)
+            self.assertEqual(resolution, (640, 480))
+            for field, value in (('width', 640.5), ('height', True), ('fx', True)):
+                invalid = {**valid, field: value}
+                profile.write_text(json.dumps(invalid))
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'finite numbers|integer pixel dimensions'):
+                    validation.load_calibration(profile)
+            profile.write_text(json.dumps(valid))
+            with self.assertRaisesRegex(ValueError, 'at most 200'):
+                validation.evaluate([Path('unused')] * 201, profile, 9, 6, 25, 1.5, 3)
+
     def test_fit_gate_checks_worst_source_view_independently_of_pooled_fit(self):
         result = {'fx': 620, 'fy': 615, 'rmsPixels': 0.7, 'perViewRmsPixels': [0.1] * 10 + [2.2]}
         calibration.validate_fit_thresholds(result, 1.5, 3.0)
