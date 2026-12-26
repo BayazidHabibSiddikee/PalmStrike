@@ -1077,7 +1077,9 @@ class PalmStrikeScript extends xb.Script {
                   ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
                   : status === 'unavailable'
                     ? this.cameraDeviceId ? 'CHOOSE A CAMERA IN SETTINGS' : 'NO CAMERA FOUND'
-                    : 'HAND TRACKING FAILED TO LOAD',
+                    : label.includes('timed out') || label.includes('interrupted')
+                      ? 'CAMERA TRACKING INTERRUPTED · RETRY CAMERA'
+                      : 'HAND TRACKING FAILED TO LOAD',
               );
             }
             const watchingServerRoom =

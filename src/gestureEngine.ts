@@ -17,6 +17,7 @@ import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
 import { cameraFailureStatus } from './input/cameraErrors.ts';
+import { cameraStartupStage } from './input/cameraStartup.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
 import type { CameraCalibration } from './input/cameraCalibration.ts';
 import { CalibratedWeaponMarkerTracker } from './input/calibratedWeaponMarker.ts';
@@ -49,6 +50,8 @@ export class GestureEngine {
   private pipCanvas: HTMLCanvasElement | null = null;
   private pipCtx: CanvasRenderingContext2D | null = null;
   private landmarker: HandLandmarker | null = null;
+  private landmarkerDelegate: 'GPU' | 'CPU' | null = null;
+  private preferCpu = false;
   private stream: MediaStream | null = null;
   private status: CameraStatus = 'off';
   private pollTimer: number | null = null;
@@ -61,6 +64,8 @@ export class GestureEngine {
   private lastLumaSampleMs = 0;
   private frameLuma = 0.5;
   private startGeneration = 0;
+  private lastGoodFrameAt = 0;
+  private lastPollAt = 0;
 
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private readonly handMotion = new HandMotionFilter();
@@ -240,7 +245,7 @@ export class GestureEngine {
         }, { once: true });
       }
       this.video.srcObject = this.stream;
-      await this.video.play();
+      await cameraStartupStage(this.video.play(), 10000);
       if (gen !== this.startGeneration) {
         this.stopStreamOnly(stream);
         return;
@@ -254,37 +259,25 @@ export class GestureEngine {
 
       if (!this.landmarker) {
         this.setStatus('loading', 'Loading Hand AI...');
-        const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
+        const vision = await cameraStartupStage(FilesetResolver.forVisionTasks(WASM_BASE_URL), 20000);
         if (gen !== this.startGeneration) {
           this.stopStreamOnly(stream);
           return;
         }
-        let landmarker: HandLandmarker;
-        try {
-          landmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: MODEL_URL,
-              delegate: 'GPU',
-            },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.55,
-            minHandPresenceConfidence: 0.55,
-            minTrackingConfidence: 0.5,
-          });
-        } catch {
+        let landmarker: HandLandmarker | null = null;
+        let delegate: 'GPU' | 'CPU' = 'GPU';
+        if (!this.preferCpu) {
+          try {
+            landmarker = await this.createLandmarker(vision, 'GPU');
+          } catch {
+            if (gen !== this.startGeneration) return;
+            this.preferCpu = true;
+          }
+        }
+        if (!landmarker) {
           if (gen !== this.startGeneration) return;
-          landmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: MODEL_URL,
-              delegate: 'CPU',
-            },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.55,
-            minHandPresenceConfidence: 0.55,
-            minTrackingConfidence: 0.5,
-          });
+          landmarker = await this.createLandmarker(vision, 'CPU');
+          delegate = 'CPU';
         }
         if (gen !== this.startGeneration) {
           landmarker.close();
@@ -292,17 +285,73 @@ export class GestureEngine {
           return;
         }
         this.landmarker = landmarker;
+        this.landmarkerDelegate = delegate;
       }
 
+      // Permission and model initialization alone do not prove tracking works.
+      let first: Awaited<ReturnType<GestureEngine['firstTrackingFrame']>>;
+      try {
+        first = await this.firstTrackingFrame(gen);
+      } catch (error) {
+        if (gen !== this.startGeneration || this.landmarkerDelegate !== 'GPU' || this.video.readyState < 2) throw error;
+        // Some devices initialize the GPU delegate successfully but fail on inference.
+        this.preferCpu = true;
+        this.closeLandmarker();
+        const vision = await cameraStartupStage(FilesetResolver.forVisionTasks(WASM_BASE_URL), 20000);
+        if (gen !== this.startGeneration) return;
+        const cpu = await this.createLandmarker(vision, 'CPU');
+        if (gen !== this.startGeneration) { cpu.close(); return; }
+        this.landmarker = cpu;
+        this.landmarkerDelegate = 'CPU';
+        first = await this.firstTrackingFrame(gen);
+      }
+      if (gen !== this.startGeneration) return;
+      this.lastVideoTime = this.video.currentTime;
+      this.lastGoodFrameAt = this.lastPollAt = performance.now();
+      this.processLandmarks(first.result, first.time);
       this.setStatus('active', 'Ready');
       this.startPolling();
     } catch (err) {
       if (gen !== this.startGeneration) return;
       const name = err instanceof DOMException ? err.name : '';
       const status = cameraFailureStatus(name);
-      this.setStatus(status, status === 'denied' ? 'Camera Denied' : status === 'unavailable' ? 'No Camera Found' : 'Tracking Offline');
+      this.setStatus(status, name === 'TimeoutError' ? 'Camera startup timed out · Retry' :
+        status === 'denied' ? 'Camera Denied' : status === 'unavailable' ? 'No Camera Found' : 'Tracking Offline');
+      this.closeLandmarker();
       this.stopStreamOnly();
     }
+  }
+
+  private createLandmarker(vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, delegate: 'GPU' | 'CPU') {
+    return cameraStartupStage(HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.55,
+      minHandPresenceConfidence: 0.55, minTrackingConfidence: 0.5,
+    }), 20000, late => late.close());
+  }
+
+  private closeLandmarker(): void {
+    try { this.landmarker?.close(); } catch { /* A failed delegate may already be closed. */ }
+    this.landmarker = null;
+    this.landmarkerDelegate = null;
+  }
+
+  private async firstTrackingFrame(generation: number): Promise<{
+    result: ReturnType<HandLandmarker['detectForVideo']>; time: number;
+  }> {
+    const deadline = performance.now() + 5000;
+    while (generation === this.startGeneration && performance.now() < deadline) {
+      if (this.landmarker && this.video.readyState >= 2 && this.video.videoWidth > 0) {
+        const time = performance.now();
+        try {
+          return { result: this.landmarker.detectForVideo(this.video, time), time };
+        } catch {
+          // A newly playing video can briefly lack a usable frame.
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new DOMException('No usable tracking frame arrived.', generation === this.startGeneration ? 'TimeoutError' : 'AbortError');
   }
 
   private setStatus(status: CameraStatus, label: string): void {
@@ -470,17 +519,18 @@ export class GestureEngine {
   }
 
   private processFrame(): void {
-    if (
-      this.status !== 'active' ||
-      !this.landmarker ||
-      this.video.readyState < 2 ||
-      this.video.videoWidth === 0
-    ) {
+    if (this.status !== 'active' || !this.landmarker) return;
+    const now = performance.now();
+    // Background tabs and suspended devices can stop polling altogether.
+    if (document.hidden || now - this.lastPollAt > 10000) this.lastGoodFrameAt = now;
+    this.lastPollAt = now;
+    if (document.hidden) return;
+    if (this.video.readyState < 2 || this.video.videoWidth === 0 ||
+        (this.lastVideoTime > 0 && this.video.currentTime === this.lastVideoTime)) {
+      this.checkTrackingHealth(now);
       return;
     }
 
-    const now = performance.now();
-    if (this.lastVideoTime > 0 && this.video.currentTime === this.lastVideoTime) return;
     this.lastVideoTime = this.video.currentTime;
     this.sampleFrameLuma(now);
 
@@ -488,10 +538,27 @@ export class GestureEngine {
     try {
       result = this.landmarker.detectForVideo(this.video, now);
     } catch {
+      this.checkTrackingHealth(now);
       return;
     }
 
+    this.lastGoodFrameAt = now;
     this.processLandmarks(result, now);
+  }
+
+  private checkTrackingHealth(now: number): void {
+    if (now - this.lastGoodFrameAt <= 5000) return;
+    this.startGeneration++;
+    this.stopPolling();
+    this.stopStreamOnly();
+    if (this.landmarkerDelegate === 'GPU') this.preferCpu = true;
+    this.closeLandmarker();
+    this.prevHands.clear();
+    this.handMotion.reset();
+    this.displayLandmarks.clear();
+    this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
+      leftPower: 0, rightPower: 0, trackedHands: { left: null, right: null }, timestamp: now };
+    this.setStatus('error', 'Tracking interrupted · Retry camera');
   }
 
   private processLandmarks(result: ReturnType<HandLandmarker['detectForVideo']>, now: number): void {
@@ -1058,9 +1125,6 @@ export class GestureEngine {
 
   public dispose(): void {
     this.stop();
-    if (this.landmarker) {
-      this.landmarker.close();
-      this.landmarker = null;
-    }
+    this.closeLandmarker();
   }
 }

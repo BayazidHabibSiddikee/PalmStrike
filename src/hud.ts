@@ -502,6 +502,7 @@ export class GameHUD {
           </div>
 
           <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera required. Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</p>
+          <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
           <div class="ps-title-features" aria-label="Game features">
             <span>WEBCAM GESTURES</span>
@@ -2177,9 +2178,16 @@ export class GameHUD {
         ? 'Cancel camera startup'
         : camActive ? 'Disable camera' : `Enable camera (${camLabel})`,
     );
-    this.titleCamBtn.textContent = camActive ? 'Camera Ready' : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
+    this.titleCamBtn.textContent = camActive ? 'Camera Ready' : snap.cameraStatus === 'error' ? 'Retry Camera' :
+      camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
     this.titleCamBtn.classList.toggle('active', camActive);
     this.titleCamBtn.setAttribute('aria-pressed', String(camActive));
+    const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
+    const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
+      snap.cameraStatus === 'unavailable' ? 'Check your camera connection or select another camera in Settings.' :
+      snap.cameraStatus === 'error' ? 'Hand tracking could not start or was interrupted. Check the camera and retry.' : '';
+    if (cameraError.textContent !== cameraErrorText) cameraError.textContent = cameraErrorText;
+    cameraError.hidden = !cameraErrorText;
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();

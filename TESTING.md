@@ -57,3 +57,8 @@ or a deployed Cloudflare Durable Object.
 Run `NODE_PATH=<playwright-directory> PALMSTRIKE_TEST_URL=http://127.0.0.1:4173 node scripts/check-arcade-route-browser.cjs`
 against the production server to verify a saved third-stage checkpoint,
 route status, opponent details, and keyboard operation of the route disclosure.
+
+The production camera startup smoke uses Chromium's synthetic camera and
+MediaPipe inference. Run `NODE_PATH=<playwright-directory> PALMSTRIKE_TEST_URL=http://127.0.0.1:4173 node scripts/check-camera-startup-browser.cjs`
+against the production server. It checks that the Play action enters the game
+after tracking starts. It does not verify physical camera quality or hand identity.

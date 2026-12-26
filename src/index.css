@@ -5421,3 +5421,12 @@ canvas {
   font-family: var(--font-ui);
   font-size: 11px;
 }
+
+.ps-camera-error {
+  margin: 0;
+  max-width: 34rem;
+  color: #ffd2ad;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+}
