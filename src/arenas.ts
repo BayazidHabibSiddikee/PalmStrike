@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
+import { mergeStaticScene } from './game/mergeStaticScene.ts';
 
 export interface ArenaPortal {
   targetArena: ArenaId;
@@ -304,18 +305,19 @@ export function buildArenaEnvironment(
           disposeImportedAsset(gltf.scene);
           return;
         }
-        gltf.scene.position.set(-4.2, 0, -10.5);
-        gltf.scene.rotation.y = 0.35;
-        gltf.scene.traverse((obj) => {
+        const dojo = mergeStaticScene(gltf.scene);
+        dojo.position.set(-4.2, 0, -10.5);
+        dojo.rotation.y = 0.35;
+        dojo.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
           mesh.castShadow = true;
           mesh.receiveShadow = true;
-          mesh.frustumCulled = false;
+          mesh.frustumCulled = !(mesh as THREE.SkinnedMesh).isSkinnedMesh;
         });
-        importedAssets.push(gltf.scene);
+        importedAssets.push(dojo);
         group.remove(fallbackHouse);
-        group.add(gltf.scene);
+        group.add(dojo);
       },
       undefined,
       () => {
