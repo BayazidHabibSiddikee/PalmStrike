@@ -22,6 +22,7 @@ import {
 } from './types.ts';
 
 const STORAGE_KEY = 'palmstrike_save_v1';
+const PREVIOUS_SAVE_KEY = 'palmstrike_save_previous_v1';
 
 export const DEFAULT_CALIBRATION: GestureCalibration = {
   punchVelocityThreshold: 0.56,
@@ -222,11 +223,24 @@ export function getDefaultSave(): SaveData {
   };
 }
 
+function parseStoredSave(raw: string): SaveData {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+      (typeof (parsed as Partial<SaveData>).wins !== 'number' &&
+       typeof (parsed as Partial<SaveData>).highScore !== 'number')) {
+    throw new Error('Invalid stored save.');
+  }
+  return normalizeSave(parsed as Partial<SaveData>);
+}
+
 export function loadSave(): SaveData {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return getDefaultSave();
-    return normalizeSave(JSON.parse(raw));
+    try { return parseStoredSave(raw); } catch {
+      const previous = window.localStorage.getItem(PREVIOUS_SAVE_KEY);
+      return previous ? parseStoredSave(previous) : getDefaultSave();
+    }
   } catch {
     return getDefaultSave();
   }
@@ -358,6 +372,16 @@ export function subscribeSaveHealth(listener: (failed: boolean) => void): () => 
 function writeSave(serialized: string, queueOnFailure = true): boolean {
   const wasFailed = pendingSave !== null;
   try {
+    let previous: string | null = null;
+    try { previous = window.localStorage.getItem(STORAGE_KEY); } catch { /* Reading may be unavailable. */ }
+    // Keep the last valid version when space permits. Backup failure must not
+    // prevent the current save from being stored.
+    if (previous && previous !== serialized) {
+      try {
+        parseStoredSave(previous);
+        window.localStorage.setItem(PREVIOUS_SAVE_KEY, previous);
+      } catch { /* The old save or backup storage may be unavailable. */ }
+    }
     window.localStorage.setItem(STORAGE_KEY, serialized);
     pendingSave = null;
     if (wasFailed) for (const listener of saveHealthListeners) listener(false);
