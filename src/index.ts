@@ -23,7 +23,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
 import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
 import { SoundEngine } from './audio.ts';
-import { CombatAI, type CombatPersonality } from './combatAI.ts';
+import { handReach, CombatAI, type CombatPersonality } from './combatAI.ts';
 import {
   ARENA_ORDER,
   ARENAS,
@@ -382,6 +382,8 @@ class PalmStrikeScript extends xb.Script {
   // Scratch vectors (zero GC in update loop)
   private readonly _camTarget = new THREE.Vector3();
   private readonly _camLook = new THREE.Vector3();
+  private readonly fightForward = new THREE.Vector3();
+  private readonly fightRight = new THREE.Vector3();
   private readonly _scratchA = new THREE.Vector3();
   private readonly _scratchB = new THREE.Vector3();
   private readonly _projVec = new THREE.Vector3();
@@ -2366,7 +2368,8 @@ class PalmStrikeScript extends xb.Script {
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'reachMultiplier')
       : 1;
-    if (dist > data.range * pack.rangeMult * weaponReach + 0.35) {
+    if (dist > Math.min(data.range * pack.rangeMult * weaponReach + 0.35,
+      this.gamePack === 'hand_combat' ? handReach(move) : Infinity)) {
       if (this.mode === 'solo' || this.mode === 'arcade') this.ai.recordPlayerWhiff();
       return;
     }
@@ -2744,7 +2747,8 @@ class PalmStrikeScript extends xb.Script {
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.enemyRig.getWeaponId(), 'reachMultiplier')
       : 1;
-    if (dist > data.range * pack.rangeMult * weaponReach + 0.4) return;
+    if (dist > Math.min(data.range * pack.rangeMult * weaponReach + 0.4,
+      this.gamePack === 'hand_combat' ? handReach(move) : Infinity)) return;
 
     const style = STYLES[this.styleId];
     const impactPos = this._scratchA
@@ -3920,10 +3924,10 @@ class PalmStrikeScript extends xb.Script {
     const moveForward = inputState.moveZ;
     const moveStrafe = inputState.moveX;
 
-    const toEnemy = this._scratchA.subVectors(this.enemyPos, this.playerPos).setY(0);
+    const toEnemy = this.fightForward.subVectors(this.enemyPos, this.playerPos).setY(0);
     const dist = Math.max(0.001, toEnemy.length());
     toEnemy.divideScalar(dist);
-    const rightVec = this._scratchB.set(-toEnemy.z, 0, toEnemy.x);
+    const rightVec = this.fightRight.set(-toEnemy.z, 0, toEnemy.x);
 
     const playerMoveSpeed = this.playerMove !== MoveType.NONE || this.playerHeldBlock || this.playerHeldStrongGuard ? 0.6 : 2.9;
     this.playerPos.addScaledVector(toEnemy, moveForward * playerMoveSpeed * dt);

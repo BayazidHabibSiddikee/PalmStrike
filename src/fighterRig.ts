@@ -1050,7 +1050,7 @@ export class FighterRig {
 
   public update(dt: number): void {
     this.time += dt;
-    this.gait.update(dt, this.moveSpeed, this.moveX, this.moveZ, this.animState === 'walk' || this.animState === 'idle');
+    this.gait.update(dt, this.moveSpeed, this.moveX, this.moveZ, this.animState === 'walk' || this.animState === 'idle' || this.animState === 'telegraph');
     const t = this.time;
     const p = this.animProgress;
 
@@ -1249,6 +1249,9 @@ export class FighterRig {
         break;
       }
       case 'telegraph': {
+        const drive = this.gait.swing * this.gait.forward;
+        lHipX += drive * 0.45;
+        rHipX -= drive * 0.45;
         const pull = Math.sin(Math.min(1, p * 1.4) * (Math.PI / 2));
         torsoRotY = -0.68 * pull;
         torsoRotX = -0.14 * pull;
@@ -1468,7 +1471,7 @@ export class FighterRig {
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
     this.leftHip.rotation.z = dampAngle(this.leftHip.rotation.z, lHipZ, poseBlend);
     this.rightHip.rotation.z = dampAngle(this.rightHip.rotation.z, rHipZ, poseBlend);
-    const walking = this.animState === 'walk' || this.animState === 'idle';
+    const walking = this.animState === 'walk' || this.animState === 'idle' || this.animState === 'telegraph';
     const leftBend = 0.1 + (walking ? this.gait.liftLeft * 0.65 : 0);
     const rightBend = 0.1 + (walking ? this.gait.liftRight * 0.65 : 0);
     this.leftKnee.rotation.x = dampAngle(this.leftKnee.rotation.x, leftBend, poseBlend);

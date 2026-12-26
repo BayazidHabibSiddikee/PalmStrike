@@ -262,7 +262,7 @@ export class VrmSkeletalRetargeter {
     boss = false,
   ): void {
     this.time += dt;
-    this.gait.update(dt, moveSpeed, moveX, moveZ, animState === 'walk' || animState === 'idle');
+    this.gait.update(dt, moveSpeed, moveX, moveZ, animState === 'walk' || animState === 'idle' || animState === 'telegraph');
     const t = this.time;
     const p = Math.max(0, Math.min(1, progress));
     // Keep a little more lead-in on pose changes. The previous near-instant
@@ -572,6 +572,11 @@ export class VrmSkeletalRetargeter {
         break;
       }
       case 'telegraph': {
+        const drive = this.gait.swing * this.gait.forward;
+        spec.leftLegRot[0] += drive * 0.45;
+        spec.rightLegRot[0] -= drive * 0.45;
+        spec.leftKneeBend += this.gait.liftLeft * 0.38;
+        spec.rightKneeBend += this.gait.liftRight * 0.38;
         const pull = Math.sin(Math.min(1, p * 1.4) * (Math.PI / 2));
         spec.hipsOffset[2] = -0.14 * pull;
         spec.hipsRot = [-0.06 * pull, -0.45 * pull, 0];

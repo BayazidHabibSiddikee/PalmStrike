@@ -129,3 +129,6 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
 - [x] Add a local Worker health-route contract test for voice configuration fields.
 - [x] Scan the Bun lockfile for known dependency vulnerabilities.
+
+- [x] Tune approach, wind-up steps and planting against stationary and moving simulated opponents.
+- [ ] Verify rendered contact with VRM and procedural rigs. Reconcile local stamina and gesture commits before release.
