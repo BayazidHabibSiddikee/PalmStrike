@@ -6,6 +6,7 @@ import { readVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { bindReplaySeekControl } from './game/replaySeekControl.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
+import { bindSaveBackupControls } from './game/saveBackupControls.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
   ARENA_ORDER,
@@ -395,6 +396,7 @@ export class GameHUD {
   private tutorialFlashMsg = '';
   private tutorialAdvanceTimer: number | null = null;
   private lastSnapCache: CombatSnapshot | null = null;
+  private resetSaveBackup?: () => void;
 
   // Settings & Real-Time Gesture Calibration Overlay
   private settingsEl!: HTMLDivElement;
@@ -1493,6 +1495,19 @@ export class GameHUD {
               </div>
             </div>
           </details>
+          <section class="ps-setting-section" aria-labelledby="ps-setting-backup-title">
+            <div class="ps-setting-section-head">
+              <div><span class="ps-setting-eyebrow">PROGRESS</span><h3 id="ps-setting-backup-title">Save backup</h3></div>
+            </div>
+            <div class="ps-setting-row">
+              <button class="ps-btn-secondary" id="ps-save-export" type="button">Download backup</button>
+              <label for="ps-save-import">Choose backup to restore</label>
+              <input id="ps-save-import" type="file" accept=".json,application/json" />
+            </div>
+            <p id="ps-save-backup-status" role="status"></p>
+            <button class="ps-btn-secondary" id="ps-save-confirm" type="button" hidden>Confirm restore and reload</button>
+            <button class="ps-btn-secondary" id="ps-save-cancel" type="button" hidden>Cancel</button>
+          </section>
         </div>
 
         <div class="ps-settings-footer">
@@ -1504,6 +1519,10 @@ export class GameHUD {
         </div>
       </div>`;
     this.root.appendChild(this.settingsEl);
+    this.resetSaveBackup = bindSaveBackupControls(
+      this.settingsEl, () => this.lastSnapCache?.save ?? null,
+      () => this.lastSnapCache?.phase === GamePhase.TITLE,
+    );
 
     this.settingsSensitivitySlider = this.settingsEl.querySelector('#ps-settings-sensitivity')!;
     this.settingsSensitivityValueEl = this.settingsEl.querySelector('#ps-settings-sensitivity-value')!;
@@ -1771,6 +1790,7 @@ export class GameHUD {
   public closeSettings(): void {
     if (!this.settingsOpen) return;
     this.settingsOpen = false;
+    this.resetSaveBackup?.();
     this.cameraDeviceRefresh++;
     this.microphoneDeviceRefresh++;
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.onCameraDevicesChanged);

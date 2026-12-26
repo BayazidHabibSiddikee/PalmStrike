@@ -226,7 +226,14 @@ export function loadSave(): SaveData {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return getDefaultSave();
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    return normalizeSave(JSON.parse(raw));
+  } catch {
+    return getDefaultSave();
+  }
+}
+
+/** Normalize legacy saves and imported backups through the same migration path. */
+function normalizeSave(parsed: Partial<SaveData>): SaveData {
     const defaults = getDefaultSave();
     const merged: SaveData = {
       wins: typeof parsed.wins === 'number' ? Math.max(0, parsed.wins) : defaults.wins,
@@ -316,9 +323,27 @@ export function loadSave(): SaveData {
       merged.unlockedStyles.push(FighterStyleId.BOXING);
     }
     return merged;
-  } catch {
-    return getDefaultSave();
+}
+
+export function exportSaveBackup(save: SaveData): string {
+  return JSON.stringify({ format: 'palmstrike-save', version: 1, save }, null, 2);
+}
+
+/** Reject unrelated or malformed files before applying the normal save migration. */
+export function parseSaveBackup(raw: string): SaveData {
+  if (raw.length > 1_000_000) throw new Error('Backup is too large.');
+  let envelope: { format?: unknown; version?: unknown; save?: unknown };
+  try { envelope = JSON.parse(raw); } catch { throw new Error('Backup is not valid JSON.'); }
+  if (!envelope || envelope.format !== 'palmstrike-save' || envelope.version !== 1 ||
+      !envelope.save || typeof envelope.save !== 'object' || Array.isArray(envelope.save)) {
+    throw new Error('This is not a supported PalmStrike backup.');
   }
+  const save = envelope.save as Partial<SaveData>;
+  if (typeof save.wins !== 'number' || !Number.isSafeInteger(Math.round(save.wins)) || save.wins < 0 ||
+      typeof save.highScore !== 'number' || !Number.isSafeInteger(Math.round(save.highScore)) || save.highScore < 0) {
+    throw new Error('Backup progress is invalid.');
+  }
+  return normalizeSave(save);
 }
 
 let pendingSave: string | null = null;
@@ -330,7 +355,7 @@ export function subscribeSaveHealth(listener: (failed: boolean) => void): () => 
   return () => { saveHealthListeners.delete(listener); };
 }
 
-function writeSave(serialized: string): boolean {
+function writeSave(serialized: string, queueOnFailure = true): boolean {
   const wasFailed = pendingSave !== null;
   try {
     window.localStorage.setItem(STORAGE_KEY, serialized);
@@ -338,6 +363,7 @@ function writeSave(serialized: string): boolean {
     if (wasFailed) for (const listener of saveHealthListeners) listener(false);
     return true;
   } catch {
+    if (!queueOnFailure) return false;
     pendingSave = serialized;
     if (!wasFailed) for (const listener of saveHealthListeners) listener(true);
     return false;
@@ -346,6 +372,11 @@ function writeSave(serialized: string): boolean {
 
 export function persistSave(save: SaveData): boolean {
   return writeSave(JSON.stringify(save));
+}
+
+/** A failed restore must never become a pending write that replaces current progress. */
+export function restoreSave(save: SaveData): boolean {
+  return writeSave(JSON.stringify(save), false);
 }
 
 /** Retry the most recent failed write, including changes made since the first failure. */

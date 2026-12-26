@@ -5408,6 +5408,7 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
   border-radius: .5rem;
 }
 .ps-save-warning.hidden { display: none; }
+.ps-settings-card [hidden] { display: none !important; }
 .ps-save-warning button {
   flex-shrink: 0;
   padding: .4rem .7rem;
