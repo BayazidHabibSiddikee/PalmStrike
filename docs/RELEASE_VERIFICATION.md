@@ -167,3 +167,12 @@ movement, alternating direction and suppression during committed actions,
 training and hitstun. The previous VRM recovery change was also checked in
 Chromium with bundled models and a corrupt opponent model. Footwork feel
 and physical camera tracking still need human playtesting.
+
+## Staged startup and manifest recovery
+
+Lint, 341 tests, the production build, bundle budget and Worker syntax passed.
+The optional motion manifest now has a bounded request and retries after
+transient failures. Tests cover missing, malformed and stalled responses.
+The staged build excluded six pending assets. Its local production server
+returned healthy status, and Chromium entered the game with a synthetic
+camera. This does not establish physical device compatibility.
