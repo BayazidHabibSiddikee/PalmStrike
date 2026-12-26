@@ -15,6 +15,7 @@ import {
 import { associateMarkers, MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
+import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
 import { cameraFailureStatus } from './input/cameraErrors.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
 import type { CameraCalibration } from './input/cameraCalibration.ts';
@@ -62,6 +63,7 @@ export class GestureEngine {
   private startGeneration = 0;
 
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
+  private readonly handMotion = new HandMotionFilter();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private previousDetectionMs = -Infinity;
@@ -319,6 +321,7 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
+    this.handMotion.reset();
     this.displayLandmarks.clear();
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
@@ -355,6 +358,7 @@ export class GestureEngine {
     this.stopPolling();
     this.stopStreamOnly();
     this.prevHands.clear();
+    this.handMotion.reset();
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
     this.calibratedMarkerTracker.reset();
@@ -539,6 +543,18 @@ export class GestureEngine {
       this.displayLandmarks.set(side, filtered);
       return { side, lm: filtered };
     });
+    const handSamples: Partial<Record<'Left' | 'Right', HandMotionSample>> = {};
+    for (const side of ['Left', 'Right'] as const) {
+      const hand = assigned.find(entry => entry.side === side);
+      const anatomicalSide = side === 'Left' ? 'left' : 'right';
+      if (!hand || inferred) {
+        this.handMotion.miss(anatomicalSide, now);
+        continue;
+      }
+      const palm = hand.lm[9];
+      const sample = this.handMotion.update(anatomicalSide, { x: 1 - palm.x, y: palm.y, z: -palm.z * 1.1 }, now);
+      if (sample) handSamples[side] = sample;
+    }
 
     const seenSides = new Set<'Left' | 'Right'>();
     let leftSpeed = 0;
@@ -794,6 +810,10 @@ export class GestureEngine {
         label = intent.technique;
       }
     }
+    if (inferred) {
+      move = MoveType.NONE;
+      isEdge = false;
+    }
     if (isEdge) {
       this.lastPunchTime = now;
       this.holdLabel = label + '!';
@@ -826,34 +846,26 @@ export class GestureEngine {
       trackedHands: {
         left: leftLm
           ? {
-              position: {
-                x: 1 - (displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].x ?? leftLm[9].x),
-                y: displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].y ?? leftLm[9].y,
-                z: -(displayAssigned.find((entry) => entry.side === 'Left')?.lm[9].z ?? leftLm[9].z) * 1.1,
-              },
-              velocity: leftVelocity,
+              position: handSamples.Left?.position ?? { x: 1 - leftLm[9].x, y: leftLm[9].y, z: -leftLm[9].z * 1.1 },
+              velocity: handSamples.Left?.velocity ?? { x: 0, y: 0, z: 0 },
               pose: leftPose,
               intent: leftIntent,
               marker: leftMarker ?? undefined,
               power: leftPower,
               confidence: leftConfidence,
-              valid: leftConfidence >= 0.35,
+              valid: !!handSamples.Left && leftConfidence >= 0.55,
             }
           : null,
         right: rightLm
           ? {
-              position: {
-                x: 1 - (displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].x ?? rightLm[9].x),
-                y: displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].y ?? rightLm[9].y,
-                z: -(displayAssigned.find((entry) => entry.side === 'Right')?.lm[9].z ?? rightLm[9].z) * 1.1,
-              },
-              velocity: rightVelocity,
+              position: handSamples.Right?.position ?? { x: 1 - rightLm[9].x, y: rightLm[9].y, z: -rightLm[9].z * 1.1 },
+              velocity: handSamples.Right?.velocity ?? { x: 0, y: 0, z: 0 },
               pose: rightPose,
               intent: rightIntent,
               marker: rightMarker ?? undefined,
               power: rightPower,
               confidence: rightConfidence,
-              valid: rightConfidence >= 0.35,
+              valid: !!handSamples.Right && rightConfidence >= 0.55,
             }
           : null,
       },
