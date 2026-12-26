@@ -4,6 +4,7 @@ import { MicrophoneTest } from './input/microphoneTest.ts';
 import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { readVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
+import { bindReplaySeekControl } from './game/replaySeekControl.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
@@ -312,7 +313,7 @@ export class GameHUD {
   private replaySpeedBtns = new Map<number, HTMLButtonElement>();
   private replayCamBtns = new Map<ReplayCameraAngle, HTMLButtonElement>();
   private lastReplayMarkersKey = '';
-  private replaySeeking = false;
+  private replaySeekControl?: ReturnType<typeof bindReplaySeekControl>;
 
   private roundLblEl!: HTMLSpanElement;
   private roundScoreEl!: HTMLSpanElement;
@@ -877,7 +878,7 @@ export class GameHUD {
           <button class="ps-btn-secondary ps-rep-play-btn" id="ps-rep-play">Pause</button>
           <div class="ps-replay-track-wrap">
             <div class="ps-replay-markers" id="ps-rep-markers"></div>
-            <input type="range" class="ps-replay-seek" id="ps-rep-seek" min="0" max="10" step="0.02" value="0" />
+            <input type="range" class="ps-replay-seek" id="ps-rep-seek" aria-label="Replay position" min="0" max="10" step="0.02" value="0" />
           </div>
           <span class="ps-replay-time" id="ps-rep-time">0:00 / 0:00</span>
         </div>
@@ -939,19 +940,7 @@ export class GameHUD {
 
     this.replayPlayBtn.addEventListener('click', () => this.callbacks.onReplayTogglePlay());
     this.hudLayerEl.querySelector('#ps-rep-exit')!.addEventListener('click', () => this.callbacks.onReplayExit());
-    this.replaySeekEl.addEventListener('pointerdown', () => {
-      this.replaySeeking = true;
-    });
-    this.replaySeekEl.addEventListener('pointerup', () => {
-      this.replaySeeking = false;
-    });
-    this.replaySeekEl.addEventListener('input', () => {
-      this.callbacks.onReplaySeek(parseFloat(this.replaySeekEl.value));
-    });
-    this.replaySeekEl.addEventListener('change', () => {
-      this.replaySeeking = false;
-      this.callbacks.onReplaySeek(parseFloat(this.replaySeekEl.value));
-    });
+    this.replaySeekControl = bindReplaySeekControl(this.replaySeekEl, seconds => this.callbacks.onReplaySeek(seconds));
 
     const speedWrap = this.hudLayerEl.querySelector('#ps-rep-speeds')!;
     for (const spd of [0.25, 0.5, 1, 1.5, 2]) {
@@ -2659,8 +2648,9 @@ export class GameHUD {
           ? 'Replay'
           : 'Play';
       this.replayTimeEl.textContent = `${fmt(rs.currentTime)} / ${fmt(rs.duration)}`;
+      this.replaySeekEl.setAttribute('aria-valuetext', `${fmt(rs.currentTime)} of ${fmt(rs.duration)}`);
       this.replaySeekEl.max = String(Math.max(0.1, rs.duration));
-      if (!this.replaySeeking) {
+      if (!this.replaySeekControl?.isSeeking()) {
         this.replaySeekEl.value = String(rs.currentTime);
       }
       for (const [spd, b] of this.replaySpeedBtns.entries()) {
@@ -3164,6 +3154,7 @@ export class GameHUD {
   }
 
   public dispose(): void {
+    this.replaySeekControl?.dispose();
     this.releaseSaveHealth?.();
     this.releaseSettingsFocus?.();
     this.releaseSettingsFocus = undefined;
