@@ -150,3 +150,11 @@ At `42f86b7`, lint, 319 tests, build, bundle budget and Worker syntax passed.
 A production server integration test verifies that missing asset files and
 unknown API endpoints return 404, while client-side game routes still serve
 the entry page. This makes missing deployment files visible to clients.
+
+## Boss phase transition
+
+At `0244278`, lint, 321 tests, build, bundle budget and Worker syntax passed.
+Boss phases are now explicitly enabled for the boss arena. Tests verify that
+the transition clears an interrupted attack and parry, stays neutral briefly,
+and does not trigger for regular or training opponents. The cinematic and
+subsequent fight still need human playtesting.
