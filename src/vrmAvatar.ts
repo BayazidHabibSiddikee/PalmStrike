@@ -13,6 +13,7 @@ import { STYLE_MOTIONS, type StrikePath } from './input/handIntent.ts';
 import { FighterStyleId } from './types.ts';
 import type { TrackedHands } from './types.ts';
 import type { GamePackId } from './platform/gamePack.ts';
+import { withMotionLoadDeadline } from './game/motionLoadDeadline.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
 import {
   retargetAnimationClipToVrm,
@@ -382,7 +383,9 @@ export class VrmAvatarController {
   private static motionLibrary(key: string, file: string) {
     const existing = this.motionLibraries.get(key);
     if (existing) return existing;
-    const request = new GLTFLoader().loadAsync(new URL(`/animations/${file}`, window.location.href).toString());
+    const manager = new THREE.LoadingManager();
+    const load = new GLTFLoader(manager).loadAsync(new URL(`/animations/${file}`, window.location.href).toString());
+    const request = withMotionLoadDeadline(load, () => manager.abort());
     this.motionLibraries.set(key, request);
     void request.catch(() => {
       if (this.motionLibraries.get(key) === request) this.motionLibraries.delete(key);
@@ -417,9 +420,11 @@ export class VrmAvatarController {
     this.requestedKick = true;
     try {
       if (!VrmAvatarController.kickMotionPromise) {
-        const request = new FBXLoader().loadAsync(
+        const manager = new THREE.LoadingManager();
+        const load = new FBXLoader(manager).loadAsync(
           new URL('/animations/melee-kick.fbx', window.location.href).toString(),
         );
+        const request = withMotionLoadDeadline(load, () => manager.abort());
         VrmAvatarController.kickMotionPromise = request;
         void request.catch(() => {
           if (VrmAvatarController.kickMotionPromise === request) VrmAvatarController.kickMotionPromise = null;
