@@ -204,6 +204,33 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   assert.equal((afterHit.events as Array<{ kind: string }>).some((event) => event.kind === 'hit'), true);
 });
 
+test('authoritative 1v1 accepts kick intent and validates its stamina and damage on the server', async () => {
+  await startServer();
+  const [host, guest] = await Promise.all([openSocket(), openSocket()]);
+  const created = waitForRoomState(host, state => Array.isArray(state.fighters) && state.fighters.length === 1);
+  host.send(JSON.stringify({ type: 'create_room', mode: '1v1', name: 'Kick Host' }));
+  const lobby = await created;
+  const joined = waitForRoomState(host, state => Array.isArray(state.fighters) && state.fighters.length === 2);
+  const guestJoined = waitForRoomState(guest, state => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === 2);
+  guest.send(JSON.stringify({ type: 'join_room', roomCode: lobby.roomCode, name: 'Kick Guest' }));
+  await Promise.all([joined, guestJoined]);
+  const live = waitForRoomState(host, state => state.phase === 'fighting');
+  await readyGuests(host, [guest]);
+  host.send(JSON.stringify({ type: 'start_match' }));
+  const started = await live;
+  const hostId = started.hostId;
+  const hit = waitForRoomState(host, state => {
+    const fighters = state.fighters as Array<{ id: string; hp: number; stamina: number }>;
+    return (fighters.find(fighter => fighter.id !== hostId)?.hp ?? 100) < 100;
+  });
+  host.send(JSON.stringify({ type: 'input', action: 'kick', pressed: true, moveX: 0, moveZ: 0,
+    blocking: false, strongGuard: false, damage: 99999 }));
+  const after = await hit;
+  const fighters = after.fighters as Array<{ id: string; hp: number; stamina: number }>;
+  assert.equal(fighters.find(fighter => fighter.id === hostId)?.stamina, 84);
+  assert.equal(fighters.find(fighter => fighter.id !== hostId)?.hp, 86);
+});
+
 test('server validates sword selection and applies weapon stats to online combat', async () => {
   await startServer();
   const [host, guest] = await Promise.all([openSocket(), openSocket()]);

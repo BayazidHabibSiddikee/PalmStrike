@@ -434,6 +434,11 @@ canvas {
   background: linear-gradient(90deg, #a63d38 0%, #f28a64 100%);
 }
 
+.ps-kick-help {
+  line-height: 1.5;
+  max-width: 68ch;
+}
+
 .ps-ai-state-tag {
   font-family: var(--font-mono);
   font-size: 10px;

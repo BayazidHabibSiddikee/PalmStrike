@@ -42,6 +42,11 @@
 - The guided checkerboard capture also works on a user-selected local replay and downloads frames locally. Replay cannot establish real-camera focus/exposure behavior, intrinsic accuracy or calibrated pose accuracy; those physical validation items remain open.
 # Combat validation limits — 2026-12-27
 
-- Webcam kick detection is not available: the active MediaPipe pipeline supplies hand landmarks, not reliable leg/hip pose. Keyboard `V` provides a kick action, but this is not camera kick recognition. Validate a full-body landmark provider against consented labeled clips before claiming webcam support.
+- Physical leg-motion detection is not available: the active MediaPipe pipeline supplies hand landmarks, not reliable leg/hip pose. A hand gesture now commands the existing kick action; its real-camera reliability remains unvalidated.
 - Melee hit validation uses a server-owned forward capsule and a 0.46 m combined hurtbox allowance. It checks fighter-root pose and attack intent; it does not validate the tracked glove/foot trajectory as a network authority input. Physical gameplay contact quality has not been measured.
 - Stamina costs and regeneration are software-tested. Perceived balance, touch ergonomics, and live multiplayer behavior under packet loss remain unvalidated.
+
+# Webcam kick gesture — 2026-12-27
+
+- Kick is now a deliberate two-finger-low preparation followed by a fast upward fist sweep using normalized hand landmarks. It commands a fighter kick and is not physical leg tracking.
+- The pose thresholds are fixed and not exposed in calibration. Confidence, cooldown, start-pose stability and tracking-gap gates are synthetic-tested; threshold suitability across actual cameras, users, framing, lighting and mobile devices has not been physically measured.

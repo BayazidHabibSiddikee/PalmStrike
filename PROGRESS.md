@@ -275,3 +275,12 @@
 - Verified 426/426 tests, both client/server TypeScript lint passes, production build, bundle budget check, Cloudflare Worker syntax check, and `git diff --check`. Multiplayer suite passed 11/11 after punch reach was tuned to preserve the 1.8 m duel spawn while rejecting the 3.2 m regression case.
 - Bundle check reports entry 465.6 KB (122.1 KB gzip) and 3D engine 2708.8 KB (767.3 KB gzip). Build retains its existing >1 MB chunk advisory.
 - No physical-camera kick recognition was implemented: the current camera provider has hand landmarks only. No training was run locally.
+# Webcam kick hand command — 2026-12-27
+
+- Added `KickGestureDetector`: hold two fingers extended with the palm center in the lower camera area (normalized y >=0.58) for 120 ms; then close to fist and sweep upward by at least 0.16 normalized y / 0.18 total distance, within 360 ms, at >=1.15 normalized units/s, with <=0.12 horizontal drift and >=0.72 handedness confidence.
+- One trigger requires the preparation pose again and has a 750 ms cooldown. A tracking gap over 120 ms, ambiguous/inferred hands, low confidence, marker mode, or incomplete preparation cancels/rejects the command.
+- The detector runs before ordinary punch arbitration. A successful gesture emits existing `MoveType.KICK` through `WebcamHandProvider`; no separate client damage path was added. Keyboard `V` remains available.
+- Onboarding, the training panel, calibration settings and the controls note now show `✌ low → ✊ quick up`, plus the reset pose. They explain this commands a kick and does not track legs. The active HUD label briefly shows kick ready/triggered.
+- Deterministic unit tests cover one-shot behavior, cooldown/reset, distance/speed/confidence thresholds, loss, left/right independence, punch/block/parry/dodge separation and provider routing. GestureEngine integration checks the synthetic landmark sequence emits KICK exactly once. Node multiplayer test checks the existing server charges 16 stamina and applies server-owned damage; Worker tests already cover kick and stamina.
+- These are synthetic/software tests only. No physical webcam run has validated recognition reliability or mobile ergonomics.
+- Final verification: `npm test` passed 434/434; `npm run lint`, `npm run build`, `npm run check:bundle`, `node --check cloudflare/worker.js`, and `git diff --check` passed. Bundle budget reports entry 470.1 KB (123.5 KB gzip), engine 2708.8 KB (767.3 KB gzip). Build retains the existing >1 MB chunk advisory. No physical-camera performance or accuracy claim is made.
