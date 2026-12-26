@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createUnarmedPunchSegment, VrmAvatarController } from '../src/vrmAvatar.ts';
 import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
+import { STRIKE_CONTACT_PHASE } from '../src/game/strikeTiming.ts';
 
 test('incoming action gains influence, follows combat time and fades back to idle', () => {
   const root = new THREE.Group();
@@ -452,7 +453,7 @@ test('supplied unarmed sequence produces independent mirrored punch actions', as
   const newTrack = timed.tracks.find(track => track.name === oldTrack.name)!;
   const peakIndex = Array.from(oldTrack.times).reduce((best, time, i) =>
     Math.abs(time / original.duration - 0.68) < Math.abs(oldTrack.times[best] / original.duration - 0.68) ? i : best, 0);
-  assert.ok(Math.abs(newTrack.times[peakIndex] / timed.duration - 0.39) < 0.04);
+  assert.ok(Math.abs(newTrack.times[peakIndex] / timed.duration - STRIKE_CONTACT_PHASE) < 0.04);
   assert.deepEqual(newTrack.values, oldTrack.values);
   const root = new THREE.Group();
   const bones = new Map<string, THREE.Group>();

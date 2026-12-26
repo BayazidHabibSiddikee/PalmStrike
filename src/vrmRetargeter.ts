@@ -1,4 +1,5 @@
 import { LocomotionCycle } from './game/locomotionCycle.ts';
+import { strikePoseAmount } from './game/strikeTiming.ts';
 import * as THREE from 'three';
 import {
   VRM,
@@ -425,7 +426,7 @@ export class VrmSkeletalRetargeter {
         break;
       }
       case 'left_punch': {
-        const ext = Math.sin(p * Math.PI);
+        const ext = strikePoseAmount(p);
         spec.hipsRot = [0.06, -0.35 * ext - 0.1 * (1 - ext), 0];
         spec.hipsOffset[2] = 0.22 * ext;
         spec.spineRot = [0.16 * ext, -0.28 * ext, 0];
@@ -446,7 +447,7 @@ export class VrmSkeletalRetargeter {
         break;
       }
       case 'right_punch': {
-        const ext = Math.sin(p * Math.PI);
+        const ext = strikePoseAmount(p);
         spec.hipsRot = [0.08, 0.42 * ext - 0.1 * (1 - ext), 0];
         spec.hipsOffset[2] = 0.28 * ext;
         spec.spineRot = [0.2 * ext, 0.34 * ext, 0];
@@ -467,7 +468,7 @@ export class VrmSkeletalRetargeter {
         break;
       }
       case 'heavy_strike': {
-        const ext = Math.sin(p * Math.PI);
+        const ext = strikePoseAmount(p);
         spec.hipsRot = [0.1, 0.56 * ext, 0];
         spec.hipsOffset[2] = 0.36 * ext;
         spec.spineRot = [0.24 * ext, 0.44 * ext, 0];

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
 import { VrmGrounding } from './game/vrmGrounding.ts';
 import { releaseAssetAvailable } from './game/releaseAssets.ts';
+import { STRIKE_CONTACT_PHASE } from './game/strikeTiming.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import {
@@ -35,8 +36,8 @@ export function createUnarmedPunchSegment(source: THREE.AnimationClip): THREE.An
     for (let i = 0; i < track.times.length; i++) {
       const phase = track.times[i] / segment.duration;
       const contactPhase = phase <= 0.68
-        ? phase / 0.68 * 0.39
-        : 0.39 + (phase - 0.68) / 0.32 * 0.61;
+        ? phase / 0.68 * STRIKE_CONTACT_PHASE
+        : STRIKE_CONTACT_PHASE + (phase - 0.68) / 0.32 * (1 - STRIKE_CONTACT_PHASE);
       track.times[i] = contactPhase * segment.duration;
     }
   }
