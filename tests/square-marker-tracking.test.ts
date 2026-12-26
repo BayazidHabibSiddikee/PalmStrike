@@ -86,6 +86,28 @@ test('tracker bounds marker count and validates timing configuration',()=>{
   assert.throws(()=>tracker.update([],Infinity),/timestamp/);
 });
 
+test('out-of-order marker callbacks cannot rewind motion prediction until an explicit reset',()=>{
+  const tracker=new SquareMarkerTracker();
+  const first=tracker.update([marker('chevalier_sword',100)],200)[0];
+  tracker.update([marker('chevalier_sword',120)],220);
+  assert.throws(()=>tracker.update([marker('chevalier_sword',30)],219),/timestamps must be monotonic/);
+  assert.equal(tracker.update([marker('chevalier_sword',140)],240)[0].trackId,first.trackId);
+  tracker.reset();
+  assert.equal(tracker.update([marker('chevalier_sword',30)],10)[0].trackId,1);
+});
+
+test('invalid marker geometry is dropped without corrupting a valid track',()=>{
+  const tracker=new SquareMarkerTracker();
+  const initial=tracker.update([marker('soulsucker_sword',100)],0)[0];
+  const malformed={...marker('chevalier_sword',102),corners:[{x:NaN,y:70},{x:130,y:70},{x:130,y:130},{x:70,y:130}]} as SquareMarker;
+  const folded={...marker('chevalier_sword',102),corners:[marker('chevalier_sword',102).corners[0],marker('chevalier_sword',102).corners[2],marker('chevalier_sword',102).corners[1],marker('chevalier_sword',102).corners[3]]} as SquareMarker;
+  const result=tracker.update([malformed,folded,marker('soulsucker_sword',104)],40);
+  assert.equal(result.filter(item=>item.detected).length,1);
+  assert.equal(result.find(item=>item.detected)?.trackId,initial.trackId);
+  assert.equal(tracker.metrics.invalidObservations,2);
+  assert.equal(tracker.identity(initial.trackId),'soulsucker_sword');
+});
+
 test('replacing a full track set records the evicted visible target loss',()=>{
   const tracker=new SquareMarkerTracker(2);
   tracker.update([marker('chevalier_sword',60),marker('soulsucker_sword',260)],0);

@@ -28,20 +28,36 @@ function center(marker: SquareMarker): { x:number; y:number } {
   return {x,y};
 }
 
+function validMarker(marker:SquareMarker):boolean {
+  if(!marker||!['chevalier_sword','soulsucker_sword'].includes(marker.weaponId)||!Array.isArray(marker.corners)||marker.corners.length!==4||
+    !Number.isFinite(marker.errors)||marker.errors<0||marker.corners.some(point=>!point||!Number.isFinite(point.x)||!Number.isFinite(point.y)))return false;
+  let winding=0,area=0;
+  for(let i=0;i<4;i++){
+    const a=marker.corners[i],b=marker.corners[(i+1)%4],c=marker.corners[(i+2)%4];
+    const cross=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
+    if(!Number.isFinite(cross)||Math.abs(cross)<0.01||(winding&&Math.sign(cross)!==winding))return false;
+    winding=Math.sign(cross);area+=a.x*b.y-b.x*a.y;
+  }
+  return Math.abs(area)>2;
+}
+
 /** Deterministic constant-velocity association for a small number of coded planar targets. */
 export class SquareMarkerTracker {
   private readonly tracks = new Map<number,TrackState>();
   private nextId = 1;
-  public metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0};
+  private lastTimestamp=-Infinity;
+  public metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0,invalidObservations:0};
   constructor(readonly maxTracks=2,readonly lossGraceMs=220,readonly expiryMs=420) {
     if(!Number.isInteger(maxTracks)||maxTracks<1||maxTracks>8||!Number.isFinite(lossGraceMs)||lossGraceMs<0||
       !Number.isFinite(expiryMs)||expiryMs<lossGraceMs)throw new Error('Invalid square marker tracking limits.');
   }
 
-  reset():void { this.tracks.clear();this.nextId=1;this.metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0}; }
+  reset():void { this.tracks.clear();this.nextId=1;this.lastTimestamp=-Infinity;this.metrics={decodedIdentityChanges:0,targetLossEvents:0,reacquisitions:0,invalidObservations:0}; }
 
   update(markers:readonly SquareMarker[],now:number):SquareMarkerTrack[] {
     if(!Number.isFinite(now))throw new Error('Invalid square marker timestamp.');
+    if(now<this.lastTimestamp)throw new Error('Square marker timestamps must be monotonic.');
+    this.lastTimestamp=now;
     // A stopped camera can resume with a detection and no intervening empty frames.
     // Expire from lastSeen before assignment so stale tracks cannot claim it.
     for(const [id,state] of this.tracks){
@@ -49,7 +65,9 @@ export class SquareMarkerTracker {
         this.tracks.delete(id);
       }
     }
-    const observations=markers.slice(0,this.maxTracks).map(marker=>({marker,...center(marker)}));
+    const valid=markers.filter(validMarker);
+    this.metrics.invalidObservations+=markers.length-valid.length;
+    const observations=valid.slice(0,this.maxTracks).map(marker=>({marker,...center(marker)}));
     const states=[...this.tracks.values()].sort((a,b)=>a.id-b.id);
     const dtFor=(track:TrackState)=>Math.max(0,Math.min(0.42,(now-track.lastUpdate)/1000));
     const costs=observations.map(observation=>states.map(track=>{
