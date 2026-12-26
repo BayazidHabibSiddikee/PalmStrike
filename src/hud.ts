@@ -1,5 +1,6 @@
 import { readCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
+import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
@@ -59,6 +60,7 @@ export interface HudCallbacks {
   onToggleCamera: () => void;
   onCameraDeviceChange: (id: string) => void;
   onMicrophoneDeviceChange: (id: string) => void;
+  onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
   getVoiceChatState: () => VoiceChatUiState;
@@ -1370,6 +1372,13 @@ export class GameHUD {
             <div class="ps-setting-section-head"><div><span class="ps-setting-eyebrow">DIAGNOSTICS</span>
               <h3 id="ps-setting-performance-title">Renderer performance</h3>
               <p>Counts Three.js WebGL render submissions over one-second windows.</p></div></div>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-graphics-quality"><strong>Graphics quality</strong><span>Auto adjusts resolution during sustained load.</span></label>
+              <select id="ps-graphics-quality" class="ps-camera-device-select">
+                <option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option>
+              </select>
+            </div>
+            <p id="ps-graphics-profile" role="status">Graphics profile pending</p>
             <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
             <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
           </section>
@@ -1496,6 +1505,12 @@ export class GameHUD {
       void this.refreshCameraDevices();
     });
     this.rendererPerformanceEl = this.settingsEl.querySelector('#ps-renderer-performance')!;
+    const graphicsQuality = this.settingsEl.querySelector<HTMLSelectElement>('#ps-graphics-quality')!;
+    graphicsQuality.value = readGraphicsQuality();
+    graphicsQuality.addEventListener('change', () => {
+      const quality = graphicsQuality.value;
+      if (quality === 'auto' || quality === 'low' || quality === 'high') this.callbacks.onGraphicsQualityChange(quality);
+    });
     this.settingsSensitivitySlider.addEventListener('input', () => {
       const value = parseFloat(this.settingsSensitivitySlider.value);
       this.settingsSensitivityValueEl.textContent = `${value.toFixed(1)}x`;
@@ -1584,6 +1599,8 @@ export class GameHUD {
       this.callbacks.onSensitivityChange(1);
       this.callbacks.onSfxVolumeChange(0.85);
       this.callbacks.onAmbianceVolumeChange(0.45);
+      graphicsQuality.value = 'auto';
+      this.callbacks.onGraphicsQualityChange('auto');
       if (this.lastSnapCache?.save.muted) this.callbacks.onToggleMute();
     });
     this.calWizardBtn.addEventListener('click', () => this.startCalibrationWizard());
@@ -2194,6 +2211,11 @@ export class GameHUD {
 
   public setRendererPerformance(summary:string):void {
     this.rendererPerformanceEl.textContent=summary;
+  }
+
+  public setGraphicsProfile(pixelRatio: number, shadowSize: number): void {
+    this.settingsEl.querySelector('#ps-graphics-profile')!.textContent =
+      `Render pixel ratio ${pixelRatio.toFixed(2)} · ${shadowSize}px shadow maps`;
   }
 
   public render(snap: CombatSnapshot): void {

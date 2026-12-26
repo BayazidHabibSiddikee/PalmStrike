@@ -5,6 +5,13 @@ export class AdaptiveResolution {
   private healthyWindows = 0;
   private scale = 1;
 
+  reset(): void {
+    this.elapsed = 0;
+    this.frames = 0;
+    this.healthyWindows = 0;
+    this.scale = 1;
+  }
+
   update(frameMs: number, visible: boolean): number | null {
     if (!visible || !Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 1000) {
       this.elapsed = 0;

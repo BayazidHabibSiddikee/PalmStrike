@@ -5,6 +5,7 @@ import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
+import { graphicsProfile, readGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
@@ -178,7 +179,10 @@ class PalmStrikeScript extends xb.Script {
   private releaseContextRecovery?: () => void;
   private readonly renderCallRate = new RenderCallRateMonitor();
   private readonly adaptiveResolution = new AdaptiveResolution();
-  private renderPixelRatio = 1;
+  private graphicsQuality = readGraphicsQuality();
+  private graphicsLowPower = false;
+  private graphicsScale = 1;
+  private graphicsDirty = true;
   private baseShadowSize = 1024;
   private renderRateUnavailableShown = false;
   private camZoomBoost = 0;
@@ -382,7 +386,7 @@ class PalmStrikeScript extends xb.Script {
     const lowPower = navigator.hardwareConcurrency <= 4;
     let maxAniso = 4;
     if (renderer instanceof THREE.WebGLRenderer) {
-      this.renderPixelRatio = Math.min(window.devicePixelRatio, lowPower ? 1 : 1.5);
+      this.graphicsLowPower = lowPower;
       configureOptimizedRenderer(renderer, {
         maxPixelRatio: lowPower ? 1 : 1.5,
         toneMappingExposure: 1.08,
@@ -588,6 +592,13 @@ class PalmStrikeScript extends xb.Script {
       onMicrophoneDeviceChange: (id) => {
         this.microphoneDeviceId = id;
         saveMicrophoneDevice(id);
+      },
+      onGraphicsQualityChange: (quality) => {
+        this.graphicsQuality = quality;
+        saveGraphicsQuality(quality);
+        this.graphicsScale = 1;
+        this.adaptiveResolution.reset();
+        this.graphicsDirty = true;
       },
       onToggleVoiceChat: () => {
         this.sound.unlock();
@@ -3433,12 +3444,16 @@ class PalmStrikeScript extends xb.Script {
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
     if (renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting) {
-      const scale = this.adaptiveResolution.update(rawDt * 1000, !document.hidden);
-      if (scale !== null) {
-        renderer.setPixelRatio(this.renderPixelRatio * scale);
-        if (setAdaptiveShadowScale(this.keyLight, this.baseShadowSize, scale)) {
+      const scale = this.graphicsQuality === 'auto' ? this.adaptiveResolution.update(rawDt * 1000, !document.hidden) : null;
+      if (scale !== null) { this.graphicsScale = scale; this.graphicsDirty = true; }
+      if (this.graphicsDirty) {
+        const profile = graphicsProfile(this.graphicsQuality, window.devicePixelRatio, this.graphicsLowPower, this.graphicsScale);
+        renderer.setPixelRatio(profile.pixelRatio);
+        if (setAdaptiveShadowScale(this.keyLight, profile.shadowSize, 1)) {
           renderer.shadowMap.needsUpdate = true;
         }
+        this.hud?.setGraphicsProfile(profile.pixelRatio, profile.shadowSize);
+        this.graphicsDirty = false;
       }
     }
     const activeLocalPlay = this.mode !== 'online' && this.mode !== 'server_arena' &&
