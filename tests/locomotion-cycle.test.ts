@@ -35,3 +35,14 @@ test('gait alternates foot lift and remains consistent across frame rates', () =
   safe.update(0.01, NaN, Infinity, NaN, true);
   assert.ok(Number.isFinite(safe.swing) && Number.isFinite(safe.forward));
 });
+
+test('stopping retains travel direction while stride and cadence fade', () => {
+  const gait = new LocomotionCycle();
+  for (let frame = 0; frame < 60; frame++) gait.update(1 / 60, 1, 1, -1, true);
+  const { forward, lateral } = gait;
+  assert.ok(forward < -0.7 && lateral > 0.7);
+  for (let frame = 0; frame < 90; frame++) gait.update(1 / 60, 0, 0, 1, true);
+  assert.equal(gait.forward, forward);
+  assert.equal(gait.lateral, lateral);
+  assert.ok(gait.weight < 0.001);
+});

@@ -268,7 +268,7 @@ export class VrmSkeletalRetargeter {
     // between VRM rigs as visible elbow pops.
     const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
 
-    const spec = this.evaluatePose(animState, p, t, moveSpeed);
+    const spec = this.evaluatePose(animState, p, t);
     // 1. Hips & Spine chain
     const hips = this.bones.get('hips');
     if (hips) {
@@ -374,7 +374,6 @@ export class VrmSkeletalRetargeter {
     animState: FighterAnimState,
     p: number,
     t: number,
-    moveSpeed: number,
   ): CombatPoseSpec {
     const breath = Math.sin(t * 3.8);
     const bob = breath * 0.018;
@@ -405,29 +404,22 @@ export class VrmSkeletalRetargeter {
     };
 
     switch (animState) {
-      case 'idle': {
-        if (moveSpeed > 0.2) {
-          const w = Math.sin(t * 10);
-          spec.leftLegRot = [w * 0.44, 0.04, 0.05];
-          spec.rightLegRot = [-w * 0.44, -0.04, -0.05];
-          spec.leftKneeBend = Math.max(0.14, -w * 0.38);
-          spec.rightKneeBend = Math.max(0.14, w * 0.38);
-          spec.hipsOffset[1] += Math.abs(w) * 0.032;
-          spec.spineRot[1] = w * 0.14;
-        }
-        break;
-      }
+      case 'idle':
       case 'walk': {
         const w = this.gait.swing;
         const forward = w * this.gait.forward;
         const lateral = w * this.gait.lateral;
-        spec.leftLegRot = [forward * 0.54, 0.04, 0.05 + lateral * 0.48];
-        spec.rightLegRot = [-forward * 0.54, -0.04, -0.05 - lateral * 0.48];
-        spec.leftKneeBend = 0.16 + this.gait.liftLeft * 0.38;
-        spec.rightKneeBend = 0.16 + this.gait.liftRight * 0.38;
+        const weight = this.gait.weight;
+        const stance = 1 - weight;
+        spec.leftLegRot = [-0.2 * stance + forward * 0.54, 0.06 * stance + 0.04 * weight,
+          0.06 * stance + 0.05 * weight + lateral * 0.48];
+        spec.rightLegRot = [0.22 * stance - forward * 0.54, -0.06 * stance - 0.04 * weight,
+          -0.06 * stance - 0.05 * weight - lateral * 0.48];
+        spec.leftKneeBend = 0.32 * stance + 0.16 * weight + this.gait.liftLeft * 0.38;
+        spec.rightKneeBend = 0.24 * stance + 0.16 * weight + this.gait.liftRight * 0.38;
         spec.hipsOffset[0] = lateral * 0.035;
-        spec.hipsOffset[1] = Math.abs(w) * 0.04;
-        spec.spineRot = [0.16, forward * 0.16, -lateral * 0.1];
+        spec.hipsOffset[1] += Math.abs(w) * 0.04;
+        spec.spineRot = [0.08 * stance + 0.16 * weight, 0.06 * stance + forward * 0.16, -lateral * 0.1];
         spec.leftTarget[2] += -forward * 0.08;
         spec.rightTarget[2] += forward * 0.08;
         break;
@@ -945,7 +937,7 @@ export class VrmSkeletalRetargeter {
   ): void {
     if (!trackedHands?.left?.valid && !trackedHands?.right?.valid &&
         !this.cameraWeights.left && !this.cameraWeights.right) return;
-    const spec = this.evaluatePose(animState, Math.max(0, Math.min(1, progress)), this.time, moveSpeed);
+    const spec = this.evaluatePose(animState, Math.max(0, Math.min(1, progress)), this.time);
     const blend = 1 - Math.exp(-18 * Math.min(dt, 0.05));
     for (const side of ['left', 'right'] as const) {
       const hand = trackedHands?.[side];

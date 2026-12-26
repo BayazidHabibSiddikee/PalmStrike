@@ -1068,30 +1068,22 @@ export class FighterRig {
     let haloOpacity = 0;
 
     switch (this.animState) {
-      case 'idle': {
-        if (this.moveSpeed > 0.2) {
-          const w = Math.sin(t * 10);
-          lHipX = w * 0.48;
-          rHipX = -w * 0.48;
-          torsoY += Math.abs(w) * 0.035;
-          torsoRotY = w * 0.12;
-        }
-        break;
-      }
+      case 'idle':
       case 'walk': {
         const forward = this.gait.swing * this.gait.forward;
         const lateral = this.gait.swing * this.gait.lateral;
-        lHipX = forward * 0.56;
-        rHipX = -forward * 0.56;
+        const stance = 1 - this.gait.weight;
+        lHipX = 0.16 * stance + forward * 0.56;
+        rHipX = -0.16 * stance - forward * 0.56;
         lHipZ = lateral * 0.45;
         rHipZ = -lateral * 0.45;
         bodyX = lateral * 0.035;
         torsoY += Math.abs(this.gait.swing) * 0.04;
-        torsoRotX = 0.14;
-        torsoRotY = forward * 0.16;
+        torsoRotX = 0.06 + this.gait.weight * 0.08;
+        torsoRotY = -0.18 * stance + forward * 0.16;
         torsoRotZ = -lateral * 0.1;
-        lShX = -0.65 - forward * 0.28;
-        rShX = -0.65 + forward * 0.28;
+        lShX = lShX * stance - 0.65 * this.gait.weight - forward * 0.28;
+        rShX = rShX * stance - 0.65 * this.gait.weight + forward * 0.28;
         break;
       }
       case 'left_punch': {
