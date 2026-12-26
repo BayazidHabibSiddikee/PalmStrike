@@ -35,6 +35,15 @@ function openDb(): Promise<IDBDatabase> {
 
 export class VrmPersistenceStore {
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private readonly writes = new Map<VrmSlot, Promise<void>>();
+
+  private enqueueWrite<T>(slot: VrmSlot, operation: () => Promise<T>): Promise<T> {
+    const result = (this.writes.get(slot) ?? Promise.resolve()).then(operation);
+    const settled = result.then(() => undefined, () => undefined);
+    this.writes.set(slot, settled);
+    void settled.then(() => { if (this.writes.get(slot) === settled) this.writes.delete(slot); });
+    return result;
+  }
 
   private getDb(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
@@ -46,24 +55,27 @@ export class VrmPersistenceStore {
     return this.dbPromise;
   }
 
-  public async saveSlot(record: StoredVrmRecord): Promise<boolean> {
-    try {
-      const db = await this.getDb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put(record);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error ?? new Error('VRM save aborted'));
-      });
-      return true;
-    } catch {
-      return false;
-    }
+  public saveSlot(record: StoredVrmRecord): Promise<boolean> {
+    return this.enqueueWrite(record.slot, async () => {
+      try {
+        const db = await this.getDb();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error('VRM save aborted'));
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    });
   }
 
   public async loadSlot(slot: VrmSlot): Promise<StoredVrmRecord | null> {
     try {
+      await this.writes.get(slot);
       const db = await this.getDb();
       return await new Promise<StoredVrmRecord | null>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
@@ -76,18 +88,21 @@ export class VrmPersistenceStore {
     }
   }
 
-  public async clearSlot(slot: VrmSlot): Promise<void> {
-    try {
-      const db = await this.getDb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).delete(slot);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } catch {
-      // Ignore
-    }
+  public clearSlot(slot: VrmSlot): Promise<void> {
+    return this.enqueueWrite(slot, async () => {
+      try {
+        const db = await this.getDb();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).delete(slot);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error('VRM clear aborted'));
+        });
+      } catch {
+        // Ignore
+      }
+    });
   }
 
   public getAutoAiEnabled(): boolean {

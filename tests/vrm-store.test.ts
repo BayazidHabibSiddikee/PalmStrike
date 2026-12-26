@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VrmPersistenceStore } from '../src/vrmStore.ts';
+import { setImmediate } from 'node:timers/promises';
 
 test('unavailable storage reports an unsaved VRM and permits later retries', async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
@@ -18,4 +19,47 @@ test('unavailable storage reports an unsaved VRM and permits later retries', asy
   } });
   assert.equal(await store.saveSlot(record), false);
   assert.equal(attempts, 1);
+});
+
+test('reset waits for an earlier save and reads wait for queued writes', async () => {
+  const records = new Map<string, unknown>();
+  const commits: Array<() => void> = [];
+  const operations: string[] = [];
+  const db = {
+    transaction(_name: string, mode: string) {
+      let change = () => {};
+      const tx: any = { objectStore: () => ({
+        put(record: { slot: string }) {
+          operations.push('save:' + record.slot);
+          change = () => { records.set(record.slot, record); };
+        },
+        delete(slot: string) {
+          operations.push('clear:' + slot);
+          change = () => { records.delete(slot); };
+        },
+        get(slot: string) {
+          const request: any = {};
+          queueMicrotask(() => { request.result = records.get(slot); request.onsuccess?.(); });
+          return request;
+        },
+      }) };
+      if (mode === 'readwrite') commits.push(() => { change(); tx.oncomplete?.(); });
+      return tx;
+    },
+  };
+  const store = new VrmPersistenceStore();
+  (store as any).getDb = async () => db;
+  const record = { slot: 'p1' as const, kind: 'file' as const, fileName: 'avatar.vrm', savedAt: 1 };
+  const saving = store.saveSlot(record);
+  const clearing = store.clearSlot('p1');
+  const reading = store.loadSlot('p1');
+  await setImmediate();
+  assert.deepEqual(operations, ['save:p1']);
+  commits.shift()!();
+  await setImmediate();
+  assert.deepEqual(operations, ['save:p1', 'clear:p1']);
+  commits.shift()!();
+  assert.equal(await saving, true);
+  await clearing;
+  assert.equal(await reading, null);
 });

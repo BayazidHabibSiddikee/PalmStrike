@@ -28,9 +28,14 @@ async function main() {
     await page.reload();
     await open();
     await page.waitForFunction(expected => document.querySelector('#ps-vrm-p1-name')?.textContent === expected, selected);
+    await page.locator('#ps-vrm-p1-reset').click();
+    await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
+    await page.reload();
+    await open();
+    await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
     await page.locator('#ps-vrm-close').click();
     assert.deepEqual(errors, []);
-    console.log('Chromium selected and restored the bundled VRM:', selected);
+    console.log('Chromium selected, restored and reset the bundled VRM:', selected);
   } finally {
     await browser.close();
   }

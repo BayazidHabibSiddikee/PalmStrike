@@ -745,6 +745,7 @@ class PalmStrikeScript extends xb.Script {
           buffer,
           savedAt: Date.now(),
         });
+        if (selection !== this.vrmSelection[slot]) return;
         this.sound.playUiConfirm();
         this.pushHud();
         if (!saved) throw new Error('VRM loaded for this session only. Browser storage could not save it.');
@@ -762,6 +763,7 @@ class PalmStrikeScript extends xb.Script {
           buffer,
           savedAt: Date.now(),
         });
+        if (selection !== this.vrmSelection[slot]) return;
         this.sound.playUiConfirm();
         this.pushHud();
         if (!saved) throw new Error('VRM loaded for this session only. Browser storage could not save it.');
@@ -783,9 +785,10 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onResetVrm: (slot) => {
-        this.vrmSelection[slot]++;
+        const selection = ++this.vrmSelection[slot];
         if (slot === 'p1') {
           this.playerRig.detachVrm(true);
+          void this.loadDefaultPlayerVrm(selection);
         } else {
           const wasPinned = this.p2PinnedCustomVrm;
           this.aiVrmLoadSeq++;
@@ -1335,21 +1338,7 @@ class PalmStrikeScript extends xb.Script {
         // Ignore stale stored VRM
       }
     }
-    if (!playerVrmRestored && p1 === this.vrmSelection.p1) {
-      try {
-        // New players start with a real, redistributable VRM. Existing saved
-        // custom models remain preferred and are never replaced.
-        const { VrmAvatarController } = await import('./vrmAvatar.ts');
-        const defaultPlayer = BUNDLED_VRM_MODELS[1];
-        const { controller } = await VrmAvatarController.loadFromUrl(
-          new URL(defaultPlayer.url, window.location.href).toString(),
-        );
-        if (p1 === this.vrmSelection.p1) this.attachLoadedVrm('p1', controller, true);
-        else controller.dispose();
-      } catch {
-        // Keep the built-in fighter available if offline or VRM parsing fails.
-      }
-    }
+    if (!playerVrmRestored && p1 === this.vrmSelection.p1) await this.loadDefaultPlayerVrm(p1);
     if (p2 !== this.vrmSelection.p2) return;
     if (p2Rec) {
       try {
@@ -1369,6 +1358,22 @@ class PalmStrikeScript extends xb.Script {
       await this.syncArenaAiVrm(this.arenaId);
     }
     this.pushHud();
+  }
+
+  private async loadDefaultPlayerVrm(selection: number): Promise<void> {
+    try {
+      const { VrmAvatarController } = await import('./vrmAvatar.ts');
+      const defaultPlayer = BUNDLED_VRM_MODELS[1];
+      const { controller } = await VrmAvatarController.loadFromUrl(
+        new URL(defaultPlayer.url, window.location.href).toString(),
+      );
+      if (selection === this.vrmSelection.p1) {
+        this.attachLoadedVrm('p1', controller, true);
+        this.pushHud();
+      } else controller.dispose();
+    } catch {
+      // The procedural fighter remains available if the default VRM cannot load.
+    }
   }
 
   private applyPlayerCustomization(): void {
