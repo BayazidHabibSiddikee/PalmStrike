@@ -6,6 +6,8 @@ import { ArenaId } from './types.ts';
 import { mergeStaticScene } from './game/mergeStaticScene.ts';
 import { createEvergreenCrown } from './game/evergreenCrown.ts';
 import { ambientDriftOffset } from './game/ambientDrift.ts';
+import { createCloudTexture } from './game/skyAtmosphere.ts';
+import { createTerrainDetail } from './game/terrainDetail.ts';
 
 export interface ArenaPortal {
   targetArena: ArenaId;
@@ -31,7 +33,7 @@ export function createArenaRandom(arenaId: ArenaId): () => number {
   };
 }
 
-function createSkyDome(topHex: number, horizonHex: number): THREE.Mesh {
+function createSkyDome(topHex: number, horizonHex: number, clouds: THREE.DataTexture, cloudStrength: number): THREE.Mesh {
   const geo = new THREE.SphereGeometry(72, 24, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -39,6 +41,8 @@ function createSkyDome(topHex: number, horizonHex: number): THREE.Mesh {
     uniforms: {
       topColor: { value: new THREE.Color(topHex) },
       horizonColor: { value: new THREE.Color(horizonHex) },
+      cloudMap: { value: clouds },
+      cloudStrength: { value: cloudStrength },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -51,10 +55,20 @@ function createSkyDome(topHex: number, horizonHex: number): THREE.Mesh {
     fragmentShader: `
       uniform vec3 topColor;
       uniform vec3 horizonColor;
+      uniform sampler2D cloudMap;
+      uniform float cloudStrength;
       varying vec3 vWorldPos;
       void main() {
-        float h = clamp(normalize(vWorldPos).y * 1.45, 0.0, 1.0);
+        vec3 direction = normalize(vWorldPos - cameraPosition);
+        float h = clamp(direction.y * 1.45, 0.0, 1.0);
         vec3 col = mix(horizonColor, topColor, pow(h, 0.72));
+        vec2 cloudUV = direction.xz / max(direction.y + 0.12, 0.08) * 0.19;
+        float broad = texture2D(cloudMap, cloudUV).r;
+        float detail = texture2D(cloudMap, cloudUV * 2.7 + vec2(0.31, 0.17)).r;
+        float cloud = smoothstep(0.48, 0.72, broad * 0.78 + detail * 0.22);
+        cloud *= smoothstep(0.025, 0.17, direction.y) * cloudStrength;
+        vec3 litCloud = mix(horizonColor, vec3(0.92, 0.94, 0.98), 0.68);
+        col = mix(col, litCloud, cloud);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -136,12 +150,15 @@ export function buildArenaEnvironment(
   };
 
   // Sky gradient dome
-  const skyMesh = createSkyDome(cfg.skyTop, cfg.skyHorizon);
+  const clouds = createCloudTexture();
+  const cloudStrength = arenaId === ArenaId.SKY_SHRINE ? 0.48 : arenaId === ArenaId.DARK_ARENA ? 0.10 : 0.32;
+  const skyMesh = createSkyDome(cfg.skyTop, cfg.skyHorizon, clouds, cloudStrength);
   trackGeo(skyMesh.geometry);
   trackMat(skyMesh.material as THREE.Material);
   group.add(skyMesh);
 
   // Extended natural outdoor terrain (never a floating box)
+  const terrainDetail = createTerrainDetail();
   const outerGroundMat = trackMat(
     new THREE.MeshStandardMaterial({
       color:
@@ -152,6 +169,9 @@ export function buildArenaEnvironment(
             : arenaId === ArenaId.SKY_SHRINE
               ? 0x89bfc9
               : 0x1b151a,
+      map: terrainDetail,
+      bumpMap: terrainDetail,
+      bumpScale: 0.045,
       roughness: 0.94,
       metalness: 0.04,
     }),
@@ -827,6 +847,8 @@ export function buildArenaEnvironment(
       });
       for (const asset of importedAssets) disposeImportedAsset(asset);
       importedAssets.length = 0;
+      clouds.dispose();
+      terrainDetail.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },
