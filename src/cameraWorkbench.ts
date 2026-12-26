@@ -10,6 +10,7 @@ import { WorkbenchTiming } from './input/workbenchTiming.ts';
 import { SquareMarkerDetector, type SquareMarker } from './input/squareMarker.ts';
 import { SquareMarkerTracker } from './input/squareMarkerTracking.ts';
 import { PoseFilter, type FilteredPose } from './input/poseFilter.ts';
+import { projectPosePreview } from './input/posePreview.ts';
 import { projectPoseAxes, type ProjectedPoseAxes } from './input/poseAxes.ts';
 import { analyzeCalibrationBoardFrame, analyzeCalibrationFrame, assessCalibrationGrid, CALIBRATION_VIEWS, calibrationCommand, fingerprintDistance, validBoardSettings, type CalibrationFrameQuality, type CalibrationGridQuality } from './input/calibrationWizard.ts';
 import { readCalibrationErrorReport } from './input/calibrationReport.ts';
@@ -43,6 +44,7 @@ const performanceHistory=new WorkbenchPerformanceHistory(120);
 let lastPerformanceSampleAt=-Infinity;
 const confidenceChart=el<HTMLCanvasElement>('confidence-chart'),qualityChart=el<HTMLCanvasElement>('pose-quality-chart');
 const confidenceChartCtx=confidenceChart.getContext('2d'),qualityChartCtx=qualityChart.getContext('2d');
+const posePreviewCanvas=el<HTMLCanvasElement>('pose-3d-preview'),posePreviewCtx=posePreviewCanvas.getContext('2d');
 const latencyChart=el<HTMLCanvasElement>('latency-chart'),fpsChart=el<HTMLCanvasElement>('fps-chart');
 const latencyChartCtx=latencyChart.getContext('2d'),fpsChartCtx=fpsChart.getContext('2d');
 const poseCompareBody=el<HTMLTableSectionElement>('pose-comparison-body');
@@ -133,7 +135,24 @@ function updatePoseDiagnostics():void {
       state:sample?`${sample.detected?'tracked':'lost'}${sample.held?' · held':''}${sample.predictionMs>0?` · predicted ${sample.predictionMs.toFixed(0)} ms`:''} · ${(sample.confidence*100).toFixed(0)}%`:'waiting'};
     for(const [field,value]of Object.entries(fields)){const cell=row.querySelector<HTMLElement>(`[data-field="${field}"]`);if(cell)cell.textContent=value;}
   }
-  drawConfidenceHistory();drawPoseQualityHistory();
+  drawPosePreview();drawConfidenceHistory();drawPoseQualityHistory();
+}
+function drawPosePreview():void {
+  const context=posePreviewCtx,canvas=posePreviewCanvas;if(!context)return;
+  const width=canvas.width,height=canvas.height;context.clearRect(0,0,width,height);context.fillStyle='#0d151d';context.fillRect(0,0,width,height);
+  const project=(x:number,y:number,z:number)=>({x:width*0.78+(x-z*0.35)*Math.min(width/2.8,height/1.5),y:height*0.8+(y-z*0.3)*Math.min(width/2.8,height/1.5)});
+  const camera=project(0,0,0),far=project(0,0,2.2);context.save();context.setLineDash([5,5]);context.strokeStyle='#667784';context.beginPath();context.moveTo(camera.x,camera.y);context.lineTo(far.x,far.y);context.stroke();context.restore();
+  context.fillStyle='#dce6eb';context.beginPath();context.arc(camera.x,camera.y,5,0,Math.PI*2);context.fill();context.font='12px system-ui';context.fillText('camera',camera.x+8,camera.y+4);
+  const seen=new Set<number>(),colors:Record<MarkerWeaponId,string>={chevalier_sword:'#ffbd69',soulsucker_sword:'#86c8ff'};
+  for(const observation of squareObservations){const pose=observation.filteredPose;if(!pose||seen.has(observation.trackId))continue;seen.add(observation.trackId);
+    const geometry=projectPosePreview(pose,width,height);if(!geometry)continue;
+    context.save();context.globalAlpha=pose.held?0.45:1;context.strokeStyle=colors[observation.marker.weaponId];context.fillStyle=colors[observation.marker.weaponId]+'33';context.lineWidth=2;
+    context.beginPath();geometry.corners.forEach((point,index)=>index?context.lineTo(point.x,point.y):context.moveTo(point.x,point.y));context.closePath();context.fill();context.stroke();
+    for(const [point,color,label] of [[geometry.axes.x,'#ff5555','X'],[geometry.axes.y,'#58ff86','Y'],[geometry.axes.z,'#5ab7ff','Z']] as const){context.strokeStyle=color;context.beginPath();context.moveTo(geometry.center.x,geometry.center.y);context.lineTo(point.x,point.y);context.stroke();context.fillStyle=color;context.fillText(label,point.x+3,point.y-3);}
+    context.fillStyle=colors[observation.marker.weaponId];context.font='12px system-ui';context.fillText(`${observation.marker.weaponId} · track ${observation.trackId}${pose.held?' · held':''}`,geometry.center.x+7,geometry.center.y-8);context.restore();
+  }
+  context.fillStyle='#c3d0d8';context.font='12px system-ui';context.fillText('Local axes: X red · Y green · Z blue',18,height-12);
+  if(!seen.size){context.fillStyle='#aebbc4';context.font='14px system-ui';context.fillText('Enable square-marker detection to show a metric 3D pose.',18,30);}
 }
 function resetSquareFilters(clearHistory=true):void {squareTracker.reset();squarePoseFilters.clear();smoothedSquarePoses={};smoothedSquareTrackPoses={};smoothedSquarePose=null;squareAxes={};squareTrackAxes={};if(clearHistory)poseHistory.clear();updatePoseDiagnostics();}
 const handToggle=el<HTMLInputElement>('hands');

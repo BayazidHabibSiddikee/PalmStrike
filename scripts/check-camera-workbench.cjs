@@ -178,6 +178,8 @@ async function check() {
     await page.evaluate(() => window.__setPoseMarker('both'));
     await page.check('#square-marker');
     await page.waitForFunction(() => {const m=JSON.parse(document.querySelector('#metrics').textContent || '{}');return m.squareObservations?.length===2 && m.smoothedSquarePoses?.chevalier_sword && m.smoothedSquarePoses?.soulsucker_sword && m.squareAxes?.chevalier_sword && m.squareAxes?.soulsucker_sword;});
+    const previewAxes=await page.locator('#pose-3d-preview').evaluate(canvas=>{const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let x=0,y=0,z=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>180&&pixels[i+1]<150&&pixels[i+2]<150)x++;if(pixels[i+1]>180&&pixels[i]<150&&pixels[i+2]<180)y++;if(pixels[i+2]>180&&pixels[i]<150&&pixels[i+1]<220)z++;}return{x,y,z};});
+    if(previewAxes.x<3||previewAxes.y<3||previewAxes.z<3)throw new Error('3D metric pose preview did not draw all three local axes: '+JSON.stringify(previewAxes));
     await page.waitForFunction(()=>JSON.parse(document.querySelector('#metrics').textContent||'{}').frames>0 && document.querySelector('#latency-chart').width>0 && document.querySelector('#fps-chart').width>0);
     await page.waitForFunction(()=>document.querySelector('[data-pose-id="chevalier_sword"] [data-field="rawPosition"]').textContent!=='—' && document.querySelector('[data-pose-id="soulsucker_sword"] [data-field="filteredOrientation"]').textContent!=='—');
     await page.waitForFunction(() => JSON.parse(document.querySelector('#metrics').textContent || '{}').squarePose?.translation?.[2] > 0);
