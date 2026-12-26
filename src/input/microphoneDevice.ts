@@ -1,3 +1,5 @@
+import { browserMediaAccessIssue } from './mediaAccess.ts';
+
 const MICROPHONE_DEVICE_KEY = 'palmstrike_microphone_device_v1';
 
 export function readMicrophoneDevice(): string {
@@ -22,6 +24,8 @@ export function microphoneConstraints(deviceId: string): MediaTrackConstraints {
 
 /** Stop late grants after the browser permission prompt has timed out. */
 export function requestMicrophone(deviceId: string, timeoutMs = 30_000, signal?: AbortSignal): Promise<MediaStream> {
+  const issue = browserMediaAccessIssue('microphone');
+  if (issue) return Promise.reject(new Error(issue));
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {

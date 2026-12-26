@@ -2,6 +2,7 @@ import { GamePackId } from './platform/gamePack.ts';
 import type { WeaponId } from './platform/weaponRegistry.ts';
 import { FighterStyleId, MoveType } from './types.ts';
 import { withVoiceRequestDeadline } from './input/voiceRequestDeadline.ts';
+import { localId } from './game/localId.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
 export type TeamSide = 'red' | 'blue' | 'ffa' | 'spectator';
@@ -106,11 +107,11 @@ function getStablePlayerId(): string {
   try {
     const existing = localStorage.getItem(key);
     if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
-    const created = crypto.randomUUID();
+    const created = localId();
     localStorage.setItem(key, created);
     return created;
   } catch {
-    return crypto.randomUUID();
+    return localId();
   }
 }
 

@@ -2,6 +2,12 @@
 
 PalmStrike's camera and microphone flows require a secure browser context. Serve the frontend over HTTPS (localhost is exempt for local development). A plain HTTP public deployment will prevent `getUserMedia()` and the camera/microphone controls will fail even when the rest of the page loads.
 
+The game now explains insecure contexts and browser permissions-policy
+blocks on screen. If embedding the game, check both the host's
+`Permissions-Policy` and frame-embedding headers and the iframe's `allow`
+attribute. The Node server defaults to same-origin framing and device access.
+Opening the game directly on its HTTPS URL is the simplest supported setup.
+
 The browser's default authoritative arena service is `https://palmstrike-arena.palmstrike-bhs04.workers.dev`; override it at build time with `VITE_ARENA_URL` when deploying a different Worker. The service must permit HTTPS API requests and WSS upgrades at `/ws/arena`, and its Durable Object namespace must be bound. The static frontend must keep `/animations/*`, `/models/*`, `/vrm/*`, and `/mediapipe/*` available at the paths in the application. The MediaPipe model and WASM files are shipped locally so camera startup does not rely on external model CDNs. The CI production smoke test fetches representative MediaPipe files from the built server.
 
 For a static site hosted under a repository path, build with the matching

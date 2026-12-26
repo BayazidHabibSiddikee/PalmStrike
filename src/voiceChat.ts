@@ -1,4 +1,5 @@
 import { requestMicrophone } from './input/microphoneDevice.ts';
+import { localId } from './game/localId.ts';
 
 export type VoiceChatStatus = 'off' | 'connecting' | 'live' | 'error';
 
@@ -122,9 +123,6 @@ export class RoomVoiceChat {
     });
 
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Microphone access requires a supported browser and a secure connection.');
-      }
       // Request permission in the user's click activation window.
       const controller = this.microphoneRequest = new AbortController();
       const stream = await requestMicrophone(microphoneDeviceId, 30_000, controller.signal);
@@ -404,7 +402,7 @@ export class RoomVoiceChat {
     if (this.closed) return;
     const mid = event.transceiver.mid;
     const owner = mid ? this.trackOwnersByMid.get(mid) : undefined;
-    const key = owner?.publisherSessionId || (mid ? 'voice-' + mid : 'voice-' + crypto.randomUUID());
+    const key = owner?.publisherSessionId || (mid ? 'voice-' + mid : 'voice-' + localId());
     let audio = this.remoteAudio.get(key);
     if (!audio) {
       audio = document.createElement('audio');

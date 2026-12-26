@@ -1,4 +1,5 @@
 import { requestMicrophone } from './microphoneDevice.ts';
+import { browserMediaAccessIssue } from './mediaAccess.ts';
 import { microphoneFailureMessage } from '../voiceChat.ts';
 
 export type MicrophoneTestState = {
@@ -52,9 +53,9 @@ export class MicrophoneTest {
     const controller = this.controller = new AbortController();
     this.onState({ status: 'requesting', level: 0, message: 'Requesting microphone permission…' });
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') {
-        throw new Error('Microphone testing requires a supported browser and HTTPS or localhost.');
-      }
+      const issue = browserMediaAccessIssue('microphone');
+      if (issue) throw new Error(issue);
+      if (typeof AudioContext === 'undefined') throw new Error('Microphone testing requires browser audio processing support.');
       // Resume within the user gesture, before awaiting the permission prompt.
       const context = this.context = new AudioContext();
       const resumed = context.resume().then(() => true, () => false);

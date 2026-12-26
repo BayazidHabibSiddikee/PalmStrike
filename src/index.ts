@@ -3,6 +3,7 @@ import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeout
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice, readCameraMirrored, saveCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
+import { browserMediaAccessIssue } from './input/mediaAccess.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { ArenaShadowFraming } from './game/arenaShadowFraming.ts';
@@ -1278,6 +1279,17 @@ class PalmStrikeScript extends xb.Script {
   private async toggleCamera(): Promise<void> {
     if (this.cameraStatus === 'loading' || this.cameraStatus === 'active') {
       this.stopCamera();
+      return;
+    }
+
+    const accessIssue = browserMediaAccessIssue('camera');
+    if (accessIssue) {
+      this.pendingCameraAction = null;
+      this.cameraStatus = 'error';
+      this.gestureLabel = accessIssue;
+      this.triggerCallout(accessIssue.includes('permissions policy')
+        ? 'CAMERA BLOCKED BY PAGE POLICY' : 'CAMERA ACCESS UNAVAILABLE · CHECK HTTPS');
+      this.pushHud();
       return;
     }
 

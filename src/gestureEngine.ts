@@ -19,6 +19,7 @@ import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { cameraPreviewX } from './input/cameraDevice.ts';
 import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
 import { HandDepth } from './input/handDepth.ts';
+import { browserMediaAccessIssue } from './input/mediaAccess.ts';
 import { cameraFailureStatus, cameraStartupFailureMessage, type CameraStartupPhase } from './input/cameraErrors.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
@@ -245,9 +246,9 @@ export class GestureEngine {
       providedStream?.getTracks().forEach(track => track.stop());
       return;
     }
-    if (!providedStream && !navigator.mediaDevices?.getUserMedia) {
-      this.setStatus('unavailable', 'No Camera API');
-      return;
+    if (!providedStream) {
+      const issue = browserMediaAccessIssue('camera');
+      if (issue) { this.setStatus('error', issue); return; }
     }
 
     const gen = ++this.startGeneration;

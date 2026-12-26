@@ -164,6 +164,7 @@ jobs:
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-context-recovery.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-retry.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-startup-browser.cjs
+              PALMSTRIKE_TEST_URL=http://127.0.0.1:4173/ NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-media-access-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-settings-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-ui-text-browser.cjs
               NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-camera-permission-timeout.cjs

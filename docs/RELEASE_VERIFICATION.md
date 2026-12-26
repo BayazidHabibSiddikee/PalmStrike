@@ -1,5 +1,13 @@
 # Release verification
 
+## Browser media access
+
+The local suite passed 392 tests. Chromium verified camera and microphone
+diagnostics on an insecure HTTP hostname and in a permissions-blocked iframe.
+The HTTP check also exposed and verified a fix for local ID creation when
+the browser does not provide `crypto.randomUUID()`. The browser still requires
+HTTPS or localhost for device access.
+
 ## Arena presentation
 
 The local suite passed 388 tests. Shadow-frustum tests cover dispersed
