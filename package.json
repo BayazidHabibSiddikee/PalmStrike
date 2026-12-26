@@ -17,6 +17,7 @@
     "benchmark:marker": "node --import tsx scripts/benchmark-marker.mjs",
     "benchmark:calibrated-marker": "node --import tsx scripts/benchmark-calibrated-marker.mjs",
     "benchmark:tracking": "node --import tsx scripts/benchmark-tracking-fixture.mjs",
+    "benchmark:live-camera": "node --import tsx scripts/benchmark-live-camera.mjs",
     "check:weapon-dataset": "node scripts/validate-weapon-dataset.mjs",
     "review:weapon-dataset": "node scripts/render-weapon-dataset-review.mjs",
     "check:weapon-dataset:decode": "node scripts/check-weapon-dataset-images.cjs",
