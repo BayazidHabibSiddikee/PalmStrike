@@ -1,4 +1,5 @@
 import { LocomotionCycle } from './game/locomotionCycle.ts';
+import { placeFootContact } from './game/footContact.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -75,6 +76,7 @@ export class FighterRig {
   private readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly shieldMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
   private readonly footPosition = new THREE.Vector3();
+  private readonly toePosition = new THREE.Vector3();
   private readonly markerPoseWorldPosition = new THREE.Vector3();
   private readonly markerPoseRigPosition = new THREE.Vector3();
   private readonly markerCameraWorldPosition = new THREE.Vector3();
@@ -989,11 +991,20 @@ export class FighterRig {
       patch.visible = !this.vrmAvatar || !!ankle;
       if (!patch.visible) continue;
       const pos = this.footPosition;
-      if (ankle) ankle.getWorldPosition(pos);
-      else (i === 0 ? this.leftHip : this.rightHip).localToWorld(pos.set(0, -0.81, 0.06));
+      const toe = this.toePosition;
+      if (ankle) {
+        ankle.getWorldPosition(pos);
+        const toeBone = this.vrmAvatar?.getBoneNode(i === 0 ? 'leftToes' : 'rightToes');
+        if (toeBone) toeBone.getWorldPosition(toe);
+        else ankle.localToWorld(toe.set(0, 0, 0.133));
+      } else {
+        const hip = i === 0 ? this.leftHip : this.rightHip;
+        hip.localToWorld(pos.set(0, -0.76, 0));
+        hip.localToWorld(toe.set(0, -0.76, 0.133));
+      }
       this.root.worldToLocal(pos);
-      patch.position.set(pos.x, 0.017, pos.z);
-      patch.material.opacity = 0.68 * THREE.MathUtils.clamp(1 - (pos.y - 0.1) * 5, 0, 1);
+      this.root.worldToLocal(toe);
+      placeFootContact(patch, pos, toe);
     }
   }
 

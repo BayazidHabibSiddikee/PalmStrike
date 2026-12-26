@@ -39,9 +39,11 @@ const CORE_BONES: VRMHumanBoneName[] = [
   'leftUpperLeg',
   'leftLowerLeg',
   'leftFoot',
+  'leftToes',
   'rightUpperLeg',
   'rightLowerLeg',
   'rightFoot',
+  'rightToes',
 ];
 
 const LEFT_FINGER_BONES: VRMHumanBoneName[] = [
