@@ -43,6 +43,26 @@ test('same-ID hand crossing keeps identity when one target is briefly occluded',
   assert.equal(tracker.metrics.reacquisitions,1);
 });
 
+test('fast same-ID crossing preserves anatomical tracks through a one-frame occlusion and detector reorder',()=>{
+  const tracker=new SquareMarkerTracker(2,180,420);
+  const initial=tracker.update([marker('chevalier_sword',60,70),marker('chevalier_sword',260,150)],0);
+  const upper=initial.find(item=>item.marker.corners[0].y===40)!.trackId;
+  const lower=initial.find(item=>item.marker.corners[0].y===120)!.trackId;
+  tracker.update([marker('chevalier_sword',120,85),marker('chevalier_sword',200,135)],100);
+
+  // The trajectories cross between samples. At the next sample the lower
+  // target is occluded, so the remaining observation must follow velocity,
+  // not detector array order or the last visible position alone.
+  const crossing=tracker.update([marker('chevalier_sword',180,100)],200);
+  assert.equal(crossing.find(item=>item.detected)?.trackId,upper);
+  assert.equal(crossing.find(item=>!item.detected)?.trackId,lower);
+
+  const recovered=tracker.update([marker('chevalier_sword',110,112),marker('chevalier_sword',210,108)],250);
+  assert.equal(recovered.find(item=>item.trackId===upper)?.marker.corners[0].x,180);
+  assert.equal(recovered.find(item=>item.trackId===lower)?.marker.corners[0].x,80);
+  assert.equal(tracker.metrics.reacquisitions,1);
+});
+
 test('brief occlusion retains track IDs and expiry allocates a fresh physical track',()=>{
   const tracker=new SquareMarkerTracker(2,180,420);
   const [initial]=tracker.update([marker('soulsucker_sword',100)],0);
