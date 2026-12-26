@@ -33,11 +33,24 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
   }
   if (!finiteNonNegative(data.rmsPixels)) throw new Error('Report must contain a finite, non-negative aggregate RMS.');
   const sorted = [...perView].sort((a, b) => a - b);
+  const expectedRms=Math.sqrt(perView.reduce((sum,error)=>sum+error*error,0)/perView.length);
+  const expectedMedian=percentile(sorted,0.5),expectedP95=percentile(sorted,0.95),expectedMaximum=sorted[sorted.length-1];
+  const agrees=(actual:number,expected:number)=>Math.abs(actual-expected)<=Math.max(0.001,expected*0.005);
+  if(!agrees(data.rmsPixels,expectedRms))throw new Error('Aggregate RMS does not agree with the per-view errors.');
+  if(data.views!==undefined&&(!Number.isInteger(data.views)||data.views!==perView.length))throw new Error('Report view count does not agree with the per-view errors.');
+  for(const [key,expected] of [['medianRmsPixels',expectedMedian],['p95RmsPixels',expectedP95],['maxRmsPixels',expectedMaximum]] as const){
+    if(data[key]!==undefined&&(!finiteNonNegative(data[key])||!agrees(data[key],expected)))throw new Error(`${key} does not agree with the per-view errors.`);
+  }
   const heldOut = typeof data.passed === 'boolean' && finiteNonNegative(data.thresholdPixels);
   if (data.passed !== undefined && !heldOut) throw new Error('Held-out report threshold and pass state are invalid.');
   if (data.thresholdPixels !== undefined && !heldOut) throw new Error('Report threshold is invalid.');
+  if(heldOut&&Number(data.thresholdPixels)<=0)throw new Error('Held-out RMS threshold must be positive.');
   if (data.maxViewThresholdPixels !== undefined && (!heldOut || !finiteNonNegative(data.maxViewThresholdPixels) || data.maxViewThresholdPixels <= 0)) {
     throw new Error('Report per-view threshold is invalid.');
+  }
+  if(heldOut){
+    const shouldPass=expectedRms<=Number(data.thresholdPixels) && (data.maxViewThresholdPixels===undefined||expectedMaximum<=Number(data.maxViewThresholdPixels));
+    if(data.passed!==shouldPass)throw new Error('Held-out pass state does not agree with its errors and thresholds.');
   }
   const sourceOverlapCheck = data.sourceOverlapCheck;
   if (sourceOverlapCheck !== undefined && sourceOverlapCheck !== 'verified' &&
@@ -51,9 +64,9 @@ export function readCalibrationErrorReport(value: unknown): CalibrationErrorRepo
   return {
     kind: heldOut ? 'held-out' : 'fit',
     rmsPixels: data.rmsPixels,
-    medianRmsPixels: finiteNonNegative(data.medianRmsPixels) ? data.medianRmsPixels : percentile(sorted, 0.5),
-    p95RmsPixels: finiteNonNegative(data.p95RmsPixels) ? data.p95RmsPixels : percentile(sorted, 0.95),
-    maxRmsPixels: finiteNonNegative(data.maxRmsPixels) ? data.maxRmsPixels : sorted[sorted.length - 1],
+    medianRmsPixels: finiteNonNegative(data.medianRmsPixels) ? data.medianRmsPixels : expectedMedian,
+    p95RmsPixels: finiteNonNegative(data.p95RmsPixels) ? data.p95RmsPixels : expectedP95,
+    maxRmsPixels: finiteNonNegative(data.maxRmsPixels) ? data.maxRmsPixels : expectedMaximum,
     thresholdPixels: heldOut ? data.thresholdPixels as number : null,
     maxViewThresholdPixels: heldOut && finiteNonNegative(data.maxViewThresholdPixels) ? data.maxViewThresholdPixels : null,
     passed: heldOut ? data.passed as boolean : null,
