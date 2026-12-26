@@ -126,3 +126,12 @@ startup initially timed out in the video stage under software rendering.
 After extending the video startup allowance from 10 to 30 seconds, the
 synthetic-camera smoke test entered gameplay. Physical camera startup and
 tracking still need device testing.
+
+## Reviewed asset staging
+
+At `4c9fa32`, lint, 316 tests, production build, bundle budget and Worker
+syntax passed. The staging command excluded six pending assets. Chromium
+entered gameplay with a synthetic camera from the staged files, and the Node
+server reported readiness when pointed at the staged directory. The full
+build still contains pending assets and cannot pass the strict release gate.
+The staged build has fewer available animations and needs visual review.
