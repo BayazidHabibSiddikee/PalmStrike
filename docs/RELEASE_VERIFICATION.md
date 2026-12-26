@@ -234,3 +234,16 @@ The pack reproduced byte-for-byte from its pinned source archive. Lint, all
 374 automated tests, production build, bundle budget, Worker syntax and asset
 inventory checks passed. The strict full-build release gate still reports five
 pending assets. The staged release excludes those assets.
+
+## Eight browser clients
+
+`scripts/check-team-eight-browser.cjs` passed against the staged production
+server. Eight independent Chromium contexts joined through the room UI,
+entered 4v4 with balanced teams and each sent keyboard movement that all
+clients received. Rendering was resumed one client at a time to accommodate
+software WebGL. This check does not establish eight simultaneous 60 FPS
+renderers or behavior over a remote network.
+
+Run with Playwright and Chromium installed and set
+`PALMSTRIKE_TEST_URL` to the local server URL. Set `CHROMIUM_PATH` when
+using a separately installed Chromium binary.
