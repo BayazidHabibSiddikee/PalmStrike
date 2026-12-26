@@ -3,7 +3,7 @@ import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './in
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
-import { localFrameSteps } from './game/localFrameSteps.ts';
+import { localFrameSteps, transitionFrameSeconds } from './game/localFrameSteps.ts';
 import { AdaptiveResolution } from './game/adaptiveResolution.ts';
 import { graphicsProfile, readGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
@@ -3513,10 +3513,12 @@ class PalmStrikeScript extends xb.Script {
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
        this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
     const steps = localFrameSteps(rawDt, activeLocalPlay);
-    for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs);
+    const transitionDt = this.phase === GamePhase.ROUND_TRANSITION
+      ? transitionFrameSeconds(rawDt, !document.hidden) / steps.count : steps.dt;
+    for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs, transitionDt);
   }
 
-  private updateSimulation(dt: number, nowMs: number): void {
+  private updateSimulation(dt: number, nowMs: number, transitionDt = dt): void {
     this.simTime += dt;
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
@@ -3527,7 +3529,8 @@ class PalmStrikeScript extends xb.Script {
 
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {
-      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.hitstopTimer = Math.max(0, this.hitstopTimer -
+        (this.phase === GamePhase.ROUND_TRANSITION ? transitionDt : dt));
       this.updateCamera(dt);
       return;
     }
@@ -3604,7 +3607,7 @@ class PalmStrikeScript extends xb.Script {
 
     // Round Transition (Best-of-3 slow-mo KO banner -> reset -> next round)
     if (this.phase === GamePhase.ROUND_TRANSITION) {
-      this.roundTransitionTimer -= dt;
+      this.roundTransitionTimer -= transitionDt;
       const draw = this.pendingRoundWinner === 'draw';
       const playerWon = this.pendingRoundWinner === 'p1';
       const pose = roundTransitionPose(this.roundTransitionTimer, this.pendingMatchVictory !== null, this.pendingRoundTimedOut);
@@ -3617,7 +3620,7 @@ class PalmStrikeScript extends xb.Script {
       this.p2AnimP = playerWon ? progress : 0;
       this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, 0);
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, 0);
-      const poseDt = standing ? dt : dt * 0.55;
+      const poseDt = standing ? transitionDt : transitionDt * 0.55;
       this.playerRig.update(poseDt);
       this.enemyRig.update(poseDt);
       this.particles.update(dt * 0.65, xb.core.camera.position);

@@ -6,3 +6,10 @@ export function localFrameSteps(rawDt: number, activeLocalPlay: boolean): { coun
   const count = Math.ceil(duration / 0.05);
   return { count, dt: duration / count };
 }
+
+/** Let presentation finish at low frame rates without advancing a suspended tab. */
+export function transitionFrameSeconds(rawDt: number, visible: boolean): number {
+  if (!visible) return 0;
+  if (!Number.isFinite(rawDt) || rawDt <= 0 || rawDt > 2) return 0.05;
+  return Math.min(0.5, rawDt);
+}
