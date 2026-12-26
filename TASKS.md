@@ -3,6 +3,7 @@
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
 ## In progress
+- [x] Add a local-only human review page for validated weapon dataset annotations, with normalized box overlays, split filtering and safe no-overwrite output. Automated tests cover generated content, validation failures and path containment; real labeled data is still unavailable.
 - [x] Bound shared motion loading and request cancellation on timeout.
 - [x] Retry failed VRM motion packs with bounded backoff while preserving already loaded actions.
 - [x] Align independent foot contact shadows with the foot direction for procedural and VRM rigs.
