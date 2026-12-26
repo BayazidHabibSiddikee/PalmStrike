@@ -11,6 +11,7 @@ export interface TrackingFixture { version:1; frames:TrackingFixtureFrame[] }
 export interface TrackingBenchmarkReport {
   frames:number;
   sourceFrameGaps:number;
+  sourceGapEvents:number;
   expectedVisible:number;
   matched:number;
   missed:number;
@@ -18,6 +19,8 @@ export interface TrackingBenchmarkReport {
   precision:number|null;
   recall:number|null;
   identitySwitches:number;
+  identitySwapEvents:number;
+  identitySwappedTargets:number;
   reacquisitions:number;
   medianProcessingMs:number|null;
   p95ProcessingMs:number|null;
@@ -60,14 +63,19 @@ export function evaluateTrackingFixture(value:unknown,matchRadius=0.08):Tracking
   const fixture=value as Partial<TrackingFixture>;
   if(fixture.version!==1||!Array.isArray(fixture.frames)||fixture.frames.length<1||fixture.frames.length>MAX_FRAMES||
     !finite(matchRadius)||matchRadius<=0||matchRadius>1)throw new Error('Tracking fixture version, frame count, or match radius is invalid.');
-  let sourceFrameGaps=0,expectedVisible=0,matched=0,falsePositive=0,identitySwitches=0,reacquisitions=0,previousIndex=-1,lastTimestamp=-Infinity;
+  let sourceFrameGaps=0,sourceGapEvents=0,expectedVisible=0,matched=0,falsePositive=0,identitySwitches=0,identitySwapEvents=0,identitySwappedTargets=0,reacquisitions=0,previousIndex=-1,lastTimestamp=-Infinity;
   const assignments=new Map<string,{trackId:number;wasMissing:boolean}>(),latency:number[]=[],intervals:number[]=[];
+  const previousFrameAssignment=new Map<string,number>();
   for(let frameIndex=0;frameIndex<fixture.frames.length;frameIndex++){
     const frame=fixture.frames[frameIndex];
     if(!frame||!finite(frame.timestampMs)||frame.timestampMs<lastTimestamp||!Number.isSafeInteger(frame.sourceFrameIndex)||frame.sourceFrameIndex<0||
       !Array.isArray(frame.expected)||!Array.isArray(frame.detections)||frame.expected.length>MAX_TARGETS||frame.detections.length>MAX_TARGETS||
       (frame.processingMs!==undefined&&(!finite(frame.processingMs)||frame.processingMs<0)))throw new Error(`Invalid tracking frame ${frameIndex}.`);
-    if(previousIndex>=0){if(frame.sourceFrameIndex<=previousIndex)throw new Error(`Source frame indices must increase at frame ${frameIndex}.`);sourceFrameGaps+=Math.max(0,frame.sourceFrameIndex-previousIndex-1);}
+    if(previousIndex>=0){
+      if(frame.sourceFrameIndex<=previousIndex)throw new Error(`Source frame indices must increase at frame ${frameIndex}.`);
+      const gap=frame.sourceFrameIndex-previousIndex-1;
+      sourceFrameGaps+=gap;if(gap>0)sourceGapEvents++;
+    }
     if(frameIndex>0&&frame.timestampMs>lastTimestamp)intervals.push(frame.timestampMs-lastTimestamp);
     previousIndex=frame.sourceFrameIndex;lastTimestamp=frame.timestampMs;
     const ids=new Set<string>(),tracks=new Set<number>();
@@ -83,22 +91,36 @@ export function evaluateTrackingFixture(value:unknown,matchRadius=0.08):Tracking
         throw new Error(`Invalid or duplicate detection at frame ${frameIndex}.`);
       tracks.add(detection.trackId);
     }
-    const matchedTargets=new Set<string>(),matchedTracks=new Set<number>();
+    const matchedTargets=new Set<string>(),matchedTracks=new Set<number>(),currentFrameAssignment=new Map<string,number>();
     for(const [targetIndex,detectionIndex] of assign(frame.expected,frame.detections,matchRadius)){
       const target=frame.expected[targetIndex],detection=frame.detections[detectionIndex];
       matchedTargets.add(target.id);matchedTracks.add(detection.trackId);matched++;
+      currentFrameAssignment.set(target.id,detection.trackId);
       const previous=assignments.get(target.id);
       if(previous){if(previous.trackId!==detection.trackId)identitySwitches++;if(previous.wasMissing)reacquisitions++;}
       assignments.set(target.id,{trackId:detection.trackId,wasMissing:false});
     }
+    const swappedPairs=new Set<string>();
+    for(const [targetId,currentTrackId] of currentFrameAssignment){
+      const previousTrackId=previousFrameAssignment.get(targetId);
+      if(previousTrackId===undefined||previousTrackId===currentTrackId)continue;
+      for(const [otherId,otherCurrentTrackId] of currentFrameAssignment){
+        if(otherId===targetId||otherCurrentTrackId!==previousTrackId||previousFrameAssignment.get(otherId)!==currentTrackId)continue;
+        const pair=[targetId,otherId].sort().join('\u0000');
+        if(!swappedPairs.has(pair)){swappedPairs.add(pair);identitySwappedTargets+=2;}
+      }
+    }
+    identitySwapEvents+=swappedPairs.size;
+    previousFrameAssignment.clear();
+    for(const [targetId,trackId] of currentFrameAssignment)previousFrameAssignment.set(targetId,trackId);
     expectedVisible+=frame.expected.length;
     falsePositive+=frame.detections.length-matchedTracks.size;
     for(const [id,previous] of assignments)if(!matchedTargets.has(id))previous.wasMissing=true;
     if(frame.processingMs!==undefined)latency.push(frame.processingMs);
   }
   const medianInterval=percentile(intervals,0.5),precision=matched+falsePositive?matched/(matched+falsePositive):null;
-  return {frames:fixture.frames.length,sourceFrameGaps,expectedVisible,matched,missed:expectedVisible-matched,falsePositive,
-    precision,recall:expectedVisible?matched/expectedVisible:null,identitySwitches,reacquisitions,
+  return {frames:fixture.frames.length,sourceFrameGaps,sourceGapEvents,expectedVisible,matched,missed:expectedVisible-matched,falsePositive,
+    precision,recall:expectedVisible?matched/expectedVisible:null,identitySwitches,identitySwapEvents,identitySwappedTargets,reacquisitions,
     medianProcessingMs:percentile(latency,0.5),p95ProcessingMs:percentile(latency,0.95),
     medianCallbackFps:medianInterval&&medianInterval>0?1000/medianInterval:null,matchRadius};
 }

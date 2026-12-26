@@ -12,11 +12,31 @@ test('annotated replay benchmark reports misses, reacquisition, identity changes
   ]};
   const result=evaluateTrackingFixture(fixture);
   assert.deepEqual({frames:result.frames,gaps:result.sourceFrameGaps,expected:result.expectedVisible,matched:result.matched,
-    missed:result.missed,falsePositive:result.falsePositive,switches:result.identitySwitches,reacquisitions:result.reacquisitions},
-    {frames:5,gaps:1,expected:5,matched:4,missed:1,falsePositive:0,switches:2,reacquisitions:1});
+    gapEvents:result.sourceGapEvents,missed:result.missed,falsePositive:result.falsePositive,switches:result.identitySwitches,
+    swaps:result.identitySwapEvents,swappedTargets:result.identitySwappedTargets,reacquisitions:result.reacquisitions},
+    {frames:5,gaps:1,expected:5,matched:4,gapEvents:1,missed:1,falsePositive:0,switches:2,swaps:0,swappedTargets:0,reacquisitions:1});
   assert.equal(result.precision,1);assert.equal(result.recall,0.8);
   assert.equal(result.medianProcessingMs,6);assert.equal(result.p95ProcessingMs,9.6);
   assert.ok(Math.abs(result.medianCallbackFps!-1000/33)<1e-8);
+});
+
+test('benchmark confirms a two-target track-ID swap separately from ordinary identity changes',()=>{
+  const expected=[{id:'left-hand',x:0.25,y:0.5},{id:'right-hand',x:0.75,y:0.5}];
+  const report=evaluateTrackingFixture({version:1,frames:[
+    {timestampMs:0,sourceFrameIndex:0,expected,detections:[{trackId:11,x:0.25,y:0.5},{trackId:22,x:0.75,y:0.5}]},
+    {timestampMs:33,sourceFrameIndex:1,expected,detections:[{trackId:22,x:0.25,y:0.5},{trackId:11,x:0.75,y:0.5}]},
+  ]});
+  assert.equal(report.identitySwitches,2);
+  assert.equal(report.identitySwapEvents,1);
+  assert.equal(report.identitySwappedTargets,2);
+  assert.equal(report.sourceGapEvents,0);
+});
+
+test('source-index gaps count missing frames and separate discontinuities without claiming sensor loss',()=>{
+  const result=evaluateTrackingFixture({version:1,frames:[0,1,4,7].map((sourceFrameIndex)=>({timestampMs:sourceFrameIndex*33,
+    sourceFrameIndex,expected:[],detections:[]}))});
+  assert.equal(result.sourceFrameGaps,4);
+  assert.equal(result.sourceGapEvents,2);
 });
 
 test('assignment maximizes matched identities before minimizing pixel distance',()=>{

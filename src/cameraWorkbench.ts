@@ -665,7 +665,7 @@ trackingRun.onclick=async()=>{
     if(selected.size>64*1024*1024)throw new Error('Fixture exceeds the 64 MiB local size limit.');
     const radius=Number(trackingRadius.value),result=evaluateTrackingFixture(JSON.parse(await selected.text()),radius);
     trackingReport=result;trackingReportEl.textContent=JSON.stringify(result,null,2);trackingExport.disabled=false;
-    trackingStatus.textContent=`Evaluated ${result.frames} frames · recall ${result.recall===null?'n/a':`${(result.recall*100).toFixed(1)}%`} · false positives ${result.falsePositive} · track-ID switches ${result.identitySwitches} · reacquisitions ${result.reacquisitions} · source-index gaps ${result.sourceFrameGaps}.`;
+    trackingStatus.textContent=`Evaluated ${result.frames} frames · recall ${result.recall===null?'n/a':`${(result.recall*100).toFixed(1)}%`} · false positives ${result.falsePositive} · track-ID switches ${result.identitySwitches} · two-target swap events ${result.identitySwapEvents} · reacquisitions ${result.reacquisitions} · source-index gaps ${result.sourceFrameGaps} across ${result.sourceGapEvents} discontinuities.`;
   }catch(error){trackingReport=undefined;trackingReportEl.textContent='';trackingExport.disabled=true;trackingStatus.textContent=`Replay evaluation failed: ${error instanceof Error?error.message:String(error)}`;}
   finally{trackingRun.disabled=false;}
 };
