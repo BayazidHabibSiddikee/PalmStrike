@@ -73,6 +73,15 @@ export class FighterRig {
   private readonly rightElbow = new THREE.Group();
   private readonly leftHip = new THREE.Group();
   private readonly rightHip = new THREE.Group();
+  private readonly leftKnee = new THREE.Group();
+  private readonly rightKnee = new THREE.Group();
+  private readonly leftAnkle = new THREE.Group();
+  private readonly rightAnkle = new THREE.Group();
+  private readonly proceduralLegs = [
+    [this.leftHip, this.leftKnee, this.leftAnkle], [this.rightHip, this.rightKnee, this.rightAnkle],
+  ] as const;
+  private readonly ankleRotation = new THREE.Quaternion();
+  private proceduralGroundOffset = 0;
   private readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly shieldMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
   private readonly footPosition = new THREE.Vector3();
@@ -515,7 +524,7 @@ export class FighterRig {
     this.buildPackProps(addPart, metalMat, trimMat);
 
     // Legs helper (hip -> thigh -> shin -> boot)
-    const buildLeg = (hipGroup: THREE.Group, side: -1 | 1) => {
+    const buildLeg = (hipGroup: THREE.Group, knee: THREE.Group, ankle: THREE.Group, side: -1 | 1) => {
       hipGroup.position.set(side * 0.15, 0.86, 0);
       this.body.add(hipGroup);
 
@@ -525,30 +534,34 @@ export class FighterRig {
         giMat,
         [0, -0.2, 0],
       );
+      knee.position.y = -0.42;
+      hipGroup.add(knee);
       addPart(
-        hipGroup,
+        knee,
         new THREE.CapsuleGeometry(0.082, 0.28, 6, 10),
         giMat,
-        [0, -0.54, 0.01],
+        [0, -0.12, 0.01],
       );
       // Shin wrap
       addPart(
-        hipGroup,
+        knee,
         new THREE.CylinderGeometry(0.084, 0.078, 0.18, 10),
         trimMat,
-        [0, -0.64, 0.015],
+        [0, -0.22, 0.015],
       );
       // Grounded boot
+      ankle.position.y = -0.34;
+      knee.add(ankle);
       addPart(
-        hipGroup,
+        ankle,
         new THREE.BoxGeometry(0.145, 0.1, 0.28),
         bootMat,
-        [0, -0.81, 0.06],
+        [0, -0.05, 0.06],
       );
     };
 
-    buildLeg(this.leftHip, 1);
-    buildLeg(this.rightHip, -1);
+    buildLeg(this.leftHip, this.leftKnee, this.leftAnkle, 1);
+    buildLeg(this.rightHip, this.rightKnee, this.rightAnkle, -1);
 
     // Energy guard shield dome
     const shieldGeo = new THREE.SphereGeometry(0.82, 18, 14, 0, Math.PI, 0, Math.PI);
@@ -998,9 +1011,9 @@ export class FighterRig {
         if (toeBone) toeBone.getWorldPosition(toe);
         else ankle.localToWorld(toe.set(0, 0, 0.133));
       } else {
-        const hip = i === 0 ? this.leftHip : this.rightHip;
-        hip.localToWorld(pos.set(0, -0.76, 0));
-        hip.localToWorld(toe.set(0, -0.76, 0.133));
+        const foot = i === 0 ? this.leftAnkle : this.rightAnkle;
+        foot.localToWorld(pos.set(0, 0, 0));
+        foot.localToWorld(toe.set(0, 0, 0.133));
       }
       this.root.worldToLocal(pos);
       this.root.worldToLocal(toe);
@@ -1410,6 +1423,7 @@ export class FighterRig {
     // Ease all articulated joints through state changes so punches and guards
     // do not teleport between procedural poses.
     const poseBlend = 1 - Math.exp(-15 * Math.min(dt, 1 / 30));
+    this.body.position.y -= this.proceduralGroundOffset;
     this.body.position.x += (bodyX - this.body.position.x) * poseBlend;
     this.body.position.y += (bodyY - this.body.position.y) * poseBlend;
     this.body.position.z += (bodyZ - this.body.position.z) * poseBlend;
@@ -1433,6 +1447,31 @@ export class FighterRig {
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
     this.leftHip.rotation.z = dampAngle(this.leftHip.rotation.z, lHipZ, poseBlend);
     this.rightHip.rotation.z = dampAngle(this.rightHip.rotation.z, rHipZ, poseBlend);
+    const walking = this.animState === 'walk' || this.animState === 'idle';
+    const leftBend = 0.1 + (walking ? this.gait.liftLeft * 0.65 : 0);
+    const rightBend = 0.1 + (walking ? this.gait.liftRight * 0.65 : 0);
+    this.leftKnee.rotation.x = dampAngle(this.leftKnee.rotation.x, leftBend, poseBlend);
+    this.rightKnee.rotation.x = dampAngle(this.rightKnee.rotation.x, rightBend, poseBlend);
+    // Keep each boot level in the stance while the knee bends beneath it.
+    for (const [hip, knee, ankle] of this.proceduralLegs) {
+      this.ankleRotation.copy(hip.quaternion).multiply(knee.quaternion).invert();
+      ankle.quaternion.slerp(this.ankleRotation, poseBlend);
+    }
+    // Keep the lowest sole on the floor during grounded locomotion. Remove the
+    // previous correction before measuring, so it cannot accumulate.
+    let groundTarget = 0;
+    if (walking) {
+      let lowest = Infinity;
+      for (const [, , ankle] of this.proceduralLegs) {
+        ankle.localToWorld(this.footPosition.set(0, -0.1, 0.06));
+        this.root.worldToLocal(this.footPosition);
+        lowest = Math.min(lowest, this.footPosition.y);
+      }
+      groundTarget = THREE.MathUtils.clamp(-lowest, -0.12, 0.05);
+    }
+    const groundBlend = 1 - Math.exp(-20 * Math.min(dt, 0.1));
+    this.proceduralGroundOffset += (groundTarget - this.proceduralGroundOffset) * groundBlend;
+    this.body.position.y += this.proceduralGroundOffset;
     this.updateContacts();
 
     this.shieldMesh.visible = shieldVisible;
