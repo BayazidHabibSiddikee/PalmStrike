@@ -106,3 +106,13 @@ smoothed vertical correction based on each foot's calibrated rest height.
 Tests cover missing feet, correction limits, reset behavior and procedural
 walking on all bundled VRM skeletons. Airborne and cinematic poses release
 the correction. Sole contact and visual comfort still need playtesting.
+
+## Production 4v4 browser verification
+
+`scripts/check-team-browser.cjs` passed twice against the production server.
+A Chromium game client created a room using the UI and entered the 4v4 HUD
+with seven additional local WebSocket clients. All peers received the
+fighting state, balanced teams and a movement update. The browser used a
+synthetic camera. This verifies one rendered client and seven protocol
+clients on localhost, with no physical tracking, remote network conditions
+or eight simultaneous renderers tested.
