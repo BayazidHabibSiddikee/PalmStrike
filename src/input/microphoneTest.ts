@@ -1,4 +1,4 @@
-import { microphoneConstraints } from './microphoneDevice.ts';
+import { requestMicrophone } from './microphoneDevice.ts';
 import { microphoneFailureMessage } from '../voiceChat.ts';
 
 export type MicrophoneTestState = {
@@ -38,9 +38,7 @@ export class MicrophoneTest {
       // Resume within the user gesture, before awaiting the permission prompt.
       const context = this.context = new AudioContext();
       const resumed = context.resume().then(() => true, () => false);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: microphoneConstraints(deviceId), video: false,
-      });
+      const stream = await requestMicrophone(deviceId);
       if (generation !== this.generation) {
         stream.getTracks().forEach(track => track.stop());
         return;

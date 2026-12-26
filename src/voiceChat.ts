@@ -1,4 +1,4 @@
-import { microphoneConstraints } from './input/microphoneDevice.ts';
+import { requestMicrophone } from './input/microphoneDevice.ts';
 
 export type VoiceChatStatus = 'off' | 'connecting' | 'live' | 'error';
 
@@ -125,10 +125,7 @@ export class RoomVoiceChat {
         throw new Error('Microphone access requires a supported browser and a secure connection.');
       }
       // Request permission in the user's click activation window.
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: microphoneConstraints(microphoneDeviceId),
-        video: false,
-      });
+      const stream = await requestMicrophone(microphoneDeviceId);
       // Browser permission prompts outlive the room that requested them.
       if (generation !== this.generation) {
         for (const track of stream.getTracks()) track.stop();
