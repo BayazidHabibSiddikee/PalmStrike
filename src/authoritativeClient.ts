@@ -125,6 +125,7 @@ const ARENA_BASE_URL = (() => {
   return normalized;
 })();
 const ARENA_WS_URL = ARENA_BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+const INITIAL_JOIN_TIMEOUT_MS = 10_000;
 
 interface RoomConnectionOptions {
   action: 'create' | 'join';
@@ -284,16 +285,28 @@ export class AuthoritativeRoomClient {
 
   private openSocket(opts: RoomConnectionOptions, reconnecting = false): void {
     let awaitingResume = reconnecting;
+    let awaitingJoin = true;
     try {
       const ws = reconnecting
         ? new WebSocket(this.getWsEndpoint(opts), ['ps-resume.' + this.resumeToken])
         : new WebSocket(this.getWsEndpoint(opts));
       this.ws = ws;
-      if (reconnecting) {
-        this.connectTimer = window.setTimeout(() => {
-          if (this.ws === ws && awaitingResume) ws.close();
-        }, Math.min(3000, Math.max(1, this.reconnectDeadline - Date.now())));
-      }
+      this.connectTimer = window.setTimeout(() => {
+        if (this.ws !== ws || !awaitingJoin) return;
+        if (awaitingResume) {
+          ws.close();
+          return;
+        }
+        // An initial create may already have reached the server. Do not
+        // automatically repeat it or accept a late response from this socket.
+        this.ws = null;
+        this.stopPing();
+        this.clearReconnectTimers();
+        try { ws.close(); } catch { /* The socket may still be connecting. */ }
+        this.state = { ...this.state, connected: false, status: 'error',
+          error: 'Room join timed out. Check the connection and try again.' };
+        this.onSnapshot(this.state);
+      }, reconnecting ? Math.min(3000, Math.max(1, this.reconnectDeadline - Date.now())) : INITIAL_JOIN_TIMEOUT_MS);
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
@@ -318,6 +331,13 @@ export class AuthoritativeRoomClient {
               ws.close();
               return;
             }
+            if (awaitingJoin) {
+              awaitingJoin = false;
+              this.ws = null;
+              this.stopPing();
+              this.clearReconnectTimers();
+              try { ws.close(); } catch { /* The server may already have closed it. */ }
+            }
             this.state = {
               ...this.state,
               status: 'error',
@@ -327,6 +347,7 @@ export class AuthoritativeRoomClient {
             return;
           }
           if (msg.type === 'joined') {
+            awaitingJoin = false;
             awaitingResume = false;
             this.resumeToken = String(msg.resumeToken ?? '');
             this.reconnectDeadline = 0;
@@ -346,6 +367,7 @@ export class AuthoritativeRoomClient {
             return;
           }
           if (msg.type === 'room_state') {
+            if (awaitingJoin) return;
             const events = Array.isArray(msg.events)
               ? (msg.events as AuthCombatEvent[])
               : [];
@@ -429,6 +451,7 @@ export class AuthoritativeRoomClient {
             connected: false,
             voiceToken: '',
             status: this.state.status === 'error' ? 'error' : 'disconnected',
+            error: awaitingJoin && !this.state.error ? 'Room connection closed before joining. Try again.' : this.state.error,
           };
           this.onSnapshot(this.state);
         }

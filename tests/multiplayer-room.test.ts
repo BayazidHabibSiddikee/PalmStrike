@@ -595,3 +595,51 @@ test('interrupted fighters reclaim their authoritative identity with a rotating 
   assert.match(String((await end).winnerText), /FORFEIT/);
   guest.socket.close();
 });
+
+test('real client rejoins an interrupted match with the same identity', { timeout: 15000 }, async () => {
+  await startServer();
+  const globals = globalThis as any;
+  const previous = new Map(['window', 'location', 'WebSocket'].map(key =>
+    [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.defineProperty(globals, 'window', { configurable: true, value: globalThis });
+  Object.defineProperty(globals, 'location', { configurable: true, value: {
+    hostname: '127.0.0.1', origin: 'http://127.0.0.1:' + serverPort,
+  } });
+  Object.defineProperty(globals, 'WebSocket', { configurable: true, value: WebSocket });
+  let host: import('../src/authoritativeClient.ts').AuthoritativeRoomClient | undefined;
+  let guest: import('../src/authoritativeClient.ts').AuthoritativeRoomClient | undefined;
+  const waitUntil = async (predicate: () => boolean) => {
+    const deadline = Date.now() + 5000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(predicate(), 'Timed out waiting for client state.');
+  };
+  try {
+    const { AuthoritativeRoomClient } = await import('../src/authoritativeClient.ts');
+    let reconnecting = false;
+    host = new AuthoritativeRoomClient(snap => { if (snap.status === 'reconnecting') reconnecting = true; });
+    guest = new AuthoritativeRoomClient(() => {});
+    const options = { mode: '1v1', gamePack: 'hand_combat', styleId: 'boxing' } as const;
+    host.connectAndJoin({ ...options, action: 'create', name: 'Host' });
+    await waitUntil(() => !!host!.getSnapshot().roomCode && host!.isConnected);
+    const { roomCode, selfId } = host.getSnapshot();
+    guest.connectAndJoin({ ...options, action: 'join', roomCode, name: 'Guest' });
+    await waitUntil(() => guest!.isConnected && host!.getSnapshot().fighters.length === 2);
+    guest.setReady(true);
+    await waitUntil(() => host!.getSnapshot().fighters.some(f => f.id !== selfId && f.ready));
+    host.startRoomMatch();
+    await waitUntil(() => host!.getSnapshot().phase === 'fighting');
+    (Reflect.get(host, 'ws') as WebSocket).terminate();
+    await waitUntil(() => reconnecting);
+    await waitUntil(() => host!.isConnected && host!.getSnapshot().phase === 'fighting');
+    assert.equal(host.getSnapshot().selfId, selfId);
+    assert.equal(host.getSnapshot().roomCode, roomCode);
+    assert.equal(host.getSnapshot().fighters.length, 2);
+  } finally {
+    host?.disconnect();
+    guest?.disconnect();
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globals, key, descriptor);
+      else Reflect.deleteProperty(globals, key);
+    }
+  }
+});
