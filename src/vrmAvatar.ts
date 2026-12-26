@@ -416,7 +416,8 @@ export class VrmAvatarController {
     this.grounding.resetScene();
     this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ, boss);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
-    const idle = this.activeMotion === 'brawl:unarmed_idle' ? this.motionActions.get(this.activeMotion) : undefined;
+    const idle = this.activeMotion === 'brawl:unarmed_idle' || this.activeMotion === 'cc0:idle'
+      ? this.motionActions.get(this.activeMotion) : undefined;
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());
     const cinematic = animState === 'ko' || animState === 'get_up' || animState === 'victory';
     this.retargeter.applyTrackedHands(dt, animState, progress, moveSpeed, cinematic ? null : trackedHands);

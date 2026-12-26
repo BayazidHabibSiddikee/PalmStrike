@@ -67,6 +67,19 @@ test('cleared motions play when preferred unarmed assets are absent and yield wh
   mixer.uncacheRoot(root);
 });
 
+test('release-cleared idle retains the fighting guard overlay', () => {
+  const weights: number[] = [];
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+    disposed: false, activeMotion: 'cc0:idle',
+    motionActions: new Map([['cc0:idle', { isRunning: () => true, getEffectiveWeight: () => 0.7 }]]),
+    grounding: { resetScene() {}, apply() {} },
+    retargeter: { update() {}, applyTrackedHands() {}, applyIdleGuard: (weight: number) => weights.push(weight) },
+    vrm: { update() {} }, updateIncludedMotion() {},
+  });
+  avatar.update(1 / 60, 'idle', 0, 0, null, 'hand_combat');
+  assert.deepEqual(weights, [0.7]);
+});
+
 test('camera IK moves only the selected arm and releases smoothly after tracking loss', () => {
   const scene = new THREE.Group();
   const hips = new THREE.Group();
