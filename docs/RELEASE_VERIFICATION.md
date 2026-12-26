@@ -1,5 +1,14 @@
 # Release verification
 
+## Two-browser online duel check
+
+`scripts/check-duel-browser.cjs` passed against the local production server.
+Two independent Chromium contexts used synthetic cameras to create and join a
+1v1 room, ready up, start, and display the active duel HUD without a pause
+overlay or page errors. Rendering was alternated between clients to reduce
+software WebGL load. Simultaneous rendering, physical tracking and remote
+network conditions remain unverified by this check.
+
 The following checks were run against commit `daefba3` on the local feature branch.
 
 | Check | Result |
