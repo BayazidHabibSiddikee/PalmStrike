@@ -64,3 +64,11 @@ into nine material groups. A geometry test compares world-space vertices
 and normals before and after batching. Production Chromium camera startup
 also passed. These checks establish geometry preservation and reduced
 mesh count. Representative-device frame rates remain unmeasured.
+
+## Animation pose isolation
+
+At `180abda`, lint, 301 tests, the production build, bundle budget and
+Worker syntax passed. Tests exercise held unarmed clip poses alongside
+procedural updates on all four bundled VRM skeletons. Production Chromium
+camera startup passed using a synthetic camera. Physical tracking and visual
+animation quality still require representative-device playtesting.
