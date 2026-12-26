@@ -304,3 +304,12 @@ The isolated Cloudflare staging configuration passed a CLI dry run and a
 local Worker smoke test. The local runtime reported bound rate limits, accepted
 a duel join and replicated 4v4 movement to eight protocol clients. Voice secrets were absent in the local
 check. No Cloudflare deployment was performed.
+
+## Hook and knockback fallback verification
+
+The cleared motion pack now includes a right hook and knockback. Tests verify
+hook contact timing and forward reach on all four bundled VRM 0.x models.
+The VRM 1.0 retargeting checks cover both new clips. The pack reproduced
+byte-for-byte from the pinned archive. All 393 tests, lint, build, bundle
+budget and Worker syntax checks passed. The staged server served the updated
+pack. Five pending assets remain excluded from the staged release.
