@@ -30,6 +30,16 @@ async function check() {
       if (response.ok()) loaded.add(url.pathname);
     });
     await page.goto(baseUrl + '/');
+    const arcadeRoute = page.locator('.ps-arcade-route');
+    await arcadeRoute.locator('summary').click();
+    const routeStages = await arcadeRoute.locator('li').evaluateAll(items =>
+      items.map(item => ({
+        name: item.querySelector('strong')?.textContent,
+        status: item.dataset.status,
+      })),
+    );
+    assert.deepEqual(routeStages.map(stage => stage.status), ['current', 'upcoming', 'upcoming', 'upcoming']);
+    assert.deepEqual(routeStages.map(stage => stage.name), ['1. Training Village', '2. Mountain Dojo', '3. Sky Shrine', '4. Dark Arena']);
     await page.locator('#ps-tab-loadout').click();
     await page.locator('.ps-pack-card').filter({ hasText: 'Sword Duel' }).click();
     const guide = page.locator('#ps-marker-guide a[href="/weapon-marker.svg"]');
