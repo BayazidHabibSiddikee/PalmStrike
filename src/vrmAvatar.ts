@@ -2,6 +2,7 @@ import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
 import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
 import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
+import { MotionBlend } from './game/motionBlend.ts';
 import { VrmGrounding } from './game/vrmGrounding.ts';
 import { releaseAssetAvailable } from './game/releaseAssets.ts';
 import { STRIKE_CONTACT_PHASE } from './game/strikeTiming.ts';
@@ -106,6 +107,7 @@ export class VrmAvatarController {
   }> = [];
   private motionMixer: THREE.AnimationMixer | null = null;
   private poseCache?: AnimatedPoseCache;
+  private motionBlend?: MotionBlend;
   private readonly grounding: VrmGrounding;
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
@@ -473,6 +475,7 @@ export class VrmAvatarController {
     boss = false,
   ): void {
     if (this.disposed || !this.motionMixer) return;
+    this.motionBlend ??= new MotionBlend();
     this.queuePackMotions(packId, dt);
     if (!this.requestedKick && packId === 'wrestling_brawl') {
       void this.loadKick();
@@ -487,23 +490,21 @@ export class VrmAvatarController {
     );
     const actionRestarted = !!action && animState === this.activeMotionState && progress + 0.05 < this.lastMotionProgress && !loopedMotion;
     if (action && (motion !== this.activeMotion || actionRestarted)) {
-      const previous = this.motionActions.get(this.activeMotion);
-      action.reset();
+      // A returning loop may still contribute to the current pose. Preserve
+      // its phase while it fades back in after an interrupted transition.
+      if (loopedMotion && action.isScheduled() && action.getEffectiveWeight() > 0) action.paused = false;
+      else action.reset();
       action.enabled = true;
       action.setEffectiveTimeScale(1);
-      // Three multiplies the fade envelope by the action's base weight.
-      action.setEffectiveWeight(1);
       action.setLoop(loopedMotion ? THREE.LoopRepeat : THREE.LoopOnce, loopedMotion ? Infinity : 1);
       action.clampWhenFinished = animState === 'victory' || motion === 'die' || motion.endsWith(':dying') || motion.endsWith('_death');
       action.play();
       const fade = animState === 'left_punch' || animState === 'right_punch' ? 0.07 : 0.16;
-      if (previous?.enabled && previous !== action) previous.crossFadeTo(action, fade, false);
-      else if (previous !== action) action.fadeIn(fade);
+      this.motionBlend.setTarget(action, fade);
       this.activeMotion = motion;
     }
-    const active = this.motionActions.get(this.activeMotion);
-    if (!action && active?.enabled) {
-      active.fadeOut(0.12);
+    if (!action && this.activeMotion) {
+      this.motionBlend.setTarget(null, 0.12);
       this.activeMotion = '';
     }
     if (action && animState === 'victory') {
@@ -523,6 +524,7 @@ export class VrmAvatarController {
     // previous mixer-only pose before advancing its tracks and adding IK.
     this.poseCache ??= new AnimatedPoseCache(this.motionMixer.getRoot() as THREE.Object3D);
     this.poseCache.restore();
+    this.motionBlend.update(dt);
     this.motionMixer.update(dt);
     this.poseCache.capture(this.motionActions.values());
   }
@@ -663,6 +665,7 @@ export class VrmAvatarController {
     this.pendingPackMotions.clear();
     this.packRetries.clear();
     this.loadedPackMotions.clear();
+    this.motionBlend?.clear();
     this.motionMixer?.stopAllAction();
     this.motionMixer?.uncacheRoot(this.vrm.scene);
     this.motionMixer = null;
