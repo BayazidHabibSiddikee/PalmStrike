@@ -1,6 +1,7 @@
 import { GamePackId } from './platform/gamePack.ts';
 import type { WeaponId } from './platform/weaponRegistry.ts';
 import { FighterStyleId, MoveType } from './types.ts';
+import { withVoiceRequestDeadline } from './input/voiceRequestDeadline.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
 export type TeamSide = 'red' | 'blue' | 'ffa' | 'spectator';
@@ -221,26 +222,29 @@ export class AuthoritativeRoomClient {
     if ((!identity && !this.isConnected) || !roomCode || !selfId || !voiceToken) {
       throw new Error('Join a server room before using voice chat.');
     }
-    const response = await fetch(
-      ARENA_BASE_URL + '/api/voice/' + encodeURIComponent(roomCode) + '/' + encodeURIComponent(action),
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...payload, playerId: selfId, voiceToken }),
-      },
-    );
-    let data: Record<string, unknown> = {};
-    try {
-      data = (await response.json()) as Record<string, unknown>;
-    } catch {
-      throw new Error('The voice service returned an unreadable response.');
-    }
-    if (!response.ok) {
-      throw new Error(
-        typeof data.error === 'string' ? data.error : 'Voice chat request failed.',
+    return withVoiceRequestDeadline(async signal => {
+      const response = await fetch(
+        ARENA_BASE_URL + '/api/voice/' + encodeURIComponent(roomCode) + '/' + encodeURIComponent(action),
+        {
+          method: 'POST',
+          signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...payload, playerId: selfId, voiceToken }),
+        },
       );
-    }
-    return data;
+      let data: Record<string, unknown> = {};
+      try {
+        data = (await response.json()) as Record<string, unknown>;
+      } catch {
+        throw new Error('The voice service returned an unreadable response.');
+      }
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === 'string' ? data.error : 'Voice chat request failed.',
+        );
+      }
+      return data;
+    });
   }
 
   public async listLeaderboard(limit = 10): Promise<AuthLeaderboardRow[]> {
