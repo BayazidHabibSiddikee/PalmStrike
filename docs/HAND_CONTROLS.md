@@ -2,12 +2,14 @@
 
 Select a style in Fighters. The preview mirrors the camera. L and R identify your anatomical hands, even when your fighter turns. The badges describe the gesture the camera sees. Recovery, range and guard still determine whether an attack lands.
 
-PalmStrike passes the raw video frame to the Tasks Hand Landmarker and mirrors
-only the preview. The [Hand Landmarker documentation](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker)
+PalmStrike passes the raw video frame to the Tasks Hand Landmarker and normally mirrors
+the preview. The [Hand Landmarker documentation](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker)
 states that labels correspond to the subject's hands and invert when the
 input image is horizontally mirrored. If a camera driver mirrors its output,
-verify the labels by raising each hand separately before play. Physical
-camera verification remains necessary for that device.
+verify the labels by raising each hand separately before play. In Settings, enable
+“Camera already mirrors video” if your left hand is labeled R. The preference is
+saved separately for each selected camera. Check both hands again afterward.
+Physical camera verification remains necessary for that device.
 
 | Style | Movement |
 | --- | --- |

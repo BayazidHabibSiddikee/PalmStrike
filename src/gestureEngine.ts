@@ -15,6 +15,7 @@ import {
 import { associateMarkers, MarkerDetector, MarkerTracker, type MarkerPoint } from './input/weaponMarker.ts';
 import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
+import { cameraPreviewX } from './input/cameraDevice.ts';
 import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
 import { cameraFailureStatus, cameraStartupFailureMessage, type CameraStartupPhase } from './input/cameraErrors.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
@@ -57,6 +58,7 @@ export class GestureEngine {
   private pollTimer: number | null = null;
   private lastVideoTime = -1;
   private sensitivity = 1.0;
+  private inputMirrored = false;
   private calibration: GestureCalibration = { ...DEFAULT_CALIBRATION };
   private calibrationOverlay = false;
   private lumaCanvas: HTMLCanvasElement;
@@ -82,6 +84,28 @@ export class GestureEngine {
   private readonly calibratedMarkerTracker=new CalibratedWeaponMarkerTracker();
   private cameraCalibration?:CameraCalibration;
   private lastMarkerTime = -Infinity;
+
+  public setInputMirrored(mirrored: boolean): void {
+    if (this.inputMirrored === mirrored) return;
+    this.inputMirrored = mirrored;
+    this.prevHands.clear();
+    this.handMotion.reset();
+    this.displayLandmarks.clear();
+    this.previousDetectionMs = this.previousIdentityMs = -Infinity;
+    this.lastDisplayFrameMs = 0;
+    this.leftArmed = this.rightArmed = true;
+    this.specialHeld = false;
+    this.holdLabel = '';
+    this.holdLabelUntil = 0;
+    this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
+      leftSpeed: 0, rightSpeed: 0, leftPower: 0, rightPower: 0,
+      leftPose: 'none', rightPose: 'none', handsDetected: 0, confidence: 0,
+      trackedHands: { left: null, right: null }, timestamp: performance.now() };
+  }
+
+  private previewX(x: number): number {
+    return cameraPreviewX(x, this.inputMirrored);
+  }
 
   public setCombatProfile(style: FighterStyleId, swords: boolean): void {
     if (this.style === style && this.useMarker === swords) return;
@@ -580,8 +604,8 @@ export class GestureEngine {
       classification?.score >= 0.55 && /^(left|right)$/i.test(classification.categoryName) &&
       lm.length === 21 && lm.every(pt => Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z)));
 
-    // Tasks labels refer to the subject on raw frames. Only the preview mirrors.
-    const previewXs = hands.map(({ lm }) => 1 - lm[9].x);
+    // Correct labels when the camera itself already mirrors its frames.
+    const previewXs = hands.map(({ lm }) => this.previewX(lm[9].x));
     const recentX = (side: 'Left' | 'Right') => {
       const hand = this.prevHands.get(side);
       return hand && hand.time === this.previousIdentityMs && now > hand.time && now - hand.time < 180 ? hand.rawX : undefined;
@@ -593,6 +617,7 @@ export class GestureEngine {
         left: recentX('Left'),
         right: recentX('Right'),
       },
+      this.inputMirrored,
     );
     const inferred = hands.length === 2 &&
       hands[0].classification.categoryName.toLowerCase() === hands[1].classification.categoryName.toLowerCase();
@@ -631,7 +656,7 @@ export class GestureEngine {
       const palm = hand.lm[9];
       // A spatially resolved duplicate label can still animate the hands.
       // Its motion cannot establish a strike or movement velocity.
-      const sample = this.handMotion.update(anatomicalSide, { x: 1 - palm.x, y: palm.y, z: -palm.z * 1.1 }, now, !inferred);
+      const sample = this.handMotion.update(anatomicalSide, { x: this.previewX(palm.x), y: palm.y, z: -palm.z * 1.1 }, now, !inferred);
       if (sample) handSamples[side] = sample;
     }
 
@@ -659,7 +684,7 @@ export class GestureEngine {
     let rightMeasured = false;
     for (const { side, lm, classification } of assigned) {
       seenSides.add(side);
-      const cx = 1 - lm[9].x;
+      const cx = this.previewX(lm[9].x);
       const cy = lm[9].y;
       const cz = lm[9].z;
       const rawScale = Math.max(0.03, this.handScale(lm));
@@ -768,8 +793,8 @@ export class GestureEngine {
       : 0;
 
     const tags = this.useMarker && !inferred && (leftLm || rightLm) ? this.readMarkers() : [];
-    const leftGrip = leftLm && { x: 1 - leftLm[9].x, y: leftLm[9].y, confidence: leftConfidence };
-    const rightGrip = rightLm && { x: 1 - rightLm[9].x, y: rightLm[9].y, confidence: rightConfidence };
+    const leftGrip = leftLm && { x: this.previewX(leftLm[9].x), y: leftLm[9].y, confidence: leftConfidence };
+    const rightGrip = rightLm && { x: this.previewX(rightLm[9].x), y: rightLm[9].y, confidence: rightConfidence };
     const recent = now >= this.lastSnapshot.timestamp && now - this.lastSnapshot.timestamp <= 220;
     const paired = associateMarkers(tags,leftGrip,rightGrip,recent ? {
       left:this.lastSnapshot.trackedHands.left?.marker?.weaponId,
@@ -926,7 +951,7 @@ export class GestureEngine {
       trackedHands: {
         left: leftLm
           ? {
-              position: handSamples.Left?.position ?? { x: 1 - leftLm[9].x, y: leftLm[9].y, z: -leftLm[9].z * 1.1 },
+              position: handSamples.Left?.position ?? { x: this.previewX(leftLm[9].x), y: leftLm[9].y, z: -leftLm[9].z * 1.1 },
               velocity: handSamples.Left?.velocity ?? { x: 0, y: 0, z: 0 },
               pose: leftPose,
               intent: leftIntent,
@@ -938,7 +963,7 @@ export class GestureEngine {
           : null,
         right: rightLm
           ? {
-              position: handSamples.Right?.position ?? { x: 1 - rightLm[9].x, y: rightLm[9].y, z: -rightLm[9].z * 1.1 },
+              position: handSamples.Right?.position ?? { x: this.previewX(rightLm[9].x), y: rightLm[9].y, z: -rightLm[9].z * 1.1 },
               velocity: handSamples.Right?.velocity ?? { x: 0, y: 0, z: 0 },
               pose: rightPose,
               intent: rightIntent,
@@ -962,7 +987,7 @@ export class GestureEngine {
       const mapTips = (lm: NormalizedLandmark[] | null, speed: number) =>
         lm
           ? tipIndices.map((idx) => ({
-              x: 1 - lm[idx].x,
+              x: this.previewX(lm[idx].x),
               y: lm[idx].y,
               z: -lm[idx].z * 1.1,
               speed,
@@ -993,8 +1018,10 @@ export class GestureEngine {
 
     // Mirrored webcam feed
     if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
+      if (!this.inputMirrored) {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(this.video, 0, 0, w, h);
     }
     ctx.restore();
@@ -1034,13 +1061,13 @@ export class GestureEngine {
       for (const [a, b] of HAND_CONNECTIONS) {
         const pa = lm[a];
         const pb = lm[b];
-        ctx.moveTo((1 - pa.x) * w, pa.y * h);
-        ctx.lineTo((1 - pb.x) * w, pb.y * h);
+        ctx.moveTo(this.previewX(pa.x) * w, pa.y * h);
+        ctx.lineTo(this.previewX(pb.x) * w, pb.y * h);
       }
       ctx.stroke();
 
       // Draw pose indicator halo around palm center
-      const px = (1 - lm[9].x) * w;
+      const px = this.previewX(lm[9].x) * w;
       const py = lm[9].y * h;
       if (pose === 'fist' || pose === 'palm') {
         ctx.strokeStyle = stroke;
@@ -1053,9 +1080,20 @@ export class GestureEngine {
       ctx.fillStyle = '#f7dc9b';
       for (const pt of lm) {
         ctx.beginPath();
-        ctx.arc((1 - pt.x) * w, pt.y * h, 2.2, 0, Math.PI * 2);
+        ctx.arc(this.previewX(pt.x) * w, pt.y * h, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.save();
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const labelX = Math.max(10, Math.min(w - 10, px));
+      const labelY = Math.max(10, py - 23);
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.9)';
+      ctx.fillRect(labelX - 9, labelY - 8, 18, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(side === 'Left' ? 'L' : 'R', labelX, labelY);
+      ctx.restore();
     }
 
     const grips = this.lastSnapshot.trackedHands;

@@ -1,4 +1,4 @@
-import { readCameraDevice } from './input/cameraDevice.ts';
+import { readCameraDevice, readCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { MicrophoneTest } from './input/microphoneTest.ts';
 import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
@@ -67,6 +67,7 @@ export interface HudCallbacks {
   onUpdateFighterProfile: (profile: FighterProfile) => void;
   onToggleCamera: () => void;
   onCameraDeviceChange: (id: string) => void;
+  onCameraMirroredChange: (mirrored: boolean) => void;
   onMicrophoneDeviceChange: (id: string) => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onVisualComfortChange: (value: VisualComfort) => void;
@@ -1345,6 +1346,13 @@ export class GameHUD {
               </select>
               <button class="ps-btn-secondary" id="ps-camera-device-refresh" type="button">Refresh</button>
             </div>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-camera-mirrored">
+                <strong>Camera already mirrors video</strong>
+                <span>Raise your left hand and check the L in the preview. Enable this if it shows R.</span>
+              </label>
+              <input id="ps-camera-mirrored" type="checkbox" />
+            </div>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
                 <span>
@@ -1571,7 +1579,11 @@ export class GameHUD {
     this.settingsEl.querySelector('#ps-microphone-device-refresh')!.addEventListener('click', () => {
       void this.refreshMicrophoneDevices();
     });
+    const cameraMirrored = this.settingsEl.querySelector<HTMLInputElement>('#ps-camera-mirrored')!;
+    cameraMirrored.checked = readCameraMirrored(readCameraDevice());
+    cameraMirrored.addEventListener('change', () => this.callbacks.onCameraMirroredChange(cameraMirrored.checked));
     this.cameraDeviceSelect.addEventListener('change', () => {
+      cameraMirrored.checked = readCameraMirrored(this.cameraDeviceSelect.value);
       this.callbacks.onCameraDeviceChange(this.cameraDeviceSelect.value);
     });
     this.settingsEl.querySelector('#ps-camera-device-refresh')!.addEventListener('click', () => {

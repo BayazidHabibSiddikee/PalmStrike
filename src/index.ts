@@ -1,5 +1,5 @@
 import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
-import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
+import { cameraVideoConstraints, readCameraDevice, saveCameraDevice, readCameraMirrored, saveCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
@@ -604,11 +604,18 @@ class PalmStrikeScript extends xb.Script {
         if (id === this.cameraDeviceId) return;
         this.cameraDeviceId = id;
         saveCameraDevice(id);
+        this.gesture?.setInputMirrored(readCameraMirrored(id));
+        this.webcamProvider?.reset();
         if (this.cameraStatus === 'active' || this.cameraStatus === 'loading') {
           // Keep a pending start/resume action across a deliberate device switch.
           this.stopCamera(false);
           void this.toggleCamera();
         }
+      },
+      onCameraMirroredChange: (mirrored) => {
+        saveCameraMirrored(this.cameraDeviceId, mirrored);
+        this.gesture?.setInputMirrored(mirrored);
+        this.webcamProvider?.reset();
       },
       onMicrophoneDeviceChange: (id) => {
         this.microphoneDeviceId = id;
@@ -1192,6 +1199,7 @@ class PalmStrikeScript extends xb.Script {
         );
 
         engine.setCombatProfile(this.styleId, this.gamePack === 'sword_duel');
+        engine.setInputMirrored(readCameraMirrored(this.cameraDeviceId));
         engine.setSensitivity(this.save.sensitivity);
         engine.setCalibration(this.save.calibration);
         engine.setCalibrationOverlay(this.settingsOpen);
@@ -4867,6 +4875,8 @@ class PalmStrikeScript extends xb.Script {
 document.addEventListener('DOMContentLoaded', () => {
   const options = new xb.Options();
   options.enableVR();
+  // Desktop play uses the game scene directly and needs no XR simulator assets.
+  options.enableSimulator = false;
   options.simulator.instructions.enabled = false;
   options.simulator.instructions.overlayEnabled = false;
   options.simulator.simulatorSettingsPanel.enabled = false;

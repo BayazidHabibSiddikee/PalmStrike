@@ -17,7 +17,7 @@ const routes = new Map([
 ]);
 
 (async () => {
-  const { anatomicalSideFromMediaPipe } = await import('../src/input/handMapping.ts');
+  const { assignAnatomicalHandSides } = await import('../src/input/handMapping.ts');
   const server = createServer((req, res) => {
     if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Hand labels</title>'); return; }
     const route = routes.get(req.url);
@@ -63,7 +63,7 @@ const routes = new Map([
       const expected = result.mirrored ? (result.side === 'left' ? 'right' : 'left') : result.side;
       const label = result.labels.find(label => label.categoryName.toLowerCase() === expected && label.score >= 0.55);
       assert.ok(label, JSON.stringify(result));
-      if (!result.mirrored) assert.equal(anatomicalSideFromMediaPipe(label.categoryName), result.side);
+      assert.equal(assignAnatomicalHandSides([label.categoryName], [0.5], undefined, result.mirrored)[0], result.side);
     }
     console.log('Bundled MediaPipe model passed original and mirrored hand-label checks.');
   } finally {

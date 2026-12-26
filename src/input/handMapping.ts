@@ -16,8 +16,12 @@ export function assignAnatomicalHandSides(
   labels: readonly string[],
   previewXs: readonly number[],
   previousPreviewX?: Partial<Record<AnatomicalHandSide, number>>,
+  inputMirrored = false,
 ): AnatomicalHandSide[] {
-  const sides = labels.map(anatomicalSideFromMediaPipe);
+  const sides = labels.map((label): AnatomicalHandSide => {
+    const side = anatomicalSideFromMediaPipe(label);
+    return inputMirrored ? (side === 'left' ? 'right' : 'left') : side;
+  });
   if (sides.length !== 2 || sides[0] !== sides[1]) return sides;
 
   const leftX = previousPreviewX?.left;

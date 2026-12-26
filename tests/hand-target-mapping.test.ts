@@ -30,3 +30,9 @@ test('targets near the torso remain on their anatomical side and all axes are bo
     }
   }
 });
+
+test('mirrored camera frames reverse labels while retaining anatomical identity', () => {
+  assert.deepEqual(assignAnatomicalHandSides(['Right', 'Left'], [0.8, 0.2], undefined, true), ['left', 'right']);
+  assert.deepEqual(assignAnatomicalHandSides(['Right', 'Right'], [0.8, 0.2], { left: 0.79, right: 0.21 }, true), ['left', 'right']);
+  assert.deepEqual(assignAnatomicalHandSides(['Right', 'Right'], [0.5, 0.5], { left: 0.5, right: 0.5 }, true), []);
+});
