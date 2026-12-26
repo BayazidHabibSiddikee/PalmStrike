@@ -143,3 +143,10 @@ The procedural fallback anticipates, extends at the simulation contact phase,
 and recovers smoothly. Tests on all four bundled VRM skeletons confirm each
 hand can extend independently without motion assets. The release staging
 command also passed. Visual timing still needs human playtesting.
+
+## Production route failures
+
+At `42f86b7`, lint, 319 tests, build, bundle budget and Worker syntax passed.
+A production server integration test verifies that missing asset files and
+unknown API endpoints return 404, while client-side game routes still serve
+the entry page. This makes missing deployment files visible to clients.
