@@ -5516,3 +5516,67 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
   font-size: 13px;
   line-height: 1.45;
 }
+
+@media (max-width: 680px) {
+  .ps-title-screen {
+    overscroll-behavior-y: contain;
+    scroll-padding-block: 12px;
+  }
+
+  .ps-title-screen .ps-hub-tab,
+  .ps-title-screen .ps-hub-btn-row .ps-btn-secondary,
+  .ps-title-screen .ps-diff-btn,
+  .ps-title-screen .ps-arena-chip {
+    min-height: 44px;
+    font-size: 13px;
+    line-height: 1.35;
+    letter-spacing: 0.02em;
+  }
+
+  .ps-title-screen .ps-hub-btn-row .ps-btn-secondary {
+    padding: 8px 10px;
+    gap: 7px;
+  }
+
+  .ps-title-screen .ps-panel-label-row,
+  .ps-title-screen .ps-panel-label-row span:last-child,
+  .ps-title-screen .ps-diff-lbl,
+  .ps-title-screen .ps-title-summary {
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.04em;
+  }
+
+  .ps-title-screen .ps-arena-chip-name,
+  .ps-title-screen .ps-arena-chip-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+
+  .ps-title-screen .ps-arena-chip-meta,
+  .ps-title-screen .ps-hub-note,
+  .ps-title-screen .ps-camera-note {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .ps-title-screen .ps-hero-camera {
+    font-size: 11px;
+  }
+
+  .ps-title-screen .ps-mode-icon {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ps-title-screen .ps-arena-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ps-title-screen .ps-title-diff-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
