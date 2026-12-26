@@ -202,3 +202,17 @@ bundled locomotion, and procedural fallback. Local browser checks also imported
 a supplied VRM 1.0 and a supplied VRM 0.x model and exported both byte-for-byte.
 The VRM 1.0 model restored after a browser reload. These supplied files are not
 included in the repository. Visual quality on physical devices remains unverified.
+
+## Microphone and keyboard browser checks
+
+Production Chromium verified that the local microphone test reports a simulated
+permission denial, retries successfully, displays a nonzero input level from a
+generated test tone, and releases audio tracks when stopped or when settings
+close. The device selection check also verifies that saving a preference does
+not open the microphone. These checks use synthetic input and do not verify
+physical microphones, browser permission dialogs on every platform or remote
+voice connectivity.
+
+The online keyboard check verified movement through the input hub and server
+replication in a local duel. The production build, bundle budget and Worker
+syntax checks passed. The automated suite passed all 371 tests.
