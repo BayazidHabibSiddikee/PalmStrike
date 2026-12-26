@@ -102,15 +102,7 @@ import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS, isBundledVrmId } from './vrmLibrary.ts';
 import type { BundledVrmModel } from './vrmLibrary.ts';
 import { showStartupFailure } from './startupError.ts';
-
-/** Interpolate angles along the shortest arc so rotation never spins the long way round. */
-function lerpAngle(from: number, to: number, t: number): number {
-  const TAU = Math.PI * 2;
-  let delta = (to - from) % TAU;
-  if (delta > Math.PI) delta -= TAU;
-  else if (delta < -Math.PI) delta += TAU;
-  return from + delta * t;
-}
+import { interpolateAngle as lerpAngle, RemoteMotionBuffer, type RemoteMotionSample } from './game/remoteMotion.ts';
 
 function arenaCombatPersonality(id: ArenaId): CombatPersonality {
   switch (id) {
@@ -207,6 +199,11 @@ class PalmStrikeScript extends xb.Script {
   private readonly activeRemoteIds = new Set<string>();
   private remoteRigs = new Map<string, FighterRig>();
   private remotePositions = new Map<string, THREE.Vector3>();
+  private readonly remoteMotion = new RemoteMotionBuffer();
+  private readonly remoteMotionSample: RemoteMotionSample = {
+    x: 0, z: 0, yaw: 0, vx: 0, vz: 0, move: MoveType.NONE, moveProgress: 0,
+    blocking: false, strongGuard: false, hitstun: false, ko: false,
+  };
   private srvInputTimer = 0;
   private prevSrvGuard = false;
   private prevSrvStrongGuard = false;
@@ -3085,6 +3082,7 @@ class PalmStrikeScript extends xb.Script {
     }
     this.remoteRigs.clear();
     this.remotePositions.clear();
+    this.remoteMotion.clear();
   }
 
   private leaveServerRoom(): void {
@@ -3101,6 +3099,11 @@ class PalmStrikeScript extends xb.Script {
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
     const previousConnectionStatus = this.lastServerConnectionStatus;
+    if (!srv.connected || srv.phase !== 'fighting') this.remoteMotion.clear();
+    else {
+      if (previousConnectionStatus !== 'connected' || this.lastServerRoomPhase !== 'fighting') this.remoteMotion.clear();
+      this.remoteMotion.push(srv.fighters, performance.now(), srv.selfId);
+    }
     this.lastServerConnectionStatus = srv.status;
     if (this.mode === 'server_arena' && srv.status === 'reconnecting' && previousConnectionStatus !== 'reconnecting') {
       this.triggerCallout('RECONNECTING');
@@ -3307,6 +3310,8 @@ class PalmStrikeScript extends xb.Script {
     const activeIds = this.activeRemoteIds;
     activeIds.clear();
     const damp = 1 - Math.exp(-16 * dt);
+    const renderTime = performance.now();
+    const motion = this.remoteMotionSample;
 
     let selfFighter = null;
     let focusOpponent = null;
@@ -3346,32 +3351,35 @@ class PalmStrikeScript extends xb.Script {
         this.remotePositions.set(f.id, rPos);
       }
 
-      this._scratchA.set(f.x, 0, f.z);
-      // Snap respawns without playing a sprint through the arena. Project
-      // rendered displacement onto the server's forward and right axes.
-      const snap = !rig.root.visible || rPos.distanceToSquared(this._scratchA) > 9;
-      const rate = snap || dt <= 0 ? 0 : damp / (dt * 3.1);
-      const vx = (f.x - rPos.x) * rate;
-      const vz = (f.z - rPos.z) * rate;
+      if (!this.remoteMotion.sample(f.id, renderTime, motion)) {
+        motion.x = f.x; motion.z = f.z; motion.yaw = f.yaw;
+        motion.vx = 0; motion.vz = 0;
+        motion.move = f.move; motion.moveProgress = f.moveProgress;
+        motion.blocking = f.blocking; motion.strongGuard = f.strongGuard;
+        motion.hitstun = f.hitstun; motion.ko = f.ko;
+      }
+      // Derive gait from the snapshot segment, independent of render frame rate.
+      const vx = motion.vx / 3.1;
+      const vz = motion.vz / 3.1;
       const speed = Math.min(1, Math.hypot(vx, vz));
-      const sin = Math.sin(f.yaw);
-      const cos = Math.cos(f.yaw);
-      rPos.lerp(this._scratchA, snap ? 1 : damp);
+      const sin = Math.sin(motion.yaw);
+      const cos = Math.cos(motion.yaw);
+      rPos.set(motion.x, 0, motion.z);
       rig.root.position.copy(rPos);
-      rig.root.rotation.y = lerpAngle(rig.root.rotation.y, f.yaw, snap ? 1 : damp);
-      rig.root.visible = !f.ko;
-      const anim: FighterAnimState = f.ko
+      rig.root.rotation.y = motion.yaw;
+      rig.root.visible = !motion.ko;
+      const anim: FighterAnimState = motion.ko
         ? 'ko'
-        : f.hitstun
+        : motion.hitstun
           ? 'hit'
-          : f.move !== MoveType.NONE
-            ? rig.mapMoveToAnim(f.move)
-            : f.strongGuard
+          : motion.move !== MoveType.NONE
+            ? rig.mapMoveToAnim(motion.move)
+            : motion.strongGuard
               ? 'strong_guard'
-              : f.blocking
+              : motion.blocking
                 ? 'block'
                 : speed > 0.12 ? 'walk' : 'idle';
-      rig.setMoveState(anim, f.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
+      rig.setMoveState(anim, motion.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
       rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
