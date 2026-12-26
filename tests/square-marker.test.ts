@@ -58,6 +58,37 @@ test('square detector accepts a moderate trapezoid and rejects blank frames',()=
   assert.equal(detector.detect(emptyCode),null,'a plain border must not acquire a weapon identity');
 });
 
+test('square marker thresholds are configurable, bounded and preserve pose correspondence control',()=>{
+  const source=frame('chevalier_sword');
+  const defaults=new SquareMarkerDetector();
+  assert.equal(defaults.detect(source)?.weaponId,'chevalier_sword','defaults retain existing acceptance');
+  assert.equal(Object.isFrozen(defaults.options),true,'validated detector thresholds stay immutable after construction');
+  assert.equal(new SquareMarkerDetector(320,240,{minContrast:216}).detect(source),null,'contrast threshold is applied');
+  assert.equal(new SquareMarkerDetector(320,240,{minBoundsArea:15_000}).detect(source),null,'minimum marker size is applied');
+  assert.equal(new SquareMarkerDetector(320,240,{maxBoundsAreaFraction:0.1}).detect(source),null,'maximum marker size is applied');
+  assert.equal(new SquareMarkerDetector(320,240,{minComponentPixels:20_000}).detect(source),null,'minimum component area is applied');
+  assert.equal(new SquareMarkerDetector(320,240,{minBorderCellVotes:20}).detect(source)?.weaponId,'chevalier_sword','border-cell threshold can be tuned');
+  assert.equal(new SquareMarkerDetector(320,240,{minPayloadMargin:16}).detect(source),null,'identity ambiguity margin is applied');
+  const fourLandmarks=new SquareMarkerDetector(320,240,{poseLandmarkCount:4}).detect(source);
+  assert.equal(fourLandmarks?.posePoints?.length,4);
+  const noLandmarks=new SquareMarkerDetector(320,240,{poseLandmarkCount:0}).detect(source);
+  assert.equal(noLandmarks?.weaponId,'chevalier_sword');
+  assert.equal(noLandmarks?.posePoints?.length,0);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{minBorderCellVotes:21}),/thresholds/);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{minContrast:-1}),/thresholds/);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{minBoundsArea:320*240+1}),/thresholds/);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{maxBoundsAreaFraction:0}),/thresholds/);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{maxPayloadErrors:4}),/thresholds/);
+  assert.throws(()=>new SquareMarkerDetector(320,240,{poseLandmarkCount:9}),/thresholds/);
+});
+
+test('strict square payload settings reject a partially obscured identity while tolerant settings keep explicit bounds',()=>{
+  const occluded=frame('soulsucker_sword');
+  for(let y=80;y<100;y++)for(let x=120;x<140;x++){const i=(y*320+x)*4;occluded[i]=occluded[i+1]=occluded[i+2]=235;}
+  assert.equal(new SquareMarkerDetector().detect(occluded)?.weaponId,'soulsucker_sword');
+  assert.equal(new SquareMarkerDetector(320,240,{maxPayloadErrors:0}).detect(occluded),null);
+});
+
 test('square detector retains marker identity under a strong smooth illumination gradient',()=>{
   const detector=new SquareMarkerDetector();
   for(const id of ['chevalier_sword','soulsucker_sword'] as const){
