@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OptionalWeaponInference, type WeaponInferenceModel, type WeaponInferenceProvider } from '../src/input/weaponInference.ts';
+import { createMediaPipeWeaponProvider, mapMediaPipeWeaponDetections } from '../src/input/mediaPipeWeaponProvider.ts';
 
 const valid = { classId: 'chevalier_sword', score: 0.91, x: 0.2, y: 0.25, width: 0.3, height: 0.4 };
 function model(detect: WeaponInferenceModel<object>['detect'] = async () => [valid], onDispose = () => {}): WeaponInferenceModel<object> {
@@ -121,4 +122,31 @@ test('invalid inference limits are rejected instead of silently changing policy'
   assert.throws(() => new OptionalWeaponInference(provider, { minimumScore: NaN }), /score threshold/);
   assert.throws(() => new OptionalWeaponInference(provider, { maximumDetections: 1.5 }), /count limit/);
   assert.throws(() => new OptionalWeaponInference(provider, { inferenceTimeoutMs: 0 }), /timeout/);
+});
+
+test('MediaPipe boxes map pixel coordinates to normalized known classes and clip image edges', () => {
+  const mapped = mapMediaPipeWeaponDetections([
+    { categories: [{ categoryName: 'chevalier_sword', score: 0.8 }], boundingBox: { originX: -10, originY: 20, width: 50, height: 40 } },
+    { categories: [{ categoryName: 'soulsucker_sword', score: 0.7 }], boundingBox: { originX: 80, originY: 70, width: 40, height: 40 } },
+    { categories: [{ categoryName: 'knife', score: 1 }], boundingBox: { originX: 1, originY: 1, width: 10, height: 10 } },
+    { categories: [{ categoryName: 'soulsucker_sword', score: 0.6 }], boundingBox: { originX: 120, originY: 5, width: 20, height: 20 } },
+    { categories: [{ categoryName: 'chevalier_sword', score: Infinity }], boundingBox: { originX: 1, originY: 1, width: 10, height: 10 } },
+  ], 100, 100);
+  assert.deepEqual(mapped, [
+    { classId: 'chevalier_sword', score: 0.8, x: 0, y: 0.2, width: 0.4, height: 0.4 },
+    { classId: 'soulsucker_sword', score: 0.7, x: 0.8, y: 0.7, width: 0.2, height: 0.3 },
+  ]);
+  assert.deepEqual(mapMediaPipeWeaponDetections([{ categories: [{ categoryName: 'chevalier_sword', score: 1 }] }], 100, 100), []);
+  assert.deepEqual(mapMediaPipeWeaponDetections([{ categories: [{ categoryName: 'chevalier_sword', score: 1 }],
+    boundingBox: { originX: 0, originY: 0, width: 1, height: 1 } }], 0, 100), []);
+});
+
+test('MediaPipe provider rejects invalid configuration and canceled loads before runtime initialization', async () => {
+  const validOptions = { modelId: 'review-pending', modelAssetPath: '/models/not-bundled.tflite', wasmAssetPath: '/mediapipe/wasm' };
+  assert.throws(() => createMediaPipeWeaponProvider({ ...validOptions, scoreThreshold: 2 }), /configuration/);
+  assert.throws(() => createMediaPipeWeaponProvider({ ...validOptions, maximumResults: 0 }), /configuration/);
+  const provider = createMediaPipeWeaponProvider(validOptions);
+  const controller = new AbortController();
+  controller.abort(new Error('cancel test'));
+  await assert.rejects(provider.load(controller.signal), /cancel test/);
 });
