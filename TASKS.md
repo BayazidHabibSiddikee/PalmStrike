@@ -2,7 +2,14 @@
 
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
+Latest combat milestone: shared local/server stamina rules, bounded punch/heavy/kick capsules, keyboard kick input, and stamina HUD are implemented with Worker and multiplayer regressions. Webcam kick recognition remains blocked on full-body pose input and consented labeled examples; see `PROGRESS.md` and `KNOWN_ISSUES.md`.
+
 ## In progress
+- [x] Add authoritative stamina costs, held-guard drain, release at exhaustion, recovery, backward-compatible persisted Worker state, and HUD feedback.
+- [x] Replace oversized melee center-distance checks with front-facing capsule checks in local combat, Node rooms, and Cloudflare rooms; add kick move, animation mapping and keyboard V input.
+- [ ] Validate kick classification from full-body pose landmarks using consented, labeled examples; current webcam provider only tracks hands and does not claim kick recognition.
+- [ ] Add real-device gameplay validation for melee contact alignment, kick pose quality, and stamina feedback.
+- [x] Run full regression suite, TypeScript lint, production build, bundle check, Worker syntax check, and diff whitespace validation for the combat milestone (426 tests passed).
 - [x] Reconcile remote arena-admission PR #1 with the development branch: verified the Worker and tests already contain its implementation, merged its branch ancestry, and retained the existing staging-specific documentation. PR #2's standalone pose lab is superseded by the integrated camera workbench and remains excluded.
 - [x] Add a no-storage physical-camera benchmark for cadence, detector-only and detector-plus-tracker latency, per-weapon detections and track identity changes, with bounded CLI options and summary tests. Current live measurements do not include a target and do not establish recognition accuracy.
 - [x] Fix the production camera-settings Chromium smoke to wait for navigation commit and the restored settings control instead of the full load event; local Chromium now passes this previously flaky reload path.

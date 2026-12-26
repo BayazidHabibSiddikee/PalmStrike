@@ -23,6 +23,7 @@ const MOVE_META: Record<
   [MoveType.LEFT_PUNCH]: { label: 'Left Jab', short: 'JAB', keyHint: 'J' },
   [MoveType.RIGHT_PUNCH]: { label: 'Right Cross', short: 'CROSS', keyHint: 'K' },
   [MoveType.HEAVY_STRIKE]: { label: 'Guard Break', short: 'HEAVY', keyHint: 'H' },
+  [MoveType.KICK]: { label: 'Front Kick', short: 'KICK', keyHint: 'V' },
   [MoveType.BLOCK]: { label: 'Palm Block', short: 'BLOCK', keyHint: 'L' },
   [MoveType.STRONG_GUARD]: { label: 'Cross Guard', short: 'GUARD', keyHint: 'G' },
   [MoveType.DODGE_LEFT]: { label: 'Slip Left', short: 'SLIP L', keyHint: 'Q' },

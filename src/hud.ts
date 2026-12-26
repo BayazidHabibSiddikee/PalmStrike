@@ -283,6 +283,7 @@ export class GameHUD {
   private pHpFillEl!: HTMLDivElement;
   private pHpTrailEl!: HTMLDivElement;
   private pChiFillEl!: HTMLDivElement;
+  private pStaminaFillEl!: HTMLDivElement;
 
   private eNameEl!: HTMLSpanElement;
   private eHpNumEl!: HTMLSpanElement;
@@ -794,6 +795,9 @@ export class GameHUD {
           <div class="ps-chi-track">
             <div class="ps-chi-fill" id="ps-p-chi" style="width:0%"></div>
           </div>
+          <div class="ps-chi-track" aria-label="Stamina">
+            <div class="ps-stamina-fill" id="ps-p-stamina" style="width:100%"></div>
+          </div>
           <div class="ps-guard-track">
             <div class="ps-guard-fill" id="ps-p-guard" style="width:0%"></div>
           </div>
@@ -953,6 +957,7 @@ export class GameHUD {
     this.pHpFillEl = this.hudLayerEl.querySelector('#ps-p-fill')!;
     this.pHpTrailEl = this.hudLayerEl.querySelector('#ps-p-trail')!;
     this.pChiFillEl = this.hudLayerEl.querySelector('#ps-p-chi')!;
+    this.pStaminaFillEl = this.hudLayerEl.querySelector('#ps-p-stamina')!;
 
     this.eNameEl = this.hudLayerEl.querySelector('#ps-e-name')!;
     this.eHpNumEl = this.hudLayerEl.querySelector('#ps-e-hp')!;
@@ -2588,6 +2593,8 @@ export class GameHUD {
 
     this.pChiFillEl.style.width = `${Math.min(100, snap.playerChi)}%`;
     this.pChiFillEl.classList.toggle('ready', snap.playerChi >= 100);
+    this.pStaminaFillEl.style.width = `${Math.max(0, Math.min(100, snap.playerStamina))}%`;
+    this.pStaminaFillEl.classList.toggle('exhausted', snap.playerExhausted);
     this.pGuardFillEl.style.width = `${Math.min(100, snap.playerGuard)}%`;
     this.eGuardFillEl.style.width = `${Math.min(100, snap.enemyGuard)}%`;
     const activeBranchLabel =

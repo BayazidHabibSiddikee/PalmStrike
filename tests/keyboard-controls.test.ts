@@ -9,12 +9,12 @@ test('keyboard controls produce independent movement, guard and edge actions', (
   keyboard.setKeyState('KeyJ', true);
   assert.equal(keyboard.poll(0, 0), null);
   keyboard.setEnabled(true);
-  for (const code of ['KeyW', 'KeyD', 'KeyL', 'KeyJ', 'KeyJ', 'KeyK']) keyboard.setKeyState(code, true);
+  for (const code of ['KeyW', 'KeyD', 'KeyL', 'KeyJ', 'KeyJ', 'KeyK', 'KeyV']) keyboard.setKeyState(code, true);
   const frame = keyboard.poll(0, performance.now())!;
   assert.equal(frame.moveX, 1);
   assert.equal(frame.moveZ, 1);
   assert.equal(frame.guardHeld, true);
-  assert.deepEqual(frame.actions.map(event => event.action), [MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH]);
+  assert.deepEqual(frame.actions.map(event => event.action), [MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH, MoveType.KICK]);
   assert.equal(keyboard.poll(0, performance.now())!.actions.length, 0);
   keyboard.setKeyState('KeyL', false);
   assert.equal(keyboard.poll(0, performance.now())!.guardHeld, false);

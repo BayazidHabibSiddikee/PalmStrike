@@ -21,6 +21,8 @@ export interface AuthFighterState {
   maxHp: number;
   chi: number;
   guard: number;
+  stamina?: number;
+  exhausted?: boolean;
   move: MoveType;
   moveProgress: number;
   blocking: boolean;

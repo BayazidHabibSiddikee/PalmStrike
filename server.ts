@@ -33,9 +33,10 @@ const MOVE_SPECS: Record<
   string,
   { dmg: number; range: number; dur: number; chi: number; guardBreak?: boolean }
 > = {
-  left_punch: { dmg: 9, range: 1.75, dur: 0.34, chi: 10 },
-  right_punch: { dmg: 12, range: 1.85, dur: 0.4, chi: 14 },
-  heavy_strike: { dmg: 20, range: 2.0, dur: 0.62, chi: 18, guardBreak: true },
+  left_punch: { dmg: 9, range: 1.35, dur: 0.34, chi: 10 },
+  right_punch: { dmg: 12, range: 1.4, dur: 0.4, chi: 14 },
+  heavy_strike: { dmg: 20, range: 1.5, dur: 0.62, chi: 18, guardBreak: true },
+  kick: { dmg: 14, range: 1.6, dur: 0.7, chi: 14 },
   special: { dmg: 28, range: 2.5, dur: 0.72, chi: 0, guardBreak: true },
   dodge_left: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
   dodge_right: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
@@ -55,6 +56,8 @@ interface ServerFighter {
   maxHp: number;
   chi: number;
   guard: number;
+  stamina: number;
+  exhausted: boolean;
   move: string;
   moveTimer: number;
   moveDur: number;
@@ -198,6 +201,8 @@ function resetFighterForFight(f: ServerFighter): void {
   f.maxHp = 100;
   f.chi = 30;
   f.guard = 0;
+  f.stamina = 100;
+  f.exhausted = false;
   f.move = 'none';
   f.moveTimer = 0;
   f.moveDur = 0;
@@ -267,6 +272,8 @@ function broadcastRoom(room: ArenaRoom): void {
       maxHp: f.maxHp,
       chi: Math.round(f.chi),
       guard: Math.round(f.guard),
+      stamina: Math.round(f.stamina),
+      exhausted: f.exhausted,
       move: f.move,
       moveProgress: f.moveDur > 0 ? Number(Math.min(1, f.moveTimer / f.moveDur).toFixed(2)) : 0,
       blocking: f.blocking,
@@ -329,6 +336,13 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     if (f.parryTimer > 0) f.parryTimer = Math.max(0, f.parryTimer - dt);
     if (f.dodgeTimer > 0) f.dodgeTimer = Math.max(0, f.dodgeTimer - dt);
     if (f.hitstunTimer > 0) f.hitstunTimer = Math.max(0, f.hitstunTimer - dt);
+    if (f.blocking || f.strongGuard) {
+      f.stamina = Math.max(0, f.stamina - dt * (f.strongGuard ? 30 : 18));
+      if (f.stamina <= 0) { f.blocking = false; f.strongGuard = false; f.exhausted = true; }
+    } else if (f.move === 'none') {
+      f.stamina = Math.min(100, f.stamina + dt * 22);
+      if (f.exhausted && f.stamina >= 20) f.exhausted = false;
+    }
     if (!f.blocking && !f.strongGuard && f.guard > 0) {
       f.guard = Math.max(0, f.guard - dt * 15);
     }
@@ -340,6 +354,8 @@ function stepRoom(room: ArenaRoom, dt: number): void {
           f.ko = false;
           f.hp = f.maxHp;
           f.guard = 0;
+          f.stamina = 100;
+          f.exhausted = false;
           f.chi = Math.min(100, f.chi + 20);
           f.x = (Math.random() - 0.5) * 0.8;
           f.z = f.team === 'red' ? 0.9 : f.team === 'blue' ? -0.9 : 0;
@@ -516,7 +532,7 @@ function resolveAuthoritativeHit(
   const weaponDamage = room.gamePack === 'sword_duel'
     ? weaponStatAdjustment(attacker.weaponId, 'damageMultiplier')
     : 1;
-  const maxRange = spec.range * pack.range * weaponReach + 0.35;
+  const maxRange = spec.range * pack.range * weaponReach;
 
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;
@@ -525,13 +541,21 @@ function resolveAuthoritativeHit(
     const dx = target.x - attacker.x;
     const dz = target.z - attacker.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > maxRange) continue;
+    if (dist > maxRange + 0.46) continue;
 
     // Require target roughly in front of attacker's facing cone (~115 deg)
     if (dist > 0.2) {
       const dot = (dx / dist) * Math.sin(attacker.yaw) + (dz / dist) * Math.cos(attacker.yaw);
       if (dot < 0.25 && attacker.move !== 'special') continue;
     }
+
+    const fx = Math.sin(attacker.yaw), fz = Math.cos(attacker.yaw);
+    const rx = -fz, rz = fx;
+    const side = attacker.move === 'left_punch' ? -0.22 : attacker.move === 'right_punch' ? 0.22 : 0;
+    const sx = attacker.x + rx * side, sz = attacker.z + rz * side;
+    const vx = fx * maxRange, vz = fz * maxRange;
+    const t = Math.max(0, Math.min(1, ((target.x - sx) * vx + (target.z - sz) * vz) / Math.max(1e-8, vx * vx + vz * vz)));
+    if ((target.x - sx - vx * t) ** 2 + (target.z - sz - vz * t) ** 2 > 0.46 ** 2) continue;
 
     if (target.dodgeTimer > 0) {
       target.chi = Math.min(100, target.chi + 14);
@@ -930,6 +954,8 @@ async function main(): Promise<void> {
             maxHp: 100,
             chi: 30,
             guard: 0,
+            stamina: 100,
+            exhausted: false,
             move: 'none',
             moveTimer: 0,
             moveDur: 0,
@@ -1060,11 +1086,14 @@ async function main(): Promise<void> {
 
         const nextBlock = msg.blocking === true;
         const nextGuard = msg.strongGuard === true;
+        if ((nextBlock || nextGuard) && (f.stamina <= 0 || f.exhausted)) { f.blocking = false; f.strongGuard = false; }
+        else {
         if ((nextBlock && !f.blocking) || (nextGuard && !f.strongGuard)) {
           f.parryTimer = 0.24;
         }
         f.blocking = nextBlock;
         f.strongGuard = nextGuard;
+        }
 
         const action = typeof msg.action === 'string' ? msg.action : 'none';
         if (
@@ -1078,6 +1107,11 @@ async function main(): Promise<void> {
           const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
           if (!spec) return;
           if (action === 'special' && f.chi < 100) return;
+          const staminaCost: Record<string, number> = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 };
+          const cost = staminaCost[action] ?? 0;
+          if (f.exhausted || f.stamina < cost) return;
+          f.stamina = Math.max(0, f.stamina - cost);
+          if (f.stamina <= 0) f.exhausted = true;
           if (action === 'special') f.chi = 0;
           const pack = PACK_TUNING[room.gamePack] ?? PACK_TUNING.hand_combat;
           f.move = action;

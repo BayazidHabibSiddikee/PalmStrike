@@ -18,6 +18,7 @@ import { FootstepCadence } from './game/footstepCadence.ts';
 import { KnockoutPresentation } from './game/knockoutPresentation.ts';
 import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
+import { advanceStamina, meleeStrikeHitsTarget, spendMoveStamina } from './combatRules.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
@@ -158,9 +159,13 @@ class PalmStrikeScript extends xb.Script {
   // Combat state
   private playerHp = PLAYER_MAX_HP;
   private playerChi = 30;
+  private playerStamina = 100;
+  private playerExhausted = false;
   private enemyHp = 100;
   private enemyMaxHp = 100;
   private enemyChi = 25;
+  private enemyStamina = 100;
+  private enemyExhausted = false;
   private roundNumber = 1;
   private playerRounds = 0;
   private enemyRounds = 0;
@@ -1536,6 +1541,10 @@ class PalmStrikeScript extends xb.Script {
           );
     this.enemyHp = this.enemyMaxHp;
     this.enemyChi = 25;
+    this.playerStamina = 100;
+    this.playerExhausted = false;
+    this.enemyStamina = 100;
+    this.enemyExhausted = false;
     this.playerGuard = 0;
     this.enemyGuard = 0;
     this.playerDamageFlash = 0;
@@ -1983,6 +1992,10 @@ class PalmStrikeScript extends xb.Script {
     if ((this.mode !== 'versus' && this.mode !== 'online') || this.phase !== GamePhase.PLAYING) return;
     if (move === MoveType.SPECIAL && this.enemyChi < MAX_CHI) return;
     if (this.enemyHitstunTimer > 0 || this.enemyMove !== MoveType.NONE) return;
+    const stamina = spendMoveStamina({ value: this.enemyStamina, exhausted: this.enemyExhausted }, move);
+    if (!stamina) return;
+    this.enemyStamina = stamina.value;
+    this.enemyExhausted = stamina.exhausted;
 
     const data = MOVE_DATA[move];
     this.enemyMove = move;
@@ -2026,6 +2039,13 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private executePlayerMove(move: MoveType, path?: StrikePath): void {
+    const stamina = spendMoveStamina({ value: this.playerStamina, exhausted: this.playerExhausted }, move);
+    if (!stamina) {
+      this.triggerCallout(this.playerExhausted ? 'EXHAUSTED · RECOVER' : 'NOT ENOUGH STAMINA');
+      return;
+    }
+    this.playerStamina = stamina.value;
+    this.playerExhausted = stamina.exhausted;
     this.strikePath = this.gamePack === 'hand_combat' ? path : undefined;
     if (this.mode === 'online' && this.net.role === 'host' && this.net.isConnected) {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
@@ -2362,11 +2382,16 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    const dist = this.playerPos.distanceTo(this.enemyPos);
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'reachMultiplier')
       : 1;
-    if (dist > data.range * pack.rangeMult * weaponReach + 0.35) {
+    const reach = data.range * pack.rangeMult * weaponReach;
+    const side = move === MoveType.LEFT_PUNCH ? -0.22 : move === MoveType.RIGHT_PUNCH ? 0.22 : 0;
+    if (!meleeStrikeHitsTarget(
+      { x: this.playerPos.x, z: this.playerPos.z }, this.playerRig.root.rotation.y,
+      { x: this.enemyPos.x, z: this.enemyPos.z }, reach, side,
+      move === MoveType.KICK ? 0.28 : 0.18, 0.28,
+    )) {
       if (this.mode === 'solo' || this.mode === 'arcade') this.ai.recordPlayerWhiff();
       return;
     }
@@ -2735,7 +2760,6 @@ class PalmStrikeScript extends xb.Script {
 
   private resolveEnemyAttack(move: MoveType, isP2Finisher = false): void {
     if (this.mode === 'online' && this.net.role === 'guest') return;
-    const dist = this.playerPos.distanceTo(this.enemyPos);
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
     const weaponDamage = this.gamePack === 'sword_duel'
@@ -2744,7 +2768,13 @@ class PalmStrikeScript extends xb.Script {
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.enemyRig.getWeaponId(), 'reachMultiplier')
       : 1;
-    if (dist > data.range * pack.rangeMult * weaponReach + 0.4) return;
+    const reach = data.range * pack.rangeMult * weaponReach;
+    const side = move === MoveType.LEFT_PUNCH ? -0.22 : move === MoveType.RIGHT_PUNCH ? 0.22 : 0;
+    if (move !== MoveType.SPECIAL && !meleeStrikeHitsTarget(
+      { x: this.enemyPos.x, z: this.enemyPos.z }, this.enemyRig.root.rotation.y,
+      { x: this.playerPos.x, z: this.playerPos.z }, reach, side,
+      move === MoveType.KICK ? 0.28 : 0.18, 0.28,
+    )) return;
 
     const style = STYLES[this.styleId];
     const impactPos = this._scratchA
@@ -3134,6 +3164,10 @@ class PalmStrikeScript extends xb.Script {
       this.playerChi = msg.p2Chi;
       this.enemyGuard = msg.p1Guard;
       this.playerGuard = msg.p2Guard;
+      this.enemyStamina = msg.p1Stamina;
+      this.playerStamina = msg.p2Stamina;
+      this.enemyExhausted = msg.p1Exhausted;
+      this.playerExhausted = msg.p2Exhausted;
       this.enemyRounds = msg.p1Rounds;
       this.playerRounds = msg.p2Rounds;
       this.roundNumber = msg.roundNumber;
@@ -3502,6 +3536,8 @@ class PalmStrikeScript extends xb.Script {
       this.playerHp = selfFighter.hp;
       this.playerChi = selfFighter.chi;
       this.playerGuard = selfFighter.guard;
+      if (typeof selfFighter.stamina === 'number') this.playerStamina = selfFighter.stamina;
+      if (typeof selfFighter.exhausted === 'boolean') this.playerExhausted = selfFighter.exhausted;
       const selfAnim: FighterAnimState = selfFighter.ko
         ? 'ko'
         : selfFighter.hitstun
@@ -3528,6 +3564,8 @@ class PalmStrikeScript extends xb.Script {
       this.enemyMaxHp = focusOpponent.maxHp;
       this.enemyChi = focusOpponent.chi;
       this.enemyGuard = focusOpponent.guard;
+      this.enemyStamina = typeof focusOpponent.stamina === 'number' ? focusOpponent.stamina : 100;
+      this.enemyExhausted = focusOpponent.exhausted === true;
       this.enemyPos.set(focusOpponent.x, 0, focusOpponent.z);
     }
 
@@ -3791,6 +3829,20 @@ class PalmStrikeScript extends xb.Script {
     if (this.p1CounterVulnTimer > 0) this.p1CounterVulnTimer = Math.max(0, this.p1CounterVulnTimer - dt);
     if (this.enemyCounterVulnTimer > 0) this.enemyCounterVulnTimer = Math.max(0, this.enemyCounterVulnTimer - dt);
     if (this.playerDamageFlash > 0) this.playerDamageFlash = Math.max(0, this.playerDamageFlash - dt * 2.4);
+    const pStamina = advanceStamina({ value: this.playerStamina, exhausted: this.playerExhausted }, dt,
+      this.playerHeldStrongGuard ? 'strong' : this.playerHeldBlock ? 'block' : 'none', this.playerMove !== MoveType.NONE);
+    this.playerStamina = pStamina.state.value;
+    this.playerExhausted = pStamina.state.exhausted;
+    if (pStamina.guard === 'none' && (this.playerHeldBlock || this.playerHeldStrongGuard)) {
+      this.playerHeldBlock = false;
+      this.playerHeldStrongGuard = false;
+      if (this.mode === 'online' && this.net.isConnected) this.net.sendAction(MoveType.BLOCK, this.playerPos, this.playerRig.root.rotation.y, false);
+    }
+    const eStamina = advanceStamina({ value: this.enemyStamina, exhausted: this.enemyExhausted }, dt,
+      this.enemyHeldStrongGuard ? 'strong' : this.enemyHeldBlock ? 'block' : 'none', this.enemyMove !== MoveType.NONE);
+    this.enemyStamina = eStamina.state.value;
+    this.enemyExhausted = eStamina.state.exhausted;
+    if (eStamina.guard === 'none') { this.enemyHeldBlock = false; this.enemyHeldStrongGuard = false; }
     if (!this.playerHeldBlock && !this.playerHeldStrongGuard && this.playerGuard > 0) {
       this.playerGuard = Math.max(0, this.playerGuard - dt * 16);
     }
@@ -3812,6 +3864,10 @@ class PalmStrikeScript extends xb.Script {
             p2Chi: this.enemyChi,
             p1Guard: this.playerGuard,
             p2Guard: this.enemyGuard,
+            p1Stamina: this.playerStamina,
+            p2Stamina: this.enemyStamina,
+            p1Exhausted: this.playerExhausted,
+            p2Exhausted: this.enemyExhausted,
             p1Rounds: this.playerRounds,
             p2Rounds: this.enemyRounds,
             roundNumber: this.roundNumber,
@@ -3870,7 +3926,8 @@ class PalmStrikeScript extends xb.Script {
     const inputState = this.inputHub.poll(dt, nowMs);
     this.playerRig.setTrackedHands(inputState.trackedHands, xb.core.camera);
 
-    if (inputState.guardHeld && !this.playerHeldBlock) {
+    const canGuard = !this.playerExhausted && this.playerStamina > 0;
+    if (inputState.guardHeld && canGuard && !this.playerHeldBlock) {
       this.sound.playGuardRaise(false);
       this.p1ParryTimer = PARRY_WINDOW_SEC;
       if (this.mode === 'online' && this.net.isConnected) {
@@ -3879,14 +3936,14 @@ class PalmStrikeScript extends xb.Script {
       this.advanceDailyTrialStep(MoveType.BLOCK);
       this.recordCustomAbilityInput(MoveType.BLOCK);
       this.markTraining('block');
-    } else if (!inputState.guardHeld && this.playerHeldBlock) {
+    } else if ((!inputState.guardHeld || !canGuard) && this.playerHeldBlock) {
       if (this.mode === 'online' && this.net.isConnected) {
         this.net.sendAction(MoveType.BLOCK, this.playerPos, this.playerRig.root.rotation.y, false);
       }
     }
-    this.playerHeldBlock = inputState.guardHeld;
+    this.playerHeldBlock = inputState.guardHeld && canGuard;
 
-    if (inputState.strongGuardHeld && !this.playerHeldStrongGuard) {
+    if (inputState.strongGuardHeld && canGuard && !this.playerHeldStrongGuard) {
       this.sound.playGuardRaise(true);
       this.p1ParryTimer = PARRY_WINDOW_SEC;
       if (this.mode === 'online' && this.net.isConnected) {
@@ -3895,12 +3952,12 @@ class PalmStrikeScript extends xb.Script {
       this.advanceDailyTrialStep(MoveType.STRONG_GUARD);
       this.recordCustomAbilityInput(MoveType.STRONG_GUARD);
       this.markTraining('strongGuard');
-    } else if (!inputState.strongGuardHeld && this.playerHeldStrongGuard) {
+    } else if ((!inputState.strongGuardHeld || !canGuard) && this.playerHeldStrongGuard) {
       if (this.mode === 'online' && this.net.isConnected) {
         this.net.sendAction(MoveType.STRONG_GUARD, this.playerPos, this.playerRig.root.rotation.y, false);
       }
     }
-    this.playerHeldStrongGuard = inputState.strongGuardHeld;
+    this.playerHeldStrongGuard = inputState.strongGuardHeld && canGuard;
 
     if (this.customSeqTimeoutTimer > 0) {
       this.customSeqTimeoutTimer -= dt;
@@ -4779,6 +4836,8 @@ class PalmStrikeScript extends xb.Script {
       playerHp: isRep ? this.replayP1Hp : this.playerHp,
       playerMaxHp: isRep ? this.replayP1MaxHp : PLAYER_MAX_HP,
       playerChi: isRep ? this.replayP1Chi : this.playerChi,
+      playerStamina: this.playerStamina,
+      playerExhausted: this.playerExhausted,
       enemyHp: isRep ? this.replayP2Hp : this.enemyHp,
       enemyMaxHp: isRep ? this.replayP2MaxHp : this.enemyMaxHp,
       enemyChi: isRep ? this.replayP2Chi : this.enemyChi,

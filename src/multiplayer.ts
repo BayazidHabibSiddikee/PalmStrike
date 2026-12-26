@@ -47,6 +47,10 @@ export interface NetStateSyncMsg {
   p2Chi: number;
   p1Guard: number;
   p2Guard: number;
+  p1Stamina: number;
+  p2Stamina: number;
+  p1Exhausted: boolean;
+  p2Exhausted: boolean;
   p1Rounds: number;
   p2Rounds: number;
   roundNumber: number;

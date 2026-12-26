@@ -676,6 +676,7 @@ export class VrmAvatarController {
     // The procedural pose remains available until the supplied motion loads.
     if (state === 'left_punch') return 'extra:unarmed_left_punch';
     if (state === 'right_punch') return 'extra:unarmed_right_punch';
+    if (state === 'kick') return 'kick';
     if (packId === 'wrestling_brawl') {
       if (boss && state === 'victory') return 'brawl:standing_taunt_battlecry';
       if (boss && state === 'ko') return 'extra:dying';
