@@ -3508,16 +3508,16 @@ class PalmStrikeScript extends xb.Script {
     const transitionDt = this.phase === GamePhase.ROUND_TRANSITION
       ? transitionFrameSeconds(rawDt, !document.hidden) / steps.count : steps.dt;
     for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs, transitionDt);
+    // Arena decoration is presentation-only. Update its instance matrices
+    // once per rendered frame even when simulation needs catch-up steps.
+    this.arena?.update(this.simTime, steps.dt * steps.count);
+    if (this.arena) for (const portal of this.arena.portals) {
+      if (portal.ringMesh.parent) portal.ringMesh.parent.visible = this.phase === GamePhase.EXPLORE;
+    }
   }
 
   private updateSimulation(dt: number, nowMs: number, transitionDt = dt): void {
     this.simTime += dt;
-
-    // Always animate arena environment (drifting petals/embers, portals, banners)
-    this.arena?.update(this.simTime, dt);
-    if (this.arena) for (const portal of this.arena.portals) {
-      if (portal.ringMesh.parent) portal.ringMesh.parent.visible = this.phase === GamePhase.EXPLORE;
-    }
 
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {

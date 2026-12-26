@@ -5,6 +5,7 @@ import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
 import { mergeStaticScene } from './game/mergeStaticScene.ts';
 import { createEvergreenCrown } from './game/evergreenCrown.ts';
+import { ambientDriftOffset } from './game/ambientDrift.ts';
 
 export interface ArenaPortal {
   targetArena: ArenaId;
@@ -793,13 +794,13 @@ export function buildArenaEnvironment(
     if (ambientDrifter) {
       for (let i = 0; i < drifterData.length; i++) {
         const d = drifterData[i];
-        if (arenaId === ArenaId.MOUNTAIN_DOJO) {
+        const falling = arenaId === ArenaId.MOUNTAIN_DOJO;
+        d.x += ambientDriftOffset(time, dt, d.phase, falling);
+        if (falling) {
           d.y -= d.spd * dt;
-          d.x += Math.sin(time + d.phase) * dt * 0.6;
           if (d.y < 0.05) d.y = 7.8;
         } else {
           d.y += d.spd * dt;
-          d.x += Math.cos(time * 1.4 + d.phase) * dt * 0.35;
           if (d.y > 7.0) d.y = 0.1;
         }
         dummy.position.set(d.x, d.y, d.z);
