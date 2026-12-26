@@ -1,5 +1,6 @@
 import { roundTimeoutOutcome, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
+import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
 import { installContextRecovery } from './game/contextRecovery.ts';
 import { localFrameSteps } from './game/localFrameSteps.ts';
@@ -210,6 +211,7 @@ class PalmStrikeScript extends xb.Script {
   private cameraPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
   private cameraDeviceId = readCameraDevice();
+  private microphoneDeviceId = readMicrophoneDevice();
   private cameraLease: CameraStreamLease | null = null;
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
@@ -583,6 +585,10 @@ class PalmStrikeScript extends xb.Script {
           void this.toggleCamera();
         }
       },
+      onMicrophoneDeviceChange: (id) => {
+        this.microphoneDeviceId = id;
+        saveMicrophoneDevice(id);
+      },
       onToggleVoiceChat: () => {
         this.sound.unlock();
         if (this.voiceChat.isJoined) {
@@ -598,7 +604,7 @@ class PalmStrikeScript extends xb.Script {
           roomCode: room.roomCode,
           selfId: room.selfId,
           voiceToken: room.voiceToken,
-        }).catch((error) => {
+        }, this.microphoneDeviceId).catch((error) => {
           this.triggerCallout(
             (this.voiceChat.getState().message || (error instanceof Error ? error.message : 'Voice chat unavailable')).toUpperCase().slice(0, 42),
           );

@@ -1,4 +1,5 @@
 import { readCameraDevice } from './input/cameraDevice.ts';
+import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
@@ -57,6 +58,7 @@ export interface HudCallbacks {
   onUpdateFighterProfile: (profile: FighterProfile) => void;
   onToggleCamera: () => void;
   onCameraDeviceChange: (id: string) => void;
+  onMicrophoneDeviceChange: (id: string) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
   getVoiceChatState: () => VoiceChatUiState;
@@ -405,9 +407,13 @@ export class GameHUD {
   private settingsCameraStatusEl!: HTMLSpanElement;
   private cameraDeviceSelect!: HTMLSelectElement;
   private cameraDeviceMessage!: HTMLElement;
+  private microphoneDeviceSelect!: HTMLSelectElement;
+  private microphoneDeviceMessage!: HTMLElement;
+  private microphoneDeviceRefresh = 0;
+  private microphoneVoiceStatus = '';
   private cameraDeviceRefresh = 0;
   private cameraDeviceStatus = '';
-  private readonly onCameraDevicesChanged = () => { void this.refreshCameraDevices(); };
+  private readonly onCameraDevicesChanged = () => { void this.refreshCameraDevices(); void this.refreshMicrophoneDevices(); };
   private rendererPerformanceEl!: HTMLParagraphElement;
   private calPunchSlider!: HTMLInputElement;
   private calThrustSlider!: HTMLInputElement;
@@ -1336,6 +1342,14 @@ export class GameHUD {
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-mute" type="button">Audio On</button>
             </div>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-microphone-device">
+                <strong>Voice microphone</strong>
+                <span id="ps-microphone-device-message" aria-live="polite">Device names appear after joining voice.</span>
+              </label>
+              <select id="ps-microphone-device" class="ps-camera-device-select"><option value="">Default microphone</option></select>
+              <button class="ps-btn-secondary" id="ps-microphone-device-refresh" type="button">Refresh</button>
+            </div>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
                 <span><strong>Sound effects</strong><small>Punches, blocks and menu sounds.</small></span>
@@ -1467,6 +1481,14 @@ export class GameHUD {
     this.settingsCameraStatusEl = this.settingsEl.querySelector('#ps-settings-camera-status')!;
     this.cameraDeviceSelect = this.settingsEl.querySelector('#ps-camera-device')!;
     this.cameraDeviceMessage = this.settingsEl.querySelector('#ps-camera-device-message')!;
+    this.microphoneDeviceSelect = this.settingsEl.querySelector('#ps-microphone-device')!;
+    this.microphoneDeviceMessage = this.settingsEl.querySelector('#ps-microphone-device-message')!;
+    this.microphoneDeviceSelect.addEventListener('change', () => {
+      this.callbacks.onMicrophoneDeviceChange(this.microphoneDeviceSelect.value);
+    });
+    this.settingsEl.querySelector('#ps-microphone-device-refresh')!.addEventListener('click', () => {
+      void this.refreshMicrophoneDevices();
+    });
     this.cameraDeviceSelect.addEventListener('change', () => {
       this.callbacks.onCameraDeviceChange(this.cameraDeviceSelect.value);
     });
@@ -1635,11 +1657,38 @@ export class GameHUD {
     }
   }
 
+  private async refreshMicrophoneDevices(): Promise<void> {
+    const generation = ++this.microphoneDeviceRefresh;
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      this.microphoneDeviceMessage.textContent = 'Microphone selection requires a supported browser and HTTPS.';
+      return;
+    }
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'audioinput');
+      if (generation !== this.microphoneDeviceRefresh || !this.settingsOpen) return;
+      const selected = this.microphoneDeviceSelect.value || readMicrophoneDevice();
+      this.microphoneDeviceSelect.replaceChildren(new Option('Default microphone', ''));
+      devices.forEach((device, index) => {
+        if (device.deviceId) this.microphoneDeviceSelect.add(new Option(device.label || `Microphone ${index + 1}`, device.deviceId));
+      });
+      if (selected && !devices.some(device => device.deviceId === selected)) {
+        this.microphoneDeviceSelect.add(new Option('Previously selected microphone (unavailable)', selected));
+      }
+      this.microphoneDeviceSelect.value = selected;
+      this.microphoneDeviceMessage.textContent = this.callbacks.getVoiceChatState().status === 'connecting' || this.callbacks.getVoiceChatState().joined
+        ? 'Leave voice before changing the microphone.'
+        : devices.some(device => device.label) ? 'Used the next time you join voice.' : 'Device names may appear after joining voice.';
+    } catch {
+      if (generation === this.microphoneDeviceRefresh) this.microphoneDeviceMessage.textContent = 'Could not list microphones. Check browser permissions and refresh.';
+    }
+  }
+
   public openSettings(): void {
     if (this.settingsOpen) return;
     this.settingsOpen = true;
     navigator.mediaDevices?.addEventListener?.('devicechange', this.onCameraDevicesChanged);
     void this.refreshCameraDevices();
+    void this.refreshMicrophoneDevices();
     this.resetCalibrationWizard();
     this.settingsEl.classList.remove('hidden');
     this.syncActiveCanvas();
@@ -1655,6 +1704,7 @@ export class GameHUD {
     if (!this.settingsOpen) return;
     this.settingsOpen = false;
     this.cameraDeviceRefresh++;
+    this.microphoneDeviceRefresh++;
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.onCameraDevicesChanged);
     this.resetCalibrationWizard();
     this.settingsEl.classList.add('hidden');
@@ -1799,6 +1849,12 @@ export class GameHUD {
     const camActive = snap.cameraStatus === 'active';
     const camLoading = snap.cameraStatus === 'loading';
     this.cameraDeviceSelect.disabled = camLoading;
+    const voice = this.callbacks.getVoiceChatState();
+    this.microphoneDeviceSelect.disabled = voice.joined || voice.status === 'connecting';
+    if (this.microphoneVoiceStatus !== voice.status) {
+      this.microphoneVoiceStatus = voice.status;
+      void this.refreshMicrophoneDevices();
+    }
     if (this.cameraDeviceStatus !== snap.cameraStatus) {
       this.cameraDeviceStatus = snap.cameraStatus;
       void this.refreshCameraDevices();

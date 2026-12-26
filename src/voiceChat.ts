@@ -1,3 +1,5 @@
+import { microphoneConstraints } from './input/microphoneDevice.ts';
+
 export type VoiceChatStatus = 'off' | 'connecting' | 'live' | 'error';
 
 export interface VoiceChatState {
@@ -38,7 +40,10 @@ export function microphoneFailureMessage(error: unknown): string {
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
     return 'Microphone permission was denied. Allow microphone access in your browser and retry.';
   }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+  if (name === 'OverconstrainedError') {
+    return 'The selected microphone is unavailable. Choose another microphone in Settings and retry.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
     return 'No microphone was found. Connect a microphone and retry.';
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
@@ -97,7 +102,7 @@ export class RoomVoiceChat {
     return this.state.joined;
   }
 
-  public async join(identity: VoiceRoomIdentity): Promise<void> {
+  public async join(identity: VoiceRoomIdentity, microphoneDeviceId = ''): Promise<void> {
     if (this.state.joined || this.state.status === 'connecting') return;
     if (!identity.roomCode || !identity.selfId || !identity.voiceToken) {
       throw new Error('Join a server room before enabling voice chat.');
@@ -118,11 +123,7 @@ export class RoomVoiceChat {
       }
       // Request permission in the user's click activation window.
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: microphoneConstraints(microphoneDeviceId),
         video: false,
       });
       // Browser permission prompts outlive the room that requested them.

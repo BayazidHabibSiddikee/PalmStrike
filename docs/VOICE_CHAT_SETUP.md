@@ -35,6 +35,7 @@ Cloudflare's Realtime SFU connection API uses `https://rtc.live.cloudflare.com/v
 
 1. A player joins a server room and starts or joins the match.
 2. They press **Join Voice**. The browser asks for microphone permission.
+   The microphone can be selected under Settings → Sound before joining. Leave voice before changing the selected device. Device names may become visible only after the browser grants microphone permission.
 3. Other fighters who have joined voice become audible as their publications are discovered.
 4. **Mute** disables the local microphone track. **Unmute** restores it. **Leave** stops the microphone, closes both media connections, and removes the player's voice publication from room discovery.
 

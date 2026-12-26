@@ -11,7 +11,7 @@ function microphone() {
   return { track, stream: { getTracks: () => [track], getAudioTracks: () => [track] } };
 }
 
-function capture(getUserMedia: () => Promise<unknown>) {
+function capture(getUserMedia: (constraints: MediaStreamConstraints) => Promise<unknown>) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia } } });
   return () => {
@@ -34,6 +34,19 @@ test('leaving before a permission grant stops late microphone tracks without pub
   assert.equal(mic.track.stopped, true);
   assert.equal(chat.getState().status, 'off');
   assert.deepEqual(requests, []);
+});
+
+test('voice requests the selected microphone without opening a camera', async t => {
+  let requested: MediaStreamConstraints | undefined;
+  t.after(capture(async constraints => {
+    requested = constraints;
+    throw new DOMException('unavailable', 'OverconstrainedError');
+  }));
+  const chat = new RoomVoiceChat(async () => assert.fail('unexpected request'), () => {});
+  await assert.rejects(chat.join(fighter, 'mic-123'));
+  assert.deepEqual(requested, { audio: { echoCancellation: true, noiseSuppression: true,
+    autoGainControl: true, deviceId: { exact: 'mic-123' } }, video: false });
+  assert.match(chat.getState().message, /Choose another microphone in Settings/);
 });
 
 test('a canceled join is cleaned up before a replacement can publish', async t => {
