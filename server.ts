@@ -1140,7 +1140,16 @@ async function main(): Promise<void> {
       }),
     );
     app.use(express.static(distDir, { maxAge: '5m' }));
-    app.get('/{*splat}', (_req, res) => {
+    app.get('/{*splat}', (req, res) => {
+      // Missing files and API endpoints must not masquerade as the SPA entry.
+      if (req.path === '/api' || req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      if (path.extname(req.path)) {
+        res.sendStatus(404);
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
