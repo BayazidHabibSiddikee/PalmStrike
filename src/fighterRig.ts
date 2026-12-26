@@ -1347,6 +1347,13 @@ export class FighterRig {
         rShZ = -0.55 * fall;
         lElX = -0.4;
         rElX = -0.4;
+        if (this.isBoss) {
+          const recoil = Math.sin(Math.PI * Math.min(1, p * 1.35));
+          torsoRotZ = -0.35 * recoil;
+          torsoRotY = 0.3 * recoil;
+          lShX -= 0.8 * recoil;
+          lShZ += 0.35 * recoil;
+        }
         break;
       }
       case 'victory': {
@@ -1360,6 +1367,16 @@ export class FighterRig {
         lShX = -0.8;
         lShZ = 0.72;
         lElX = -1.15;
+        if (this.isBoss) {
+          torsoRotY = Math.sin(t * 1.8) * 0.12;
+          lShX = -1.25;
+          rShX = -1.2;
+          lShY = -0.45;
+          rShY = 0.45;
+          lShZ = 0.22;
+          rShZ = -0.22;
+          lElX = rElX = -1.1;
+        }
         break;
       }
     }

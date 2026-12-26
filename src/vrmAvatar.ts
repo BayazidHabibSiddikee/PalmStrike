@@ -403,7 +403,7 @@ export class VrmAvatarController {
   ): void {
     if (this.disposed) return;
     this.grounding.resetScene();
-    this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ);
+    this.retargeter.update(dt, animState, progress, moveSpeed, moveX, moveZ, boss);
     this.updateIncludedMotion(dt, animState, progress, moveSpeed, packId, moveX, moveZ, boss);
     const idle = this.activeMotion === 'brawl:unarmed_idle' ? this.motionActions.get(this.activeMotion) : undefined;
     if (idle?.isRunning()) this.retargeter.applyIdleGuard(idle.getEffectiveWeight());

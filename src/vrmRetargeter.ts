@@ -259,6 +259,7 @@ export class VrmSkeletalRetargeter {
     moveSpeed: number,
     moveX = 0,
     moveZ = 1,
+    boss = false,
   ): void {
     this.time += dt;
     this.gait.update(dt, moveSpeed, moveX, moveZ, animState === 'walk' || animState === 'idle');
@@ -269,7 +270,7 @@ export class VrmSkeletalRetargeter {
     // between VRM rigs as visible elbow pops.
     const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
 
-    const spec = this.evaluatePose(animState, p, t);
+    const spec = this.evaluatePose(animState, p, t, boss);
     // 1. Hips & Spine chain
     const hips = this.bones.get('hips');
     if (hips) {
@@ -375,6 +376,7 @@ export class VrmSkeletalRetargeter {
     animState: FighterAnimState,
     p: number,
     t: number,
+    boss = false,
   ): CombatPoseSpec {
     const breath = Math.sin(t * 3.8);
     const bob = breath * 0.018;
@@ -677,6 +679,13 @@ export class VrmSkeletalRetargeter {
         spec.rightFistCurl = 0.15;
         spec.exprSurprised = fall;
         spec.exprAngry = 0;
+        if (boss) {
+          const recoil = Math.sin(Math.PI * Math.min(1, p * 1.35));
+          spec.hipsRot[2] = -0.48 * fall;
+          spec.spineRot = [-0.15 * fall - 0.35 * recoil, 0.34 * recoil, -0.2 * recoil];
+          spec.leftTarget = [0.47, 0.38 + 0.35 * recoil, 0.25];
+          spec.rightTarget = [-0.4, 0.2, 0.13];
+        }
         break;
       }
       case 'victory': {
@@ -695,6 +704,18 @@ export class VrmSkeletalRetargeter {
         spec.rightKneeBend = 0.1;
         spec.exprHappy = 1.0;
         spec.exprAngry = 0;
+        if (boss) {
+          // A restrained salute with a slow turn toward the challenger.
+          const turn = Math.sin(t * 1.8) * 0.12;
+          spec.hipsRot = [0, -0.12, 0];
+          spec.chestRot = [-0.1, turn, 0];
+          spec.headRot = [-0.08, turn * 1.6, 0];
+          spec.leftTarget = [0.06, 0.58, 0.38];
+          spec.rightTarget = [-0.06, 0.54, 0.4];
+          spec.leftPole = [0.55, -0.35, 0.1];
+          spec.rightPole = [-0.55, -0.35, 0.1];
+          spec.exprHappy = 0.25;
+        }
         break;
       }
     }

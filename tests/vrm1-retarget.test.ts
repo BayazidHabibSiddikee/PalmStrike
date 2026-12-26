@@ -84,3 +84,20 @@ test('VRM 1.0 normalized humanoid accepts bundled locomotion and procedural fall
   });
   rig.dispose();
 });
+
+test('boss cinematic fallback has distinct salute and defeat poses', async () => {
+  const vrm = await createVrm1Skeleton();
+  const rig = new VrmSkeletalRetargeter(vrm);
+  const pose = (state: 'victory' | 'ko', progress: number, boss: boolean) =>
+    (rig as any).evaluatePose(state, progress, 1, boss);
+  const salute = pose('victory', 0, true);
+  assert.notDeepEqual(salute.leftTarget, pose('victory', 0, false).leftTarget);
+  assert.ok(salute.leftTarget[0] < 0.1 && salute.rightTarget[0] > -0.1);
+  const fall = pose('ko', 0.3, true);
+  assert.notDeepEqual(fall.hipsRot, pose('ko', 0.3, false).hipsRot);
+  assert.notDeepEqual(fall.leftTarget, pose('ko', 0.3, false).leftTarget);
+  for (let i = 0; i < 60; i++) rig.update(1 / 60, 'victory', 0, 0, 0, 0, true);
+  vrm.humanoid.update();
+  vrm.scene.traverse(node => assert.ok(node.quaternion.toArray().every(Number.isFinite), node.name));
+  rig.dispose();
+});
