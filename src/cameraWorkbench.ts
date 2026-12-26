@@ -281,7 +281,7 @@ function startCalibrationVision():void {
         if(!repeatedFingerprint)captureCalibrationFrame(true);
         else chessStatus.textContent+=' · image is too similar to a saved view; change board position, distance or tilt';
       }else if(autoCapture.checked && stableCalibrationFrames>=3 && matchingIntrinsics&&!boardPose)chessStatus.textContent+=' · waiting for a valid experimental planar pose estimate';
-      else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=` · waiting for a distinct ${matchingIntrinsics?'calibrated board pose':'board view'}`;
+      else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=` · waiting for a distinct ${matchingIntrinsics?'experimental planar pose estimate':'board view'}`;
       else if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage<0.05)chessStatus.textContent+=' · move the board closer so it covers at least 5% of the camera image';
       else if(autoCapture.checked && stableCalibrationFrames>=3 && (calibrationDetection.quality.warnings.length||calibrationDetection.gridQuality.warnings.length))chessStatus.textContent+=' · improve board sharpness, exposure or visibility before automatic capture';
     };
@@ -344,7 +344,7 @@ function updateWizard():void {
     const missing=[!diversity.hasPositionSpread?'horizontal and vertical position':null,!diversity.hasDistanceSpread?'distance/scale':null,!diversity.hasTiltSpread?'tilt/perspective':null].filter(Boolean);
     const metric= capturedViewSignatures.length>0&&capturedViewSignatures.every(view=>!!view.pose);
     wizardStep.textContent=diversity.sufficient
-      ?`Nine views saved. ${metric?'Calibrated board translation and orientation':'Image position, scale and perspective cues'} vary; review the images and offline-fit warnings before trusting calibration.`
+      ?`Nine views saved. ${metric?'Experimental planar pose translation and orientation estimates':'Image position, scale and perspective cues'} vary; review the images and offline-fit warnings before trusting calibration.`
       :`Nine views saved, but ${metric?'experimental planar pose estimate':'view'} diversity appears insufficient in ${missing.join(', ')}. Reposition horizontally and vertically, move closer/farther and tilt the board, then restart capture.`;
     const settings={columns:Number(el<HTMLInputElement>('board-cols').value),rows:Number(el<HTMLInputElement>('board-rows').value),squareMillimetres:Number(el<HTMLInputElement>('board-square-mm').value)};
     try{wizardCommand.value=calibrationCommand(settings,wizardSession);}catch{wizardCommand.value='';}
