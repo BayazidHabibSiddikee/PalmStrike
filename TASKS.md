@@ -4,7 +4,8 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 
 ## In progress
 - [x] Reconcile remote arena-admission PR #1 with the development branch: verified the Worker and tests already contain its implementation, merged its branch ancestry, and retained the existing staging-specific documentation. PR #2's standalone pose lab is superseded by the integrated camera workbench and remains excluded.
-- [x] Add a no-storage physical-camera benchmark for capture cadence and actual square-marker detector latency, with bounded CLI options and summary tests. Current live measurements do not include a target and do not establish recognition accuracy.
+- [x] Add a no-storage physical-camera benchmark for cadence, detector-only and detector-plus-tracker latency, per-weapon detections and track identity changes, with bounded CLI options and summary tests. Current live measurements do not include a target and do not establish recognition accuracy.
+- [x] Fix the production camera-settings Chromium smoke to wait for navigation commit and the restored settings control instead of the full load event; local Chromium now passes this previously flaky reload path.
 - [x] Locate and verify the reported calibration commits `83c4c45` and `a6e6e49`. GitHub API lookup confirmed both exact commits; fetching them showed the chain `83c4c45` → `a6e6e49`, and both are ancestors of the pushed `feature/palmstrike-combat` branch.
 - [x] Add a local-only human review page for validated weapon dataset annotations, with normalized box overlays, split filtering and safe no-overwrite output. Automated tests cover generated content, validation failures and path containment; real labeled data is still unavailable.
 - [x] Bound shared motion loading and request cancellation on timeout.
@@ -122,6 +123,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Run the guided checkerboard detector and local frame capture against a selected video replay, including a deterministic Chromium checkerboard-video fixture. Replay exercises capture and quality gates without claiming physical-camera accuracy.
 - [ ] Validate all calibration stages and live-versus-OpenCV pose diversity using physical-camera recordings.
 - [ ] Validate calibration and held-out intrinsics with physical-camera recordings.
+- [ ] Capture and label a target-present physical marker sequence across distance, tilt, lighting, blur and partial occlusion. User consent is confirmed, but the latest sampled frame still contained no target; wait for the marker to be repositioned into the camera field before measuring detection or pose.
 - [x] Remove the unused AdSense client request until ad slots and a consent policy exist; self-host the used OFL fonts and assert no Google Fonts/AdSense requests in the browser smoke. See `docs/THIRD_PARTY_NOTICES.md`.
 - [ ] Complete multi-device, production privacy, load and platform validation against deployed services.
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).

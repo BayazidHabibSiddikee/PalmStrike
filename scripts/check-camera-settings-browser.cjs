@@ -25,7 +25,10 @@ const assert = require('node:assert/strict');
     assert.equal(await mirrored.isChecked(), false);
     await mirrored.check();
     assert.equal(await page.evaluate(() => localStorage.getItem('palmstrike_camera_mirrored_v1:')), 'true');
-    await page.reload();
+    // The game can keep optional rendering resources alive beyond DOM readiness.
+    // Wait for the document and the settings control actually used below.
+    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+    await page.locator('#ps-open-settings').waitFor({ state: 'visible', timeout: 60000 });
     await page.locator('#ps-open-settings').click({ timeout: 90000 });
     assert.equal(await mirrored.isChecked(), true);
     await mirrored.uncheck();

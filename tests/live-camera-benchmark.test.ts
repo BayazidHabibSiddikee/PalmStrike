@@ -14,13 +14,18 @@ test('live camera benchmark arguments are bounded and deterministic', () => {
 });
 
 test('live camera summary reports nearest-rank median and p95 without storing frames', () => {
-  const report = summarize([5, 1, 4, 2, 3], 100, 500, 2, 3, 600, 7);
+  const report = summarize([5, 1, 4, 2, 3], [7, 3, 6, 4, 5], 100, 500, 2, 3,
+    { chevalier_sword: 2, soulsucker_sword: 1 }, 1, 600, 7);
   assert.equal(report.framesProcessed, 5);
   assert.equal(report.cameraFps, 10);
   assert.deepEqual(report.detectorLatencyMs, { median: 3, p95: 5, max: 5 });
+  assert.deepEqual(report.detectorAndTrackingLatencyMs, { median: 5, p95: 7, max: 7 });
   assert.equal(report.framesWithMarkers, 2);
   assert.equal(report.markersDetected, 3);
+  assert.deepEqual(report.detectionsByWeapon, { chevalier_sword: 2, soulsucker_sword: 1 });
+  assert.equal(report.trackIdentitySwitches, 1);
   assert.equal(report.trailingPartialFrameBytes, 7);
   assert.equal(report.frameStorage, 'none; processed synchronously in memory');
-  assert.throws(() => summarize([], 0, 0, 0, 0, 0, 0), /no complete frames/);
+  assert.throws(() => summarize([], [], 0, 0, 0, 0, { chevalier_sword: 0, soulsucker_sword: 0 }, 0, 0, 0), /no complete frames/);
+  assert.throws(() => summarize([1], [], 0, 0, 0, 0, { chevalier_sword: 0, soulsucker_sword: 0 }, 0, 0, 0), /inconsistent timing/);
 });
