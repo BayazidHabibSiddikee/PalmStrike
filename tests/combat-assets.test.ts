@@ -193,9 +193,9 @@ test('wrestling brawl uses the supplied unarmed melee locomotion clips', () => {
   }
 });
 
-test('high difficulty AI enters its second boss phase below half health', () => {
+test('a designated boss enters its second phase below half health', () => {
   const ai = new CombatAI();
-  ai.reset(3);
+  ai.reset(3, false, 'adaptive', true);
   const decision = ai.update(1 / 60, 2, 0.49, false, false);
   assert.equal(decision.bossPhase2Triggered, true);
   assert.equal(ai.getPhase(), 2);

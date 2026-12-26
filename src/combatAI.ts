@@ -53,6 +53,7 @@ export class CombatAI {
 
   // Boss phase tracking
   private phase = 1;
+  private bossEnabled = false;
   private bossSpecialCooldown = 8.0;
   private randomState = 0x6d2b79f5;
 
@@ -74,9 +75,11 @@ export class CombatAI {
     difficulty: number,
     preservePlayerRead = false,
     personality: CombatPersonality = 'measured',
+    bossEnabled = false,
   ): void {
     this.difficulty = difficulty;
     this.personality = personality;
+    this.bossEnabled = bossEnabled;
     this.state = AIState.IDLE;
     this.stateTimer = 0;
     this.stateDuration = 0.65;
@@ -226,10 +229,21 @@ export class CombatAI {
 
     let bossPhase2Triggered = false;
     // Boss enters Phase 2 below 50% HP
-    if (this.difficulty >= 3 && enemyHpRatio < 0.5 && this.phase === 1) {
+    if (this.bossEnabled && !isTrainingMode && enemyHpRatio < 0.5 && this.phase === 1) {
       this.phase = 2;
       this.bossSpecialCooldown = 2.0;
       bossPhase2Triggered = true;
+      // The cinematic interrupts the current action. Never resume an old
+      // attack or counter after the presentation has changed the pose.
+      this.state = AIState.OBSERVE;
+      this.stateTimer = 0;
+      this.stateDuration = 0.75;
+      this.currentMove = MoveType.NONE;
+      this.attackExecuted = false;
+      this.comboAttacksRemaining = 0;
+      this.parryRemaining = 0;
+      this.observedWhiffAge = null;
+      this.reactionSpent = true;
     }
 
     const personality = PERSONALITY_TUNING[this.personality];
@@ -377,7 +391,7 @@ export class CombatAI {
           this.currentMove = MoveType.NONE;
         } else if (
           !isTrainingMode &&
-          this.difficulty >= 3 &&
+          this.bossEnabled &&
           this.bossSpecialCooldown <= 0 &&
           this.random() < (this.phase === 2 ? 0.55 : 0.25)
         ) {

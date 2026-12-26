@@ -1076,7 +1076,7 @@ class PalmStrikeScript extends xb.Script {
         : Math.round(baseHp * DIFFICULTIES[this.difficulty].enemyHpMult);
     this.enemyHp = this.enemyMaxHp;
     this.ai.setSeed(stableRunSeed(`${this.save.fighterProfile.name || 'PalmStrike'}:${id}:${this.arcadeStage}`));
-    this.ai.reset(cfg.difficulty, false, arenaCombatPersonality(id));
+    this.ai.reset(cfg.difficulty, false, arenaCombatPersonality(id), isBoss);
     this.resetPositions();
   }
 
@@ -1537,7 +1537,8 @@ class PalmStrikeScript extends xb.Script {
     this.customProgressSnap = null;
     this.customSeqTimeoutTimer = 0;
     this.packVfx?.clear();
-    this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead, arenaCombatPersonality(this.arenaId));
+    this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead, arenaCombatPersonality(this.arenaId),
+      this.arenaId === ArenaId.DARK_ARENA);
     this.resetPositions();
   }
 
