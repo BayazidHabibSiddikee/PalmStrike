@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MicrophoneTest, microphoneRms, type MicrophoneTestState } from '../src/input/microphoneTest.ts';
+import { MicrophoneTest, microphoneRms, waitForAudioResume, type MicrophoneTestState } from '../src/input/microphoneTest.ts';
 
 function replaceGlobal(name: string, value: unknown): () => void {
   const previous = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -70,5 +70,41 @@ test('permission denial releases audio context and reports recovery guidance', a
     assert.equal(closed, 1);
     assert.equal(states.at(-1)?.status, 'error');
     assert.match(states.at(-1)?.message ?? '', /Allow microphone access/);
+  } finally { restore.reverse().forEach(fn => fn()); }
+});
+
+test('suspended audio startup is bounded and can be canceled', async () => {
+  const never = new Promise<boolean>(() => {});
+  const controller = new AbortController();
+  assert.equal(await waitForAudioResume(never, controller.signal, 5), false);
+  const pending = waitForAudioResume(never, controller.signal, 30_000);
+  controller.abort();
+  assert.equal(await pending, false);
+  assert.equal(await waitForAudioResume(Promise.resolve(true), new AbortController().signal), true);
+});
+
+test('stopping preview settles a pending permission prompt before the browser answers', async () => {
+  let allow!: (stream: unknown) => void;
+  let stopped = 0;
+  let closed = 0;
+  class FakeContext {
+    resume() { return new Promise(() => {}); }
+    close() { closed++; return Promise.resolve(); }
+  }
+  const restore = [
+    replaceGlobal('window', globalThis),
+    replaceGlobal('AudioContext', FakeContext),
+    replaceGlobal('navigator', { mediaDevices: { getUserMedia: () =>
+      new Promise(resolve => { allow = resolve; }) } }),
+  ];
+  try {
+    const preview = new MicrophoneTest(() => {});
+    const starting = preview.start('');
+    preview.stop();
+    await starting;
+    assert.equal(closed, 1);
+    allow({ getTracks: () => [{ stop: () => { stopped++; } }] });
+    await Promise.resolve();
+    assert.equal(stopped, 1);
   } finally { restore.reverse().forEach(fn => fn()); }
 });

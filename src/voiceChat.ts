@@ -77,6 +77,7 @@ export class RoomVoiceChat {
   private syncInFlight = false;
   private closed = true;
   private generation = 0;
+  private microphoneRequest: AbortController | null = null;
   private voiceJoinRequest: Promise<Record<string, unknown>> | null = null;
   private closingRequest: Promise<void> = Promise.resolve();
   private subscribedPublishers = new Set<string>();
@@ -125,7 +126,9 @@ export class RoomVoiceChat {
         throw new Error('Microphone access requires a supported browser and a secure connection.');
       }
       // Request permission in the user's click activation window.
-      const stream = await requestMicrophone(microphoneDeviceId);
+      const controller = this.microphoneRequest = new AbortController();
+      const stream = await requestMicrophone(microphoneDeviceId, 30_000, controller.signal);
+      if (this.microphoneRequest === controller) this.microphoneRequest = null;
       // Browser permission prompts outlive the room that requested them.
       if (generation !== this.generation) {
         for (const track of stream.getTracks()) track.stop();
@@ -490,6 +493,8 @@ export class RoomVoiceChat {
 
   private async cleanup(): Promise<void> {
     this.generation++;
+    this.microphoneRequest?.abort();
+    this.microphoneRequest = null;
     this.closed = true;
     if (this.pollTimer !== null) {
       window.clearTimeout(this.pollTimer);

@@ -17,6 +17,24 @@ export function microphoneRms(samples: Uint8Array<ArrayBuffer>): number {
   return Math.sqrt(sum / samples.length);
 }
 
+/** AudioContext.resume can remain pending when browser autoplay is suspended. */
+export async function waitForAudioResume(resumed: Promise<boolean>, signal: AbortSignal, timeoutMs = 5000): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: () => void = () => {};
+  const interrupted = new Promise<boolean>(resolve => {
+    cancel = () => resolve(false);
+    timer = setTimeout(cancel, timeoutMs);
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([resumed, interrupted]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 /** Local-only preview. No audio is played, stored or sent to a server. */
 export class MicrophoneTest {
   private generation = 0;
@@ -24,12 +42,14 @@ export class MicrophoneTest {
   private context: AudioContext | null = null;
   private frame: number | null = null;
   private timer: number | null = null;
+  private controller: AbortController | null = null;
 
   constructor(private readonly onState: (state: MicrophoneTestState) => void) {}
 
   public async start(deviceId: string): Promise<void> {
     this.stop();
     const generation = ++this.generation;
+    const controller = this.controller = new AbortController();
     this.onState({ status: 'requesting', level: 0, message: 'Requesting microphone permission…' });
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') {
@@ -38,7 +58,7 @@ export class MicrophoneTest {
       // Resume within the user gesture, before awaiting the permission prompt.
       const context = this.context = new AudioContext();
       const resumed = context.resume().then(() => true, () => false);
-      const stream = await requestMicrophone(deviceId);
+      const stream = await requestMicrophone(deviceId, 30_000, controller.signal);
       if (generation !== this.generation) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -46,7 +66,9 @@ export class MicrophoneTest {
       this.stream = stream;
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error('No microphone audio track was found.');
-      if (!(await resumed)) throw new Error('Audio processing could not start. Try again.');
+      if (!(await waitForAudioResume(resumed, controller.signal))) {
+        throw new Error('Audio processing could not start. Check browser audio permissions and retry.');
+      }
       if (generation !== this.generation) return;
       track.addEventListener('ended', () => {
         if (generation !== this.generation) return;
@@ -82,6 +104,8 @@ export class MicrophoneTest {
 
   public stop(): void {
     this.generation++;
+    this.controller?.abort();
+    this.controller = null;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.frame = this.timer = null;

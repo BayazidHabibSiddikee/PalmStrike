@@ -21,13 +21,26 @@ export function microphoneConstraints(deviceId: string): MediaTrackConstraints {
 }
 
 /** Stop late grants after the browser permission prompt has timed out. */
-export function requestMicrophone(deviceId: string, timeoutMs = 30_000): Promise<MediaStream> {
+export function requestMicrophone(deviceId: string, timeoutMs = 30_000, signal?: AbortSignal): Promise<MediaStream> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    };
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new DOMException('Microphone request canceled.', 'AbortError'));
+    };
     const timer = setTimeout(() => {
       settled = true;
+      cleanup();
       reject(new Error('Microphone permission timed out. Check the browser prompt and retry.'));
     }, timeoutMs);
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints(deviceId), video: false }).then(stream => {
         if (settled) {
@@ -35,17 +48,17 @@ export function requestMicrophone(deviceId: string, timeoutMs = 30_000): Promise
           return;
         }
         settled = true;
-        clearTimeout(timer);
+        cleanup();
         resolve(stream);
       }, error => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        cleanup();
         reject(error);
       });
     } catch (error) {
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       reject(error);
     }
   });
