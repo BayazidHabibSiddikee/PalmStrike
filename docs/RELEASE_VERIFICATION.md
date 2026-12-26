@@ -80,3 +80,12 @@ Worker syntax passed. Seeded tests cover combo spacing and delayed reactions
 to observed misses, including short strikes that finish before the reaction
 delay. Counters retain their telegraph and expire after the observation window.
 Human playtesting is still needed to assess difficulty and feel.
+
+## Replay control recovery
+
+At `7a214a5`, lint, 308 automated tests, the production build, bundle
+budget and Worker syntax checks passed. The local Chromium check
+`scripts/check-replay-seek-browser.cjs` exercised dragging outside the
+slider, keyboard seeking and pointer cancellation. Replay controls now
+recover when a pointer gesture is interrupted and expose their position
+to assistive technology.
