@@ -3,6 +3,7 @@ import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { MicrophoneTest } from './input/microphoneTest.ts';
 import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { readVisualComfort, type VisualComfort } from './game/visualComfort.ts';
+import { readUiTextSize, type UiTextSize } from './game/uiTextSize.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { bindReplaySeekControl } from './game/replaySeekControl.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
@@ -71,6 +72,7 @@ export interface HudCallbacks {
   onMicrophoneDeviceChange: (id: string) => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onVisualComfortChange: (value: VisualComfort) => void;
+  onUiTextSizeChange: (value: UiTextSize) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
   onEnableVoicePlayback: () => void;
@@ -1421,6 +1423,12 @@ export class GameHUD {
                 <option value="system">Follow system</option><option value="reduced">Reduced effects</option>
               </select>
             </div>
+            <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-ui-text-size"><strong>Interface text size</strong><span>Enlarge menu and settings text for easier reading.</span></label>
+              <select id="ps-ui-text-size" class="ps-camera-device-select">
+                <option value="standard">Standard</option><option value="large">Large</option>
+              </select>
+            </div>
             <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
             <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
           </section>
@@ -1590,6 +1598,12 @@ export class GameHUD {
       void this.refreshCameraDevices();
     });
     this.rendererPerformanceEl = this.settingsEl.querySelector('#ps-renderer-performance')!;
+    const uiTextSize = this.settingsEl.querySelector<HTMLSelectElement>('#ps-ui-text-size')!;
+    uiTextSize.value = readUiTextSize();
+    uiTextSize.addEventListener('change', () => {
+      const value = uiTextSize.value;
+      if (value === 'standard' || value === 'large') this.callbacks.onUiTextSizeChange(value);
+    });
     const graphicsQuality = this.settingsEl.querySelector<HTMLSelectElement>('#ps-graphics-quality')!;
     const visualComfort = this.settingsEl.querySelector<HTMLSelectElement>('#ps-visual-comfort')!;
     visualComfort.value = readVisualComfort();
@@ -1694,6 +1708,8 @@ export class GameHUD {
       this.callbacks.onGraphicsQualityChange('auto');
       visualComfort.value = 'system';
       this.callbacks.onVisualComfortChange('system');
+      uiTextSize.value = 'standard';
+      this.callbacks.onUiTextSizeChange('standard');
       if (this.lastSnapCache?.save.muted) this.callbacks.onToggleMute();
     });
     this.calWizardBtn.addEventListener('click', () => this.startCalibrationWizard());

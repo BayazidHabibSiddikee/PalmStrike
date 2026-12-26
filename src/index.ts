@@ -10,6 +10,7 @@ import { graphicsProfile, readGraphicsQuality, saveGraphicsQuality, type Graphic
 import { pauseOnFocusLoss, pauseReturnPhase } from './game/pausePolicy.ts';
 import { cameraEffects } from './game/cameraEffects.ts';
 import { readVisualComfort, reduceVisuals, saveVisualComfort, type VisualComfort } from './game/visualComfort.ts';
+import { applyUiTextSize, readUiTextSize, saveUiTextSize } from './game/uiTextSize.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
 import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
@@ -388,6 +389,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   init() {
+    applyUiTextSize(readUiTextSize());
     this.updateVisualComfort();
     this.reducedMotion.addEventListener('change', this.onReducedMotionChange);
     this.sound = new SoundEngine(
@@ -627,6 +629,10 @@ class PalmStrikeScript extends xb.Script {
         this.graphicsScale = 1;
         this.adaptiveResolution.reset();
         this.graphicsDirty = true;
+      },
+      onUiTextSizeChange: (value) => {
+        saveUiTextSize(value);
+        applyUiTextSize(value);
       },
       onVisualComfortChange: (value) => {
         this.visualComfort = value;

@@ -5580,3 +5580,59 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
     gap: 6px;
   }
 }
+
+/* Keep menu controls readable at standard size and allow a larger local preference. */
+.ps-settings-card .ps-setting-copy strong,
+.ps-settings-card .ps-setting-slider-head strong {
+  font-size: 0.9375rem;
+}
+
+.ps-settings-card .ps-setting-copy span,
+.ps-settings-card .ps-setting-slider-head small {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+:root[data-ui-text-size="large"] .ps-title-screen :is(
+  .ps-hub-tab, .ps-diff-btn, .ps-arena-chip-name, .ps-arena-chip-meta,
+  .ps-title-summary, .ps-hub-note, .ps-camera-note, .ps-panel-label-row,
+  .ps-diff-lbl, .ps-arcade-current
+),
+:root[data-ui-text-size="large"] .ps-settings-card :is(
+  .ps-setting-copy strong, .ps-setting-slider-head strong, .ps-setting-copy span,
+  .ps-setting-slider-head small, .ps-camera-device-select, .ps-btn-secondary,
+  .ps-settings-advanced small, .ps-setting-section-head p
+) {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  letter-spacing: normal;
+}
+
+:root[data-ui-text-size="large"] .ps-title-screen :is(.ps-hub-tab, .ps-diff-btn, .ps-arena-chip) {
+  min-height: 44px;
+  white-space: normal;
+}
+
+:root[data-ui-text-size="large"] .ps-settings-card .ps-setting-row {
+  flex-wrap: wrap;
+}
+
+#ps-ui-root :is(button, select, input, summary, a):focus-visible {
+  outline: 2px solid var(--ps-gold-bright);
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  .ps-settings-card :is(button, select),
+  .ps-title-screen :is(button, summary) {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .ps-settings-card .ps-setting-copy span,
+  .ps-settings-card .ps-setting-slider-head small,
+  .ps-title-screen .ps-hub-note {
+    color: #f2e8d7;
+  }
+}
