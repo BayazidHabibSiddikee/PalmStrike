@@ -9,6 +9,12 @@ async function main() {
       '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   });
   try {
+    const clickPointerTarget = async (targetPage, locator) => {
+      await locator.waitFor({ state: 'visible' });
+      const bounds = await locator.boundingBox();
+      assert.ok(bounds, 'Pointer target must have a visible hit target.');
+      await targetPage.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    };
     const page = await browser.newPage();
     await page.addInitScript(() => {
       const media = navigator.mediaDevices;
@@ -30,6 +36,8 @@ async function main() {
     await start.click();
     await page.locator('#ps-training-card').waitFor({ timeout: 120000 });
     console.log('Camera permission denial and successful retry verified.');
+    // Release the active WebGL scene and camera before the separate race page.
+    await page.close();
 
     const racePage = await browser.newPage();
     try {
@@ -49,10 +57,10 @@ async function main() {
         };
       });
       await racePage.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/');
-      await racePage.locator('#ps-start-training').click();
+      await clickPointerTarget(racePage, racePage.locator('#ps-start-training'));
       await racePage.waitForFunction(() => typeof window.releaseFirstCamera === 'function');
       await racePage.locator('#ps-title-cam').click();
-      await racePage.locator('#ps-start-training').click();
+      await clickPointerTarget(racePage, racePage.locator('#ps-start-training'));
       await racePage.locator('#ps-training-card').waitFor({ timeout: 120000 });
       await racePage.evaluate(() => window.releaseFirstCamera());
       await racePage.waitForFunction(() => window.firstCameraStream.getTracks().every(t => t.readyState === 'ended'));

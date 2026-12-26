@@ -13,15 +13,23 @@ async function main() {
     await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/');
     await page.locator('#ps-start-training').click();
     const training = page.locator('#ps-training-card');
+    const clickResume = async button => {
+      await button.waitFor({ state: 'visible' });
+      const bounds = await button.boundingBox();
+      assert.ok(bounds, 'Resume button must have a visible hit target.');
+      // Resume is an in-place game-state change. Use a real pointer click without
+      // making Playwright wait for a navigation that this action never performs.
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    };
     await training.waitFor({ state: 'visible', timeout: 120000 });
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await clickResume(page.getByRole('button', { name: 'Resume', exact: true }));
     await training.waitFor({ state: 'visible' });
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     const resume = page.getByRole('button', { name: 'Resume', exact: true });
     await resume.waitFor();
     assert.equal(await training.isVisible(), false);
-    await resume.click();
+    await clickResume(resume);
     await training.waitFor({ state: 'visible' });
     console.log('Training restored after keyboard pause and simulated focus loss.');
   } finally {

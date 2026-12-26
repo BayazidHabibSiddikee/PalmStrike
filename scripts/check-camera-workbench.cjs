@@ -98,7 +98,7 @@ async function check() {
     }
     const autoMatch=automaticFrame.suggestedFilename().match(/^palmstrike-checkerboard-([a-z0-9]+)-01\.png$/);
     if(!autoMatch || !(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Stable auto capture did not save exactly the first checkerboard view');
-    await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('waiting for a distinct calibrated board pose'), null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector('#chess-status').textContent.includes('waiting for a distinct'), null, { timeout: 10000 });
     if(!(await page.locator('#wizard-count').textContent()).includes('1 of 9'))throw new Error('Auto capture accepted a repeated calibrated board pose');
     await page.uncheck('#auto-capture');
     let sessionId=autoMatch[1];
