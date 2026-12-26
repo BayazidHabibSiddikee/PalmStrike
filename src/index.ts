@@ -4026,7 +4026,9 @@ class PalmStrikeScript extends xb.Script {
 
       // AI footwork
       const enemySpeed = this.enemyHitstunTimer > 0 ? 0 : 2.15;
+      const strafe = this.gamePack === 'hand_combat' || this.gamePack === 'wrestling_brawl' ? decision.desiredStrafe : 0;
       this.enemyPos.addScaledVector(toEnemy, -decision.desiredAdvance * enemySpeed * dt);
+      this.enemyPos.addScaledVector(rightVec, strafe * enemySpeed * dt);
       if (decision.state === AIState.DODGE) {
         const side = decision.move === MoveType.DODGE_LEFT ? 1 : -1;
         this.enemyPos.addScaledVector(rightVec, side * 1.25 * dt);
@@ -4046,7 +4048,8 @@ class PalmStrikeScript extends xb.Script {
       } else {
         const p = decision.stateElapsed / decision.stateDuration;
         let anim: typeof this.enemyAnimState = 'idle';
-        if (decision.state === AIState.APPROACH || decision.state === AIState.RETREAT || decision.state === AIState.RECOVER) anim = 'walk';
+        if (decision.state === AIState.APPROACH || decision.state === AIState.RETREAT || decision.state === AIState.RECOVER ||
+            Math.abs(strafe) > 0.02) anim = 'walk';
         else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
         else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
@@ -4056,7 +4059,8 @@ class PalmStrikeScript extends xb.Script {
         }
         this.p2AnimState = anim;
         this.p2AnimP = p;
-        this.p2MoveSpd = Math.abs(decision.desiredAdvance);
+        this.p2MoveSpd = Math.min(1, Math.hypot(decision.desiredAdvance, strafe));
+        this.p2MoveX = -strafe;
         this.p2MoveZ = decision.desiredAdvance;
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);

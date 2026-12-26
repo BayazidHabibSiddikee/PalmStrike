@@ -6,6 +6,7 @@ export interface AIDecision {
   stateDuration: number;
   move: MoveType;
   desiredAdvance: number; // -1 retreat, 0 hold, +1 approach
+  desiredStrafe: number; // lateral footwork, in the opponent's facing frame
   triggerTelegraphAudio?: boolean;
   executeAttack?: MoveType;
   triggerDodge?: MoveType;
@@ -50,6 +51,7 @@ export class CombatAI {
   private reactionSpent = false;
   private parryRemaining = 0;
   private observedWhiffAge: number | null = null;
+  private strafeSide = 1;
 
   // Boss phase tracking
   private phase = 1;
@@ -59,6 +61,7 @@ export class CombatAI {
 
   public setSeed(seed: number): void {
     this.randomState = seed >>> 0 || 0x6d2b79f5;
+    this.strafeSide = this.randomState & 1 ? 1 : -1;
   }
 
   private random(): number {
@@ -89,6 +92,7 @@ export class CombatAI {
     this.reactionSpent = false;
     this.parryRemaining = 0;
     this.observedWhiffAge = null;
+    this.strafeSide = this.randomState & 1 ? 1 : -1;
     if (!preservePlayerRead) {
       this.alternations = 0;
       this.leftBias = 0;
@@ -191,6 +195,7 @@ export class CombatAI {
       stateDuration: this.stateDuration,
       move: MoveType.NONE,
       desiredAdvance: 0,
+      desiredStrafe: 0,
     };
   }
 
@@ -325,7 +330,9 @@ export class CombatAI {
 
     // Stop backing away once the fighters have regained useful spacing.
     if (this.state === AIState.RETREAT && distance >= 1.9) this.stateTimer = this.stateDuration;
+    let decisionBoundary = false;
     if (this.stateTimer >= this.stateDuration) {
+      decisionBoundary = true;
       this.stateTimer = 0;
       this.attackExecuted = false;
 
@@ -446,11 +453,19 @@ export class CombatAI {
       }
     }
 
+    const canStrafe = !isTrainingMode && (this.state === AIState.APPROACH ||
+      this.state === AIState.RETREAT || this.state === AIState.OBSERVE);
+    if (decisionBoundary && canStrafe) this.strafeSide *= -1;
+    const stridePhase = Math.max(0, Math.min(1, this.stateTimer / this.stateDuration));
+    const strafeAmount = this.state === AIState.APPROACH ? 0.32 : this.state === AIState.RETREAT ? 0.24 : 0.2;
+    const desiredStrafe = canStrafe && stridePhase > 0 && stridePhase < 1
+      ? this.strafeSide * strafeAmount * Math.sin(Math.PI * stridePhase) : 0;
     return {
       state: this.state,
       stateElapsed: this.stateTimer,
       stateDuration: Math.max(0.01, this.stateDuration),
       move: this.currentMove,
+      desiredStrafe,
       desiredAdvance:
         this.state === AIState.APPROACH
           ? 1
