@@ -58,6 +58,8 @@ export class CombatAI {
   private phase = 1;
   private bossEnabled = false;
   private bossSpecialCooldown = 8.0;
+  private bossTacticCooldown = 0;
+  private bossLeadLeft = true;
   private randomState = 0x6d2b79f5;
 
   public setSeed(seed: number): void {
@@ -106,6 +108,8 @@ export class CombatAI {
     this.playerBlockTime = 0;
     this.phase = 1;
     this.bossSpecialCooldown = 7.5;
+    this.bossTacticCooldown = 0;
+    this.bossLeadLeft = true;
   }
 
   public getState(): AIState {
@@ -217,6 +221,7 @@ export class CombatAI {
     if (this.observedWhiffAge !== null) this.observedWhiffAge += dt;
     this.patternDecayTimer += dt;
     if (this.bossSpecialCooldown > 0) this.bossSpecialCooldown -= dt;
+    this.bossTacticCooldown = Math.max(0, this.bossTacticCooldown - dt);
 
     if (this.patternDecayTimer >= 1.6) {
       this.patternDecayTimer = 0;
@@ -238,6 +243,7 @@ export class CombatAI {
     if (this.bossEnabled && !isTrainingMode && enemyHpRatio < 0.5 && this.phase === 1) {
       this.phase = 2;
       this.bossSpecialCooldown = 2.0;
+      this.bossTacticCooldown = 0.7;
       bossPhase2Triggered = true;
       // The cinematic interrupts the current action. Never resume an old
       // attack or counter after the presentation has changed the pose.
@@ -277,7 +283,12 @@ export class CombatAI {
           this.parryRemaining = 0.105;
         } else {
           this.state = AIState.DODGE;
-          this.currentMove = this.random() < 0.5 ? MoveType.DODGE_LEFT : MoveType.DODGE_RIGHT;
+          // Repeated observed sides give a directional cue. The opponent's
+          // left is the player's right when they face each other.
+          const readSide = tacticalLevel >= 2 && Math.abs(this.leftBias - this.rightBias) >= 1.5;
+          this.currentMove = readSide && this.lastPlayerAttack === MoveType.LEFT_PUNCH ? MoveType.DODGE_LEFT
+            : readSide && this.lastPlayerAttack === MoveType.RIGHT_PUNCH ? MoveType.DODGE_RIGHT
+              : this.random() < 0.5 ? MoveType.DODGE_LEFT : MoveType.DODGE_RIGHT;
           this.stateDuration = 0.34;
           triggerDodge = this.currentMove;
         }
@@ -408,6 +419,29 @@ export class CombatAI {
           this.stateDuration = 0.85;
           this.bossSpecialCooldown = this.phase === 2 ? 6.5 : 10.0;
           triggerTelegraphAudio = true;
+        } else if (!isTrainingMode && this.bossEnabled && this.phase === 2 && this.bossTacticCooldown <= 0) {
+          // Each boss uses a recognizable, bounded tactic at decision boundaries.
+          // These choices depend only on already observed behavior.
+          this.bossTacticCooldown = 4.5;
+          this.comboAttacksRemaining = 0;
+          if (this.personality === 'measured') {
+            this.state = distance < 2.1 ? AIState.RETREAT : AIState.OBSERVE;
+            this.currentMove = MoveType.NONE;
+            this.stateDuration = 0.48;
+          } else if (this.personality === 'counter') {
+            this.state = AIState.DEFEND;
+            this.currentMove = MoveType.BLOCK;
+            this.stateDuration = 0.62;
+          } else {
+            this.state = AIState.TELEGRAPH;
+            const respondToGuard = this.personality === 'adaptive' && this.playerBlockTime > 0.65;
+            this.currentMove = respondToGuard ? MoveType.HEAVY_STRIKE :
+              this.bossLeadLeft ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
+            this.bossLeadLeft = !this.bossLeadLeft;
+            this.comboAttacksRemaining = this.personality === 'pressure' && tacticalLevel >= 2 ? 1 : 0;
+            this.stateDuration = Math.max(0.46, (respondToGuard ? 0.64 : 0.5) / speedMult);
+            triggerTelegraphAudio = true;
+          }
         } else if (
           this.recentAttacks >= 2.2 &&
           this.random() < (0.22 + tacticalLevel * 0.14) * aggressionMult * personality.defend

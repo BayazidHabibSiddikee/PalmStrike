@@ -35,3 +35,59 @@ test('regular high-difficulty and training opponents do not trigger boss phases'
   assert.equal(training.getPhase(), 1);
   assert.equal(training.update(0.01, 2, 0.2, false, false).bossPhase2Triggered, true);
 });
+
+test('phase-two bosses use distinct, telegraphed personality tactics', () => {
+  for (const personality of ['measured', 'counter', 'pressure', 'adaptive'] as const) {
+    const ai = new CombatAI();
+    ai.reset(3, false, personality, true);
+    ai.setSeed(1234);
+    const phase = ai.update(0.01, 2, 0.49, false, false);
+    assert.equal(phase.bossPhase2Triggered, true);
+    const tactic = ai.update(0.75, 2, 0.49, false, false);
+    assert.equal(tactic.executeAttack, undefined);
+    if (personality === 'measured') {
+      assert.equal(tactic.state, AIState.RETREAT);
+      assert.ok(tactic.desiredAdvance < 0);
+    } else if (personality === 'counter') {
+      assert.equal(tactic.state, AIState.DEFEND);
+      assert.equal(ai.consumeParry(), false);
+    } else {
+      assert.equal(tactic.state, AIState.TELEGRAPH);
+      assert.equal(tactic.triggerTelegraphAudio, true);
+      assert.ok(tactic.stateDuration >= 0.46);
+    }
+  }
+});
+
+test('adaptive phase responds to sustained observed guard with a telegraphed heavy', () => {
+  const ai = new CombatAI();
+  ai.reset(3, false, 'adaptive', true);
+  ai.update(0.01, 2, 0.49, true, false);
+  const tactic = ai.update(0.75, 2, 0.49, true, false);
+  assert.equal(tactic.state, AIState.TELEGRAPH);
+  assert.equal(tactic.move, MoveType.HEAVY_STRIKE);
+  assert.equal(tactic.executeAttack, undefined);
+});
+
+test('phase-two tactics retain visible lead-in across frame-by-frame simulations', () => {
+  for (const personality of ['measured', 'counter', 'pressure', 'adaptive'] as const) {
+    for (const seed of [1, 17, 983]) {
+      const ai = new CombatAI();
+      ai.reset(3, false, personality, true);
+      ai.setSeed(seed);
+      let announced = false;
+      let attacks = 0;
+      for (let frame = 0; frame < 1800; frame++) {
+        if (frame % 100 === 0) ai.recordPlayerMove(frame % 200 ? MoveType.RIGHT_PUNCH : MoveType.LEFT_PUNCH);
+        const decision = ai.update(1 / 60, 2, 0.45, frame % 240 < 70, false);
+        if (decision.state === AIState.TELEGRAPH || decision.state === AIState.SPECIAL) announced = true;
+        if (decision.executeAttack) {
+          assert.ok(announced, personality + ' must announce every attack');
+          announced = false;
+          attacks++;
+        }
+      }
+      assert.ok(attacks > 0, personality + ' must continue participating');
+    }
+  }
+});
