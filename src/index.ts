@@ -1,4 +1,4 @@
-import { nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, type RoundOutcome } from './game/roundOutcome.ts';
+import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
@@ -156,6 +156,9 @@ class PalmStrikeScript extends xb.Script {
   private pausedFrom = GamePhase.PLAYING;
   private roundTransitionTimer = 0;
   private pendingRoundWinner: RoundOutcome | null = null;
+  private pendingMatchVictory: boolean | null = null;
+  private pendingRoundTimedOut = false;
+  private matchEndedByTime = false;
   private roundTimer = ROUND_DURATION_SECONDS;
   private comboCount = 0;
   private comboTimer = 0;
@@ -1553,6 +1556,9 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRounds = 0;
     this.roundBanner = '';
     this.pendingRoundWinner = null;
+    this.pendingMatchVictory = null;
+    this.pendingRoundTimedOut = false;
+    this.matchEndedByTime = false;
     this.score = this.mode === 'arcade' ? this.save.arcadeRun?.score ?? 0 : 0;
     this.hitsLanded = 0;
     this.hitsBlocked = 0;
@@ -2874,8 +2880,9 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private finishRound(winner: RoundOutcome): void {
+  private finishRound(winner: RoundOutcome, timedOut = false): void {
     if (this.phase !== GamePhase.PLAYING) return;
+    this.pendingRoundTimedOut = timedOut;
     if (winner === 'draw') {
       this.pendingRoundWinner = 'draw';
       this.roundBanner = 'DRAW · REPLAY ROUND';
@@ -2886,18 +2893,19 @@ class PalmStrikeScript extends xb.Script {
       this.pushHud();
       return;
     }
-    this.sound.playKo();
+    if (timedOut) this.sound.playGong(false);
+    else this.sound.playKo();
     this.enemyTelegraphKind = 'none';
     this.camZoomBoost = Math.max(this.camZoomBoost, 8.0);
     const koPos = winner === 'p1' ? this.enemyPos : this.playerPos;
     this.replayRecorder.pushEvent({
-      kind: 'ko',
+      kind: timedOut ? 'gong' : 'ko',
       x: koPos.x,
       y: 1.25,
       z: koPos.z,
-      text: 'K.O.!',
+      text: timedOut ? 'TIME' : 'K.O.!',
       color: 0xffd166,
-      callout: winner === 'p1' ? 'K.O.!' : 'DOWN!',
+      callout: timedOut ? 'TIME UP' : winner === 'p1' ? 'K.O.!' : 'DOWN!',
     });
     const result = resolveLocalRound({ p1: this.playerRounds, p2: this.enemyRounds }, winner, ROUNDS_TO_WIN);
     this.playerRounds = result.score.p1;
@@ -2907,6 +2915,20 @@ class PalmStrikeScript extends xb.Script {
       this.enemyAnimProgress = 0;
     } else {
       this.playerKoProgress = 0;
+    }
+
+    if (result.matchWinner && this.mode !== 'online') {
+      this.pendingRoundWinner = winner;
+      this.pendingMatchVictory = result.matchWinner === 'p1';
+      this.roundBanner = timedOut
+        ? (this.mode === 'versus' ? `TIME · ${winner === 'p1' ? 'P1' : 'P2'} WINS` : `TIME · ${winner === 'p1' ? 'VICTORY' : 'DEFEAT'}`)
+        : this.mode === 'versus'
+        ? (winner === 'p1' ? 'P1 WINS · K.O.!' : 'P2 WINS · K.O.!')
+        : winner === 'p1' ? 'K.O.! · MATCH' : 'DOWN! · MATCH';
+      this.roundTransitionTimer = FINAL_KO_SECONDS;
+      this.phase = GamePhase.ROUND_TRANSITION;
+      this.pushHud();
+      return;
     }
 
     if (result.matchWinner === 'p1') {
@@ -2919,7 +2941,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     this.pendingRoundWinner = winner;
-    this.roundBanner =
+    this.roundBanner = timedOut ? 'TIME · ROUND DECIDED' :
       this.mode === 'versus'
         ? winner === 'p1'
           ? 'P1 K.O.!'
@@ -3542,7 +3564,7 @@ class PalmStrikeScript extends xb.Script {
         const slowScale = Math.min(0.58, 0.26 + this.victoryTime * 0.14);
         worldDt = dt * slowScale;
         this.enemyAnimProgress = Math.min(1, this.enemyAnimProgress + worldDt * 2.1);
-        this.enemyRig.setMoveState('ko', this.enemyAnimProgress, 0);
+        this.enemyRig.setMoveState(this.matchEndedByTime ? 'idle' : 'ko', this.enemyAnimProgress, 0);
         this.playerRig.setMoveState('victory', 0, 0);
         this.playerRig.setChiAura(1.0);
 
@@ -3553,7 +3575,7 @@ class PalmStrikeScript extends xb.Script {
         }
       } else if (this.phase === GamePhase.DEFEAT) {
         this.playerKoProgress = Math.min(1, this.playerKoProgress + dt * 2.2);
-        this.playerRig.setMoveState('ko', this.playerKoProgress, 0);
+        this.playerRig.setMoveState(this.matchEndedByTime ? 'idle' : 'ko', this.playerKoProgress, 0);
         this.enemyRig.setMoveState('victory', 0, 0);
       }
       this.playerRig.update(worldDt);
@@ -3585,11 +3607,10 @@ class PalmStrikeScript extends xb.Script {
       this.roundTransitionTimer -= dt;
       const draw = this.pendingRoundWinner === 'draw';
       const playerWon = this.pendingRoundWinner === 'p1';
-      const standing = this.roundTransitionTimer <= 0.72;
-      const state = draw ? 'idle' : standing ? 'get_up' : 'ko';
-      const progress = standing
-        ? Math.min(1, 1 - this.roundTransitionTimer / 0.72)
-        : Math.min(1, (1.75 - this.roundTransitionTimer) / 0.88);
+      const pose = roundTransitionPose(this.roundTransitionTimer, this.pendingMatchVictory !== null, this.pendingRoundTimedOut);
+      const standing = pose.state === 'get_up' || this.pendingRoundTimedOut;
+      const state = draw ? 'idle' : pose.state;
+      const progress = pose.progress;
       this.p1AnimState = draw || playerWon ? 'idle' : state;
       this.p2AnimState = draw ? 'idle' : playerWon ? state : 'idle';
       this.p1AnimP = playerWon ? 0 : progress;
@@ -3603,9 +3624,22 @@ class PalmStrikeScript extends xb.Script {
       this.updateCamera(dt);
       this.captureReplayFrame(dt);
       if (this.roundTransitionTimer <= 0) {
+        if (this.pendingMatchVictory !== null) {
+          const victory = this.pendingMatchVictory;
+          this.pendingMatchVictory = null;
+          this.pendingRoundWinner = null;
+          this.matchEndedByTime = this.pendingRoundTimedOut;
+          this.pendingRoundTimedOut = false;
+          this.roundBanner = '';
+          if (victory) this.enemyAnimProgress = 1;
+          else this.playerKoProgress = 1;
+          this.finishMatch(victory);
+          return;
+        }
         this.roundNumber = nextLocalRoundNumber(this.roundNumber, this.pendingRoundWinner ?? 'draw');
         this.roundBanner = '';
         this.pendingRoundWinner = null;
+        this.pendingRoundTimedOut = false;
         this.phase = GamePhase.PLAYING;
         this.resetRoundState(true);
         this.sound.playGong(true);
@@ -3663,7 +3697,7 @@ class PalmStrikeScript extends xb.Script {
           const outcome = this.mode === 'online'
             ? this.playerHp >= this.enemyHp ? 'p1' : 'p2'
             : roundTimeoutOutcome(this.playerHp, PLAYER_MAX_HP, this.enemyHp, this.enemyMaxHp);
-          this.finishRound(outcome);
+          this.finishRound(outcome, this.mode !== 'online');
           return;
         }
       }

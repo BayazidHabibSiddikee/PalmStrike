@@ -5,6 +5,21 @@ export interface RoundScore {
   p2: number;
 }
 
+export const FINAL_KO_SECONDS = 1.2;
+
+/** The last knockout stays down. Ordinary rounds include a recovery pose. */
+export function roundTransitionPose(remaining: number, final: boolean, timedOut = false) {
+  if (timedOut) return { state: 'idle' as const, progress: 0 };
+  if (final) {
+    return { state: 'ko' as const, progress: Math.max(0, Math.min(1, 1 - remaining / FINAL_KO_SECONDS)) };
+  }
+  const standing = remaining <= 0.72;
+  return {
+    state: standing ? 'get_up' as const : 'ko' as const,
+    progress: Math.max(0, Math.min(1, standing ? 1 - remaining / 0.72 : (1.75 - remaining) / 0.88)),
+  };
+}
+
 /** Resolve one round without advancing the displayed round until its transition ends. */
 export function resolveLocalRound(score: RoundScore, outcome: RoundOutcome, winsRequired: number) {
   const next = {
