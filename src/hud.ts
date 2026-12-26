@@ -43,6 +43,7 @@ export interface VoiceChatUiState {
   status: 'off' | 'connecting' | 'live' | 'error';
   joined: boolean;
   muted: boolean;
+  playbackBlocked: boolean;
   participants: number;
   message: string;
 }
@@ -66,6 +67,7 @@ export interface HudCallbacks {
   onVisualComfortChange: (value: VisualComfort) => void;
   onToggleVoiceChat: () => void;
   onLeaveVoiceChat: () => void;
+  onEnableVoicePlayback: () => void;
   getVoiceChatState: () => VoiceChatUiState;
   onToggleMute: () => void;
   onSfxVolumeChange: (val: number) => void;
@@ -349,6 +351,7 @@ export class GameHUD {
   private voiceControlEl!: HTMLDivElement;
   private voiceMicBtn!: HTMLButtonElement;
   private voiceLeaveBtn!: HTMLButtonElement;
+  private voicePlaybackBtn!: HTMLButtonElement;
   private voiceStatusEl!: HTMLSpanElement;
   private dockStyleBtns = new Map<FighterStyleId, HTMLButtonElement>();
   private dockArenaBtns = new Map<ArenaId, HTMLButtonElement>();
@@ -799,6 +802,7 @@ export class GameHUD {
       <div id="ps-voice-control" class="ps-voice-control hidden" role="group" aria-label="Room voice chat">
         <span id="ps-voice-status" class="ps-voice-status" role="status" aria-live="polite">VOICE OFF</span>
         <button class="ps-dock-btn" id="ps-voice-mic" type="button" aria-label="Join room voice">Join Voice</button>
+        <button class="ps-dock-btn" id="ps-voice-playback" type="button" hidden>Enable audio</button>
         <button class="ps-dock-btn" id="ps-voice-leave" type="button" aria-label="Leave room voice" hidden>Leave</button>
       </div>
       <div class="ps-popup-layer" id="ps-popup-layer"></div>
@@ -1000,6 +1004,8 @@ export class GameHUD {
     this.voiceControlEl = this.hudLayerEl.querySelector('#ps-voice-control')!;
     this.voiceMicBtn = this.hudLayerEl.querySelector('#ps-voice-mic')!;
     this.voiceLeaveBtn = this.hudLayerEl.querySelector('#ps-voice-leave')!;
+    this.voicePlaybackBtn = this.hudLayerEl.querySelector('#ps-voice-playback')!;
+    this.voicePlaybackBtn.addEventListener('click', () => this.callbacks.onEnableVoicePlayback());
     this.voiceStatusEl = this.hudLayerEl.querySelector('#ps-voice-status')!;
     this.voiceMicBtn.addEventListener('click', () => this.callbacks.onToggleVoiceChat());
     this.voiceLeaveBtn.addEventListener('click', () => this.callbacks.onLeaveVoiceChat());
@@ -2357,6 +2363,7 @@ export class GameHUD {
           : voice.muted ? 'Unmute microphone' : 'Mute microphone',
     );
     this.voiceLeaveBtn.hidden = !voice.joined && voice.status !== 'connecting';
+    this.voicePlaybackBtn.hidden = !voice.joined || !voice.playbackBlocked;
     this.voiceLeaveBtn.textContent = voice.status === 'connecting' ? 'Cancel' : 'Leave';
     this.voiceStatusEl.textContent = voice.joined
       ? 'VOICE LIVE · ' + voice.participants

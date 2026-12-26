@@ -6,6 +6,7 @@ export interface VoiceChatState {
   status: VoiceChatStatus;
   joined: boolean;
   muted: boolean;
+  playbackBlocked: boolean;
   participants: number;
   message: string;
 }
@@ -80,11 +81,13 @@ export class RoomVoiceChat {
   private closingRequest: Promise<void> = Promise.resolve();
   private subscribedPublishers = new Set<string>();
   private remoteAudio = new Map<string, HTMLAudioElement>();
+  private blockedAudio = new Set<HTMLAudioElement>();
   private trackOwnersByMid = new Map<string, { publisherSessionId: string; playerId: string; name: string }>();
   private state: VoiceChatState = {
     status: 'off',
     joined: false,
     muted: false,
+    playbackBlocked: false,
     participants: 0,
     message: 'Voice off',
   };
@@ -241,14 +244,33 @@ export class RoomVoiceChat {
     // The next deliberate tap also retries remote audio playback when a browser
     // initially blocks autoplay for a late-arriving WebRTC track.
     if (this.localTrack.enabled) {
-      for (const audio of this.remoteAudio.values()) {
-        void audio.play().catch(() => undefined);
-      }
+      this.enablePlayback();
     }
     this.setState({
       muted: !this.localTrack.enabled,
       message: this.localTrack.enabled ? 'Voice live' : 'Microphone muted',
     });
+  }
+
+  /** Retry remote audio directly in a user gesture to satisfy autoplay policies. */
+  public enablePlayback(): void {
+    for (const audio of this.blockedAudio) this.playRemoteAudio(audio);
+  }
+
+  private playRemoteAudio(audio: HTMLAudioElement): void {
+    const generation = this.generation;
+    void audio.play().then(() => {
+      if (generation !== this.generation) return;
+      if (this.blockedAudio.delete(audio)) this.setState({ playbackBlocked: this.blockedAudio.size > 0 });
+    }).catch(() => {
+      if (generation !== this.generation || !Array.from(this.remoteAudio.values()).includes(audio)) return;
+      this.blockedAudio.add(audio);
+      this.setState({ playbackBlocked: true });
+    });
+  }
+
+  private forgetAudio(audio: HTMLAudioElement): void {
+    if (this.blockedAudio.delete(audio)) this.setState({ playbackBlocked: this.blockedAudio.size > 0 });
   }
 
   public async leave(): Promise<void> {
@@ -297,6 +319,7 @@ export class RoomVoiceChat {
           const audio = this.remoteAudio.get(sessionId);
           audio?.pause();
           if (audio) {
+            this.forgetAudio(audio);
             audio.srcObject = null;
             audio.remove();
             this.remoteAudio.delete(sessionId);
@@ -382,27 +405,26 @@ export class RoomVoiceChat {
     const mid = event.transceiver.mid;
     const owner = mid ? this.trackOwnersByMid.get(mid) : undefined;
     const key = owner?.publisherSessionId || (mid ? 'voice-' + mid : 'voice-' + crypto.randomUUID());
-    const existing = this.remoteAudio.get(key);
-    if (existing) {
-      existing.srcObject = new MediaStream([event.track]);
-      void existing.play().catch(() => undefined);
-      return;
+    let audio = this.remoteAudio.get(key);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.autoplay = true;
+      audio.setAttribute('playsinline', '');
+      audio.preload = 'none';
+      audio.setAttribute('aria-label', 'Voice from ' + (owner?.name ?? 'Opponent'));
+      document.body.appendChild(audio);
+      this.remoteAudio.set(key, audio);
     }
-    const audio = document.createElement('audio');
-    audio.autoplay = true;
-    audio.setAttribute('playsinline', '');
-    audio.preload = 'none';
-    audio.setAttribute('aria-label', 'Voice from ' + (owner?.name ?? 'Opponent'));
-    audio.srcObject = new MediaStream([event.track]);
-    document.body.appendChild(audio);
-    this.remoteAudio.set(key, audio);
-    void audio.play().catch(() => {
-      this.setState({ message: 'Voice connected. Tap Unmute or enable audio playback.' });
-    });
+    const stream = new MediaStream([event.track]);
+    audio.srcObject = stream;
+    this.playRemoteAudio(audio);
+    const currentAudio = audio;
     event.track.addEventListener('ended', () => {
-      audio.pause();
-      audio.srcObject = null;
-      audio.remove();
+      if (currentAudio.srcObject !== stream) return;
+      this.forgetAudio(currentAudio);
+      currentAudio.pause();
+      currentAudio.srcObject = null;
+      currentAudio.remove();
       this.remoteAudio.delete(key);
     }, { once: true });
   }
@@ -489,6 +511,8 @@ export class RoomVoiceChat {
       audio.remove();
     }
     this.remoteAudio.clear();
+    this.blockedAudio.clear();
+    this.state = { ...this.state, playbackBlocked: false };
     this.trackOwnersByMid.clear();
     this.subscribedPublishers.clear();
     for (const track of this.localStream?.getTracks() ?? []) track.stop();

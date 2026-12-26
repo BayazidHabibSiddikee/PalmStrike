@@ -639,6 +639,7 @@ class PalmStrikeScript extends xb.Script {
       onLeaveVoiceChat: () => {
         void this.voiceChat.leave();
       },
+      onEnableVoicePlayback: () => this.voiceChat.enablePlayback(),
       getVoiceChatState: () => this.voiceChat.getState(),
       onToggleMute: () => {
         this.sound.unlock();
