@@ -1,5 +1,7 @@
 # Verified progress
 
+- 2026-12-26 added the model-agnostic optional weapon inference boundary in `src/input/weaponInference.ts`. It lazy-loads injected providers, validates and bounds normalized sword candidates, serializes frames (including simultaneous first-load calls), reports latency, aborts on dispose, releases late models, and falls back to marker observations on unavailable/error paths. Candidate detections do not select equipment. Focused tests pass 8/8; full suite passes 408/408; lint, production build, bundle budget, Worker syntax and diff checks pass. No model, dataset or local training was introduced.
+
 - 2026-12-26 calibration UI wording now labels live translation, tilt and reprojection output as an “experimental planar calibrated pose estimate” and states that planar ambiguity remains unresolved. The rebuilt production camera-workbench Chromium replay smoke passed with this status path; calibration tests passed 14/14, lint, build and bundle budget passed. This clarifies the experimental result and does not resolve planar ambiguity or establish physical-camera accuracy.
 
 - 2026-12-26 production browser follow-up: mobile menu navigation passed Chromium at 320×568, 375×667 and 680×900, covering focus targets, tabs, touch-target bounds and horizontal overflow. The camera workbench synthetic checkerboard capture, explicit recording and replay smoke also passed against the production server. Playwright was installed only under `/dev/shm`; no project dependency changed. Replay evidence does not establish physical-camera calibration accuracy.

@@ -25,6 +25,12 @@ Do not bundle a generic pretrained detector as the weapon recognizer. The reposi
 
 The cited model latency, COCO accuracy and class labels do not establish sword detection accuracy, orientation estimation, markerless weapon identity, or the 60 FPS target. No markerless model was added and no accuracy claim is made.
 
+## Browser inference boundary
+
+`src/input/weaponInference.ts` defines a model-agnostic, lazy browser inference boundary for the two registered sword classes. An adapter must provide a model ID, asynchronous detection and disposal. The boundary validates normalized boxes, class IDs and finite confidence; applies a configurable confidence floor and bounded detection count; serializes frames; reports inference latency; and falls back to the existing printed-marker observations on load errors, timeouts, invalid output, inference errors or disposal. Late model loads are disposed and session cancellation does not wait for a model timeout.
+
+Returned markerless detections are explicitly **candidates**, not equipment or combat decisions. This boundary is not wired to a fabricated or unverified model. A future adapter must pass the held-out dataset, licensing, browser compatibility, latency and device evaluation gates below before it may affect local weapon selection; multiplayer equipment remains server-authoritative.
+
 ## Requirements before model integration
 
 1. Collect and label rights-cleared webcam frames containing the supplied sword models and visually similar negatives. Include handed use, orientation, distance, perspective, backgrounds, lighting, motion blur, partial occlusion and empty-hand frames.
