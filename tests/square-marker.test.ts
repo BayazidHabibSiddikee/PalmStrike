@@ -140,6 +140,27 @@ test('detectAll returns two separated markers without modifying the frame',()=>{
   assert.deepEqual(rgba,before);
 });
 
+test('limited marker results prefer an exact payload over a larger one-bit-error decode',()=>{
+  const rgba=new Uint8ClampedArray(320*240*4);
+  for(let i=0;i<rgba.length;i+=4)rgba[i]=rgba[i+1]=rgba[i+2]=235,rgba[i+3]=255;
+  const uncertain=frame('chevalier_sword');
+  // Flip the top-left payload cell so the larger marker remains accepted with one error.
+  for(let y=80;y<100;y++)for(let x=120;x<140;x++){const i=(y*320+x)*4;uncertain[i]=uncertain[i+1]=uncertain[i+2]=235;}
+  const exact=frame('soulsucker_sword');
+  const place=(source:Uint8ClampedArray,left:number,top:number,size:number)=>{
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const sx=100+Math.min(119,Math.floor(x*120/size)),sy=60+Math.min(119,Math.floor(y*120/size));
+      const from=(sy*320+sx)*4,to=((top+y)*320+left+x)*4;
+      rgba[to]=source[from];rgba[to+1]=source[from+1];rgba[to+2]=source[from+2];rgba[to+3]=255;
+    }
+  };
+  place(uncertain,20,50,140);place(exact,220,90,80);
+  const results=new SquareMarkerDetector().detectAll(rgba,2);
+  assert.equal(results.length,2,JSON.stringify(results.map(marker=>({id:marker.weaponId,errors:marker.errors,corners:marker.corners}))));
+  assert.ok(results.some(marker=>marker.weaponId==='chevalier_sword'&&marker.errors===1),'larger marker should remain an accepted lower-certainty candidate: '+JSON.stringify(results.map(marker=>({id:marker.weaponId,errors:marker.errors}))));
+  assert.equal(new SquareMarkerDetector().detectAll(rgba,1)[0]?.weaponId,'soulsucker_sword','result limit should retain the exact identity');
+});
+
 test('square landmarks recover a tilted metric plane through radial and tangential lens distortion',()=>{
   const calibration={width:320,height:240,fx:600,fy:605,cx:160,cy:120,k1:-0.12,k2:0.03,p1:0.001,p2:-0.002,k3:0.004};
   const ay=0.35,ax=0.2, cy=Math.cos(ay),sy=Math.sin(ay),cx=Math.cos(ax),sx=Math.sin(ax);

@@ -79,7 +79,7 @@ export class SquareMarkerDetector {
   detect(rgba:Uint8ClampedArray):SquareMarker | null {
     return this.detectAll(rgba,1)[0]??null;
   }
-  /** Find separated coded components, ordered by image area. */
+  /** Find separated coded components, ordered by payload certainty then image area. */
   detectAll(rgba:Uint8ClampedArray,maxMarkers=2):SquareMarker[] {
     const {width:w,height:h,gray,visited,queue}=this,o=this.options;
     const limit=Number.isFinite(maxMarkers)?Math.max(0,Math.min(8,Math.floor(maxMarkers))):0;
@@ -177,7 +177,7 @@ export class SquareMarkerDetector {
           chosen.push(candidates.splice(best,1)[0]);
         }
         winner.posePoints=chosen.map(({u,v,point})=>({objectX:(u-0.5)*0.072,objectY:(v-0.5)*0.072,pixelX:point.x,pixelY:point.y}));
-        found.push({marker:winner,area});found.sort((a,b)=>b.area-a.area);if(found.length>limit)found.pop();
+        found.push({marker:winner,area});found.sort((a,b)=>a.marker.errors-b.marker.errors||b.area-a.area);if(found.length>limit)found.pop();
       }
     }
     return found.map(item=>item.marker);
