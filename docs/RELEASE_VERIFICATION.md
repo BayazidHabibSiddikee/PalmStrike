@@ -1,5 +1,10 @@
 # Release verification
 
+The production Chromium checks `check-keyboard-browser.cjs` and
+`check-keyboard-online-browser.cjs` verified camera-free training and
+authoritative duel movement on localhost. The online check used one rendered
+client and one WebSocket peer.
+
 ## Two-browser online duel check
 
 `scripts/check-duel-browser.cjs` passed against the local production server.
