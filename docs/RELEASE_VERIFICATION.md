@@ -55,3 +55,12 @@ transition under software rendering, then exercised timed victory and
 knockout defeat with deterministic simulation steps. It injects outcomes
 in the test browser and does not validate physical gestures or hit detection.
 The test handle is inserted into the browser's development response only.
+
+## Static scene and adaptive resolution verification
+
+At `2192e60`, lint, 297 tests, the production build, bundle budget and
+Worker syntax passed. The shipped village dojo batches 195 source meshes
+into nine material groups. A geometry test compares world-space vertices
+and normals before and after batching. Production Chromium camera startup
+also passed. These checks establish geometry preservation and reduced
+mesh count. Representative-device frame rates remain unmeasured.
