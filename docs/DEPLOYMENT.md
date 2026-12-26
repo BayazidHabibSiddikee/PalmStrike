@@ -48,7 +48,8 @@ npm --prefix cloudflare run dev -- --host 127.0.0.1 --port 4198
 
 With the local dev server running, run `node scripts/check-local-cloudflare.mjs`
 from the repository root. Local development can run without voice secrets.
-The check exercises health, rate-limit bindings and a two-client room join.
+The check exercises health, rate-limit bindings, a duel join and 4v4 movement
+replication across eight local protocol clients.
 
 The dry run builds and checks the Worker without uploading it. For an
 authorized staging deployment, first verify that the Worker name and rate-limit

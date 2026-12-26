@@ -262,6 +262,6 @@ motion pack, and omitted all five pending assets. Staging now makes the
 output directory traversable by a separate static-server user on POSIX.
 
 The isolated Cloudflare staging configuration passed a CLI dry run and a
-local Worker smoke test. The local runtime reported bound rate limits and
-accepted a two-client room join. Voice secrets were absent in the local
+local Worker smoke test. The local runtime reported bound rate limits, accepted
+a duel join and replicated 4v4 movement to eight protocol clients. Voice secrets were absent in the local
 check. No Cloudflare deployment was performed.

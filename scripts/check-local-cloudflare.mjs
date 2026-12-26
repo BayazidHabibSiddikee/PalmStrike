@@ -21,24 +21,60 @@ function connect(params) {
     url.search = new URLSearchParams(params);
     const socket = new WebSocket(url);
     sockets.push(socket);
-    let id = '', state;
+    const client = { id: '', state: null, socket };
     const timer = setTimeout(() => reject(new Error('Local room connection timed out.')), 15000);
     socket.once('error', error => { clearTimeout(timer); reject(error); });
     socket.on('message', data => {
       const message = JSON.parse(data.toString());
-      if (message.type === 'joined') id = message.selfId;
-      if (message.type === 'room_state') state = message;
-      if (id && state) { clearTimeout(timer); resolve({ id, state }); }
+      if (message.type === 'joined') client.id = message.selfId;
+      if (message.type === 'room_state') client.state = message;
+      if (client.id && client.state) { clearTimeout(timer); resolve(client); }
     });
   });
 }
+
+async function until(check, description) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('Timed out waiting for ' + description);
+}
+
 try {
   const host = await connect({ action: 'create', mode: '1v1', gamePack: 'hand_combat', name: 'Local Host', styleId: 'boxing' });
   const code = host.state.code || host.state.roomCode;
   assert.ok(code);
   const guest = await connect({ action: 'join', mode: '1v1', gamePack: 'hand_combat', room: code, name: 'Local Guest', styleId: 'boxing' });
   assert.notEqual(host.id, guest.id);
-  console.log('Local Cloudflare health, rate-limit bindings and two-client room join passed.');
+  const teamHost = await connect({ action: 'create', mode: '4v4', gamePack: 'hand_combat', name: 'Team Host', styleId: 'boxing' });
+  const teamCode = teamHost.state.code || teamHost.state.roomCode;
+  assert.ok(teamCode);
+  const team = [teamHost];
+  for (let i = 1; i < 8; i++) {
+    const peer = await connect({ action: 'join', mode: '4v4', gamePack: 'hand_combat',
+      room: teamCode, name: 'Team ' + i, styleId: 'boxing' });
+    team.push(peer);
+    peer.socket.send(JSON.stringify({ type: 'ready', ready: true }));
+  }
+  await until(() => teamHost.state.fighters.length === 8 &&
+    teamHost.state.fighters.filter(f => f.id !== teamHost.id).every(f => f.ready), 'team readiness');
+  teamHost.socket.send(JSON.stringify({ type: 'start_match' }));
+  await until(() => team.every(peer => peer.state?.phase === 'fighting'), '4v4 start');
+  for (const peer of team) {
+    assert.equal(peer.state.fighters.filter(f => f.team === 'red').length, 4);
+    assert.equal(peer.state.fighters.filter(f => f.team === 'blue').length, 4);
+  }
+  const mover = team[1];
+  const start = mover.state.fighters.find(f => f.id === mover.id);
+  assert.ok(start);
+  mover.socket.send(JSON.stringify({ type: 'input', moveX: 1, moveZ: 0, action: 'none', pressed: false }));
+  await until(() => team.every(peer => {
+    const fighter = peer.state.fighters.find(f => f.id === mover.id);
+    return fighter && Math.hypot(fighter.x - start.x, fighter.z - start.z) > 0.2;
+  }), '4v4 movement replication');
+  console.log('Local Cloudflare health, rate limits, duel join and 4v4 replication passed.');
 } finally {
   for (const socket of sockets) socket.terminate();
 }
