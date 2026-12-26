@@ -51,9 +51,13 @@ export function trackedHandToVrmTarget(
 ): VrmHandTarget {
   const baseX = side === 'left' ? 0.16 : -0.17;
   const x = baseX + (0.5 - hand.position.x) * 0.55;
+  const z = clamp(0.35 + hand.position.z * 0.9, 0.18, 0.72);
+  // Allow a hand to cross the midline when it is forward of the torso.
+  // Keep the same anatomical limb throughout the movement.
+  const midlineLimit = 0.04 - 0.17 * clamp((z - 0.18) / 0.17, 0, 1);
   return {
-    x: side === 'left' ? clamp(x, 0.04, 0.48) : clamp(x, -0.48, -0.04),
+    x: side === 'left' ? clamp(x, midlineLimit, 0.48) : clamp(x, -0.48, -midlineLimit),
     y: clamp(0.5 + (0.5 - hand.position.y) * 0.62, 0.12, 0.84),
-    z: clamp(0.35 + hand.position.z * 0.9, 0.18, 0.72),
+    z,
   };
 }
