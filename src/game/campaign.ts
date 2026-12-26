@@ -54,8 +54,12 @@ export function readCheckpoint(value: unknown): ArcadeCheckpoint | null {
   const run = value as ArcadeCheckpoint;
   if (!Number.isInteger(run.seed) || run.seed < 0 || run.seed > 0xffffffff ||
       !Number.isInteger(run.stage) || run.stage < 1 || run.stage > ARENA_ORDER.length ||
-      !Number.isFinite(run.score) || run.score < 0 || !DIFFICULTY_ORDER.includes(run.difficulty)) return null;
-  const { seed, stage, score, difficulty } = run;
+      !Number.isFinite(run.score) || run.score < 0 || !Number.isSafeInteger(Math.round(run.score)) ||
+      !DIFFICULTY_ORDER.includes(run.difficulty)) return null;
+  // Older or externally edited saves can contain fractional scores. Normalize
+  // them before resuming so the next stage can record an integer result.
+  const { seed, stage, difficulty } = run;
+  const score = Math.round(run.score);
   const checkpoint: ArcadeCheckpoint = { seed, stage, score, difficulty };
   if (run.playerWeapon && WEAPON_ORDER.includes(run.playerWeapon)) checkpoint.playerWeapon = run.playerWeapon;
   const results = readResults(run.results, stage);
