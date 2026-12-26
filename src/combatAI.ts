@@ -31,7 +31,7 @@ const PERSONALITY_TUNING: Record<CombatPersonality, {
 };
 
 // World units. Tune with scripts/tune-footwork.mjs against the local strike limits.
-export const FOOTWORK = { entry: 2, plant: 1.38, speed: 1 };
+export const FOOTWORK = { entry: 2.1, plant: 1.38, speed: 1 };
 
 export function handReach(move: MoveType): number {
   if (move === MoveType.HEAVY_STRIKE) return 1.69;

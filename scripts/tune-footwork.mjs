@@ -44,7 +44,7 @@ export function score(start, Controller=CombatAI) {
 if(import.meta.main) {
   const original={...FOOTWORK};
   const candidates=[];
-  for(const entry of [2,2.05,2.15])
+  for(const entry of [2.1,2.15,2.2])
     for(const plant of [1.35,1.38,1.42])
       for(const speed of [0.65,0.85,1]) {
         Object.assign(FOOTWORK,{entry,plant,speed});
