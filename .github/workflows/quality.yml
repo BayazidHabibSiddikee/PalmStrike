@@ -82,6 +82,30 @@ jobs:
       - name: Validate weapon dataset image decoding
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-weapon-dataset-images.cjs --self-test
 
+      - name: Smoke-test replay seek cancellation recovery
+        run: |
+          ./node_modules/.bin/vite --host 127.0.0.1 --port 4190 --strictPort > /tmp/palmstrike-replay-vite.log 2>&1 &
+          vite_pid=$!
+          trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4190/src/game/replaySeekControl.ts > /dev/null; then
+              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-replay-seek-browser.cjs
+              exit 0
+            fi
+
+            if ! kill -0 "$vite_pid" 2>/dev/null; then
+              cat /tmp/palmstrike-replay-vite.log
+              exit 1
+            fi
+
+            sleep 1
+          done
+
+          cat /tmp/palmstrike-replay-vite.log
+          echo "Replay test server did not become ready."
+          exit 1
+
       - name: Smoke-test production server and Sword Duel in Chromium
         run: |
           PORT=4173 bun run start > /tmp/palmstrike-server.log 2>&1 &

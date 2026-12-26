@@ -59,7 +59,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [ ] Improve planar pose ambiguity handling and validate calibrated weapon control against physical camera recordings; keep combat hit validation and multiplayer equipment server-authoritative.
 - [x] Reject crossed or nearly degenerate marker perimeters and use eight internal code-cell landmarks in addition to four outer corners. Deterministic leave-one/leave-two consensus rejects one or two corrupted inner landmarks and recovers 11/12 or 10/12 points; more outliers and planar ambiguity remain open.
 - [x] Add a local camera workbench with explicit recording, video replay, marker overlay and basic detector metrics export.
-- [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop.
+- [x] Add local replay seeking, play/pause, frame stepping and adjustable playback speed; process each paused seek once so detector overlays and metrics update without a continuous paused render loop. CI also exercises slider release outside the control, pointer cancellation and keyboard seeking in Chromium.
 - [x] Add optional hand skeletons to the workbench using the bundled hand model and anatomical side mapping.
 - [x] Show bounded local per-marker raw and filtered position/orientation, heuristic detector-confidence plots, reprojection RMS, and raw-to-filter residual graphs; include pose samples in explicit JSON export.
 - [x] Add bounded detection-latency and workbench processed/display/video-callback FPS histories with separate stage labels and explicit JSON export.
