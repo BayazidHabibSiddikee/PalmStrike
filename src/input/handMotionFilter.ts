@@ -26,7 +26,7 @@ export class HandMotionFilter {
   miss(side: AnatomicalHandSide, time: number): void {
     const hand = this.hands.get(side);
     if (!hand) return;
-    if (time - hand.time > 600 || time < hand.time) {
+    if (time < hand.time) {
       this.hands.delete(side);
       return;
     }
@@ -41,11 +41,12 @@ export class HandMotionFilter {
     }
     const old = this.hands.get(side);
     const elapsed = old ? (time - old.time) / 1000 : 0;
-    if (!old || elapsed <= 0 || elapsed > 0.6) {
+    if (!old || elapsed < 0) {
       const initial = { position: { ...raw }, velocity: zero(), raw: { ...raw }, time, missing: !trusted };
       this.hands.set(side, initial);
       return { position: { ...initial.position }, velocity: zero() };
     }
+    if (elapsed === 0) return { position: { ...old.position }, velocity: zero() };
 
     // A gap cannot establish a strike velocity. Reacquisition uses a bounded
     // visual step even when the hand reappears far from its previous position.

@@ -29,16 +29,31 @@ test('a lost hand reacquires with a bounded visual step and no fabricated veloci
   assert.ok(next.velocity.x > 0 && next.velocity.x < 1);
 });
 
-test('long gaps, invalid samples and reset cannot carry stale velocity', () => {
+test('long gaps and invalid samples reacquire smoothly without stale velocity', () => {
   const filter = new HandMotionFilter();
   filter.update('right', point(0.1), 0);
   filter.update('right', point(0.2), 50);
   assert.equal(filter.update('right', point(NaN), 100), null);
   const resumed = filter.update('right', point(0.8), 800)!;
-  assert.equal(resumed.position.x, 0.8);
+  assert.ok(resumed.position.x > 0.1 && resumed.position.x < 0.5);
   assert.equal(magnitude(resumed.velocity), 0);
   filter.reset();
-  assert.equal(magnitude(filter.update('right', point(0.1), 850)!.velocity), 0);
+  const reset = filter.update('right', point(0.1), 850)!;
+  assert.equal(reset.position.x, 0.1);
+  assert.equal(magnitude(reset.velocity), 0);
+});
+
+test('extended loss and duplicate timestamps cannot teleport a tracked hand', () => {
+  const filter = new HandMotionFilter();
+  filter.update('left', point(0.1), 0);
+  filter.miss('left', 1000);
+  filter.miss('left', 5000);
+  const resumed = filter.update('left', point(0.95), 6000)!;
+  assert.ok(resumed.position.x > 0.1 && resumed.position.x < 0.33);
+  assert.equal(magnitude(resumed.velocity), 0);
+  const duplicate = filter.update('left', point(0), 6000)!;
+  assert.deepEqual(duplicate.position, resumed.position);
+  assert.equal(magnitude(duplicate.velocity), 0);
 });
 
 test('large jumps and irregular frame intervals remain bounded', () => {
