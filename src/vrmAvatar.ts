@@ -1,6 +1,7 @@
 import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
 import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
+import { AnimatedPoseCache } from './game/animatedPoseCache.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import {
@@ -101,6 +102,7 @@ export class VrmAvatarController {
     base: THREE.Color;
   }> = [];
   private motionMixer: THREE.AnimationMixer | null = null;
+  private poseCache?: AnimatedPoseCache;
   private readonly motionActions = new Map<string, THREE.AnimationAction>();
   private readonly loadedPackMotions = new Set<GamePackId>();
   private readonly pendingPackMotions = new Map<GamePackId, Promise<void>>();
@@ -503,7 +505,12 @@ export class VrmAvatarController {
     }
     this.activeMotionState = animState;
     this.lastMotionProgress = progress;
+    // Procedural poses have already been applied this frame. Restore the
+    // previous mixer-only pose before advancing its tracks and adding IK.
+    this.poseCache ??= new AnimatedPoseCache(this.motionMixer.getRoot() as THREE.Object3D);
+    this.poseCache.restore();
     this.motionMixer.update(dt);
+    this.poseCache.capture(this.motionActions.values());
   }
 
   private queuePackMotions(packId: GamePackId, dt: number): void {
@@ -645,6 +652,8 @@ export class VrmAvatarController {
     this.motionMixer?.stopAllAction();
     this.motionMixer?.uncacheRoot(this.vrm.scene);
     this.motionMixer = null;
+    this.poseCache?.clear();
+    this.poseCache = undefined;
     this.motionActions.clear();
     this.activeMotion = '';
     this.retargeter.dispose();
