@@ -53,3 +53,7 @@ The smoke uses two live room clients and simulates a client-side socket loss
 while the old server connection remains open. It verifies recovery of the
 same fighter in the active match. This does not exercise a real network outage
 or a deployed Cloudflare Durable Object.
+
+Run `NODE_PATH=<playwright-directory> PALMSTRIKE_TEST_URL=http://127.0.0.1:4173 node scripts/check-arcade-route-browser.cjs`
+against the production server to verify a saved third-stage checkpoint,
+route status, opponent details, and keyboard operation of the route disclosure.

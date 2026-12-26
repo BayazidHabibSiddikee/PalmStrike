@@ -5352,3 +5352,72 @@ canvas {
   background: #172331;
   color: #f3f5f8;
 }
+
+.ps-arcade-route {
+  width: 100%;
+  color: var(--ps-ink);
+  border: 1px solid rgba(232, 194, 114, 0.2);
+  border-radius: 8px;
+  background: rgba(232, 194, 114, 0.045);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.ps-arcade-route summary {
+  padding: 9px 11px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.ps-arcade-route summary:focus-visible {
+  outline: 2px solid var(--ps-gold-bright);
+  outline-offset: 2px;
+}
+
+.ps-arcade-route summary span {
+  margin-left: 6px;
+  color: var(--ps-gold);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.ps-arcade-route ol {
+  margin: 0;
+  padding: 0 10px 9px;
+  list-style: none;
+}
+
+.ps-arcade-route li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  padding: 7px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.ps-arcade-route li span {
+  grid-column: 1;
+  color: rgba(245, 239, 227, 0.7);
+}
+
+.ps-arcade-route li small {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  color: rgba(245, 239, 227, 0.65);
+}
+
+.ps-arcade-route li[data-status="current"] {
+  background: rgba(232, 194, 114, 0.1);
+}
+
+.ps-arcade-route li[data-status="current"] small {
+  color: var(--ps-gold-bright);
+}
+
+.ps-arcade-current {
+  margin: 0;
+  color: var(--ps-gold-bright);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}

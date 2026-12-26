@@ -1,5 +1,6 @@
 import { readCameraDevice } from './input/cameraDevice.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
+import { arcadeRoute } from './game/arcadeRoute.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
   ARENA_ORDER,
@@ -235,6 +236,9 @@ export class GameHUD {
   private titleCamBtn!: HTMLButtonElement;
   private arenaStripEl!: HTMLDivElement;
   private titleStatsEl!: HTMLDivElement;
+  private arcadeRouteEl!: HTMLOListElement;
+  private arcadeCurrentEl!: HTMLParagraphElement;
+  private arcadeRouteStage = 0;
 
   // HUD elements
   private pNameEl!: HTMLSpanElement;
@@ -535,6 +539,11 @@ export class GameHUD {
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
                   <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
               </div>
+              <details class="ps-arcade-route">
+                <summary>Arcade route <span>${ARENA_ORDER.length} stages</span></summary>
+                <ol id="ps-arcade-route"></ol>
+              </details>
+              <p class="ps-arcade-current" id="ps-arcade-current"></p>
               <div class="ps-title-diff-row" id="ps-diff-row">
                 <span class="ps-diff-lbl">DIFFICULTY</span>
               </div>
@@ -583,6 +592,8 @@ export class GameHUD {
     this.root.appendChild(this.titleEl);
 
     this.titleStatsEl = this.titleEl.querySelector('#ps-title-stats')!;
+    this.arcadeRouteEl = this.titleEl.querySelector('#ps-arcade-route')!;
+    this.arcadeCurrentEl = this.titleEl.querySelector('#ps-arcade-current')!;
     this.arenaStripEl = this.titleEl.querySelector('#ps-arena-strip')!;
     this.titleCamBtn = this.titleEl.querySelector('#ps-title-cam')!;
     this.titleLoadoutSummaryEl = this.titleEl.querySelector('#ps-title-summary')!;
@@ -2237,6 +2248,28 @@ export class GameHUD {
 
     if (isTitle) {
       const run = snap.save.arcadeRun;
+      const routeStage = run?.stage ?? 1;
+      if (routeStage !== this.arcadeRouteStage) {
+        this.arcadeRouteStage = routeStage;
+        const route = arcadeRoute(routeStage);
+        this.arcadeRouteEl.replaceChildren(...route.map(stage => {
+          const item = document.createElement('li');
+          item.dataset.status = stage.status;
+          if (stage.status === 'current') item.setAttribute('aria-current', 'step');
+          const name = document.createElement('strong');
+          name.textContent = `${stage.number}. ${stage.arena}`;
+          const opponent = document.createElement('span');
+          opponent.textContent = `${stage.opponent} · ${stage.title}`;
+          const status = document.createElement('small');
+          status.textContent = stage.status === 'complete' ? 'Cleared' : stage.status === 'current' ? 'Current' : 'Upcoming';
+          item.append(name, opponent, status);
+          return item;
+        }));
+      }
+      const currentArena = ARENAS[ARENA_ORDER[routeStage - 1]!];
+      const routeLabel = `Stage ${routeStage} · ${currentArena.name} · vs ${currentArena.opponentName}` +
+        (run ? ` · ${DIFFICULTIES[run.difficulty].label} · ${run.score} points` : '');
+      if (this.arcadeCurrentEl.textContent !== routeLabel) this.arcadeCurrentEl.textContent = routeLabel;
       const label = this.titleEl.querySelector('#ps-arcade-label')!;
       const text = run ? `Continue Arcade · ${run.stage}/${ARENA_ORDER.length}` : 'Arcade Ladder';
       if (label.textContent !== text) label.textContent = text;
@@ -2736,6 +2769,10 @@ export class GameHUD {
       } else if (isFinalArcade) {
         this.modalTitleEl.textContent = 'GRAND CHAMPION';
         this.modalSubEl.textContent = `You conquered all ${snap.arcadeTotalStages} Arcade stages on ${DIFFICULTIES[snap.difficulty].label}!`;
+      } else if (isArcade) {
+        const next = arcadeRoute(snap.arcadeStage + 1)[snap.arcadeStage]!;
+        this.modalTitleEl.textContent = 'STAGE CLEARED';
+        this.modalSubEl.textContent = `${cfg.name} cleared · Next: ${next.arena} vs ${next.opponent}, ${next.title}`;
       } else if (isOnline) {
         this.modalTitleEl.textContent = 'ONLINE VICTORY';
         this.modalSubEl.textContent = `Beat ${snap.onlinePeerName || 'Friend'} (${snap.playerRounds}-${snap.enemyRounds}) · Room ${snap.onlineRoomCode}`;
@@ -2837,7 +2874,7 @@ export class GameHUD {
         addBtn('Play Trial Again', true, () => this.callbacks.onRematch());
         addBtn('Title', false, () => this.callbacks.onReturnTitle());
       } else if (isArcade && !isFinalArcade && nextId) {
-        addBtn(`Next Bout · Stage ${snap.arcadeStage + 1}`, true, () => this.callbacks.onNextArena());
+        addBtn(`Next Bout · ${ARENAS[nextId].name}`, true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Title', false, () => this.callbacks.onReturnTitle());
       } else if (!isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
