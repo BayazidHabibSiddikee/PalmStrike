@@ -1,5 +1,6 @@
 import { readCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
+import { MicrophoneTest } from './input/microphoneTest.ts';
 import { readGraphicsQuality, type GraphicsQuality } from './game/graphicsQuality.ts';
 import { containDialogFocus } from './game/dialogFocus.ts';
 import { arcadeRoute } from './game/arcadeRoute.ts';
@@ -413,6 +414,11 @@ export class GameHUD {
   private microphoneDeviceMessage!: HTMLElement;
   private microphoneDeviceRefresh = 0;
   private microphoneVoiceStatus = '';
+  private microphoneTest: MicrophoneTest | null = null;
+  private microphoneTestActive = false;
+  private readonly onMicrophoneTestVisibility = () => {
+    if (document.hidden && this.microphoneTestActive) this.microphoneTest?.stop();
+  };
   private cameraDeviceRefresh = 0;
   private cameraDeviceStatus = '';
   private readonly onCameraDevicesChanged = () => { void this.refreshCameraDevices(); void this.refreshMicrophoneDevices(); };
@@ -1340,7 +1346,7 @@ export class GameHUD {
               <div>
                 <span class="ps-setting-eyebrow">AUDIO</span>
                 <h3 id="ps-setting-sound-title">Sound</h3>
-                <p>Set the fight effects and background ambience.</p>
+                <p>Adjust sound levels and check your voice microphone.</p>
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-mute" type="button">Audio On</button>
             </div>
@@ -1351,6 +1357,11 @@ export class GameHUD {
               </label>
               <select id="ps-microphone-device" class="ps-camera-device-select"><option value="">Default microphone</option></select>
               <button class="ps-btn-secondary" id="ps-microphone-device-refresh" type="button">Refresh</button>
+            </div>
+            <div class="ps-mic-test">
+              <button class="ps-btn-secondary" id="ps-microphone-test" type="button" aria-pressed="false">Test microphone</button>
+              <meter id="ps-microphone-level" min="0" max="1" value="0" aria-label="Microphone input level"></meter>
+              <span id="ps-microphone-test-status" role="status">Local test stops after 15 seconds.</span>
             </div>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
@@ -1492,7 +1503,29 @@ export class GameHUD {
     this.cameraDeviceMessage = this.settingsEl.querySelector('#ps-camera-device-message')!;
     this.microphoneDeviceSelect = this.settingsEl.querySelector('#ps-microphone-device')!;
     this.microphoneDeviceMessage = this.settingsEl.querySelector('#ps-microphone-device-message')!;
+    const micTestButton = this.settingsEl.querySelector<HTMLButtonElement>('#ps-microphone-test')!;
+    const micLevel = this.settingsEl.querySelector<HTMLMeterElement>('#ps-microphone-level')!;
+    const micTestStatus = this.settingsEl.querySelector<HTMLElement>('#ps-microphone-test-status')!;
+    let previousMicTestStatus: string = 'off';
+    this.microphoneTest = new MicrophoneTest(state => {
+      const started = state.status === 'testing' && previousMicTestStatus !== 'testing';
+      previousMicTestStatus = state.status;
+      this.microphoneTestActive = state.status === 'requesting' || state.status === 'testing';
+      micTestButton.textContent = this.microphoneTestActive ? 'Stop test' : 'Test microphone';
+      micTestButton.setAttribute('aria-pressed', String(this.microphoneTestActive));
+      micLevel.value = state.level;
+      if (micTestStatus.textContent !== state.message) micTestStatus.textContent = state.message;
+      if (started) void this.refreshMicrophoneDevices();
+    });
+    micTestButton.addEventListener('click', () => {
+      if (this.microphoneTestActive) this.microphoneTest?.stop();
+      else {
+        const voice = this.callbacks.getVoiceChatState();
+        if (!voice.joined && voice.status !== 'connecting') void this.microphoneTest?.start(this.microphoneDeviceSelect.value);
+      }
+    });
     this.microphoneDeviceSelect.addEventListener('change', () => {
+      if (this.microphoneTestActive) this.microphoneTest?.stop();
       this.callbacks.onMicrophoneDeviceChange(this.microphoneDeviceSelect.value);
     });
     this.settingsEl.querySelector('#ps-microphone-device-refresh')!.addEventListener('click', () => {
@@ -1704,6 +1737,7 @@ export class GameHUD {
     if (this.settingsOpen) return;
     this.settingsOpen = true;
     navigator.mediaDevices?.addEventListener?.('devicechange', this.onCameraDevicesChanged);
+    document.addEventListener('visibilitychange', this.onMicrophoneTestVisibility);
     void this.refreshCameraDevices();
     void this.refreshMicrophoneDevices();
     this.resetCalibrationWizard();
@@ -1723,6 +1757,8 @@ export class GameHUD {
     this.cameraDeviceRefresh++;
     this.microphoneDeviceRefresh++;
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.onCameraDevicesChanged);
+    document.removeEventListener('visibilitychange', this.onMicrophoneTestVisibility);
+    if (this.microphoneTestActive) this.microphoneTest?.stop();
     this.resetCalibrationWizard();
     this.settingsEl.classList.add('hidden');
     this.releaseSettingsFocus?.();
@@ -1868,6 +1904,8 @@ export class GameHUD {
     this.cameraDeviceSelect.disabled = camLoading;
     const voice = this.callbacks.getVoiceChatState();
     this.microphoneDeviceSelect.disabled = voice.joined || voice.status === 'connecting';
+    this.settingsEl.querySelector<HTMLButtonElement>('#ps-microphone-test')!.disabled = this.microphoneDeviceSelect.disabled;
+    if (this.microphoneDeviceSelect.disabled && this.microphoneTestActive) this.microphoneTest?.stop();
     if (this.microphoneVoiceStatus !== voice.status) {
       this.microphoneVoiceStatus = voice.status;
       void this.refreshMicrophoneDevices();
