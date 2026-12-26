@@ -49,8 +49,10 @@ export class VrmStudioModal {
 
     const buildModelButtons = (slot: 'p1' | 'p2') =>
       BUNDLED_VRM_MODELS.map((model) => `
-        <button class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" title="${model.name} · ${model.size} · by ${model.creator}">
-          <span class="ps-vrm-swatch" style="background:${model.accent};" aria-hidden="true"></span>
+        <button type="button" class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" aria-pressed="false" title="${model.name} · ${model.size} · by ${model.creator}">
+          <span class="ps-vrm-preview" style="--vrm-accent:${model.accent}" aria-hidden="true">
+            <img src="/vrm-previews/${model.id}.webp" alt="" width="56" height="80" loading="lazy" decoding="async" />
+          </span>
           <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${model.size} · ${model.creator}</small></span>
         </button>
       `).join('');
@@ -300,6 +302,11 @@ export class VrmStudioModal {
     this.latestSnapshot = snap;
     if (!this.open) return;
     this.autoAiToggle.checked = snap.vrmAutoAi;
+    this.el.querySelectorAll<HTMLButtonElement>('.ps-vrm-preset-btn').forEach(button => {
+      const selected = button.dataset.vrm === (button.dataset.slot === 'p1' ? snap.vrmP1ModelId : snap.vrmP2ModelId);
+      button.setAttribute('aria-pressed', String(selected));
+      button.classList.toggle('selected', selected);
+    });
 
     const p1Custom = !!snap.vrmP1Name;
     this.p1NameEl.textContent =

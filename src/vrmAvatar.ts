@@ -1,4 +1,5 @@
 import { downloadVrm, validateVrmContainer } from './vrmDownload.ts';
+import { bundledVrmIdForUrl } from './vrmLibrary.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -51,6 +52,7 @@ export interface VrmAvatarInfo {
   name: string;
   sourceLabel: string;
   presetId?: VrmPresetId;
+  bundledModelId?: string;
   fileSizeMB: number;
   triangles: number;
   hasExpressions: boolean;
@@ -192,6 +194,7 @@ export class VrmAvatarController {
       controller.dispose();
       signal.throwIfAborted();
     }
+    controller.info.bundledModelId = bundledVrmIdForUrl(parsedUrl.href, window.location.origin);
     return { controller, buffer };
   }
 

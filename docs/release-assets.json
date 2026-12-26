@@ -131,6 +131,26 @@
       "status": "documented",
       "evidence": "Project-created fiducials; docs/ASSET_CATALOG.md."
     },
+    "vrm-previews/dress-style.webp": {
+      "sha256": "50a24bf25feb2c7772aaf9d44eb8d8e6b3951e1eedc49af7fad753a38954af9f",
+      "status": "documented",
+      "evidence": "Rendered from bundled VRM; embedded permissions and generation instructions in docs/VRM_CONTENT.md."
+    },
+    "vrm-previews/long-hair.webp": {
+      "sha256": "e25f8857776474d8653e83ffa0605ddedc83e13330b8059aa2349e18b74f8516",
+      "status": "documented",
+      "evidence": "Rendered from bundled VRM; embedded permissions and generation instructions in docs/VRM_CONTENT.md."
+    },
+    "vrm-previews/retro-26.webp": {
+      "sha256": "6a794afc7c0588a290d24455442327de534790e94ac12701ace4fdef15e53f7a",
+      "status": "documented",
+      "evidence": "Rendered from bundled VRM; embedded permissions and generation instructions in docs/VRM_CONTENT.md."
+    },
+    "vrm-previews/space-suit.webp": {
+      "sha256": "34d7a963153dfba08911c93e8f69e1f38bc5d960f22963fefc6ec0448a53864a",
+      "status": "documented",
+      "evidence": "Rendered from bundled VRM; embedded permissions and generation instructions in docs/VRM_CONTENT.md."
+    },
     "vrm/dress-style.vrm": {
       "sha256": "e18b26c748f8d8190e6faf3b129f0c15cbd55ef1525755b651f0c51cd95fed95",
       "status": "documented",

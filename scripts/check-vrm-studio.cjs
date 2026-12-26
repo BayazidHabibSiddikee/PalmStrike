@@ -19,6 +19,14 @@ async function main() {
     };
     await open();
     await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
+    const preset = id => page.locator(`.ps-vrm-preset-btn[data-slot="p1"][data-vrm="${id}"]`);
+    assert.equal(await preset('long-hair').getAttribute('aria-pressed'), 'true');
+    for (const id of ['dress-style', 'long-hair', 'retro-26', 'space-suit']) {
+      const image = preset(id).locator('img');
+      await image.scrollIntoViewIfNeeded();
+      await image.evaluate(img => img.decode());
+      assert.equal(await image.evaluate(img => img.naturalWidth > 0), true);
+    }
     let releaseRoute;
     const routeReleased = new Promise(resolve => { releaseRoute = resolve; });
     const hold = async route => {
@@ -39,12 +47,15 @@ async function main() {
       return name?.trim().toLowerCase() === 'space suit';
     });
     assert.equal(await page.locator('#ps-vrm-err').isVisible(), false);
+    assert.equal(await preset('space-suit').getAttribute('aria-pressed'), 'true');
     const selected = await page.locator('#ps-vrm-p1-name').textContent();
     await page.reload();
     await open();
     await page.waitForFunction(expected => document.querySelector('#ps-vrm-p1-name')?.textContent === expected, selected);
+    assert.equal(await preset('space-suit').getAttribute('aria-pressed'), 'true');
     await page.locator('#ps-vrm-p1-reset').click();
     await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
+    assert.equal(await preset('long-hair').getAttribute('aria-pressed'), 'true');
     await page.reload();
     await open();
     await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });

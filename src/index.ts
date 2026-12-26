@@ -98,7 +98,7 @@ import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { stableRunSeed, weaponStatAdjustment, WEAPONS, WEAPON_ORDER, type WeaponId } from './platform/weaponRegistry.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
-import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
+import { BUNDLED_VRM_MODELS, isBundledVrmId } from './vrmLibrary.ts';
 import type { BundledVrmModel } from './vrmLibrary.ts';
 import { showStartupFailure } from './startupError.ts';
 
@@ -775,6 +775,7 @@ class PalmStrikeScript extends xb.Script {
           slot,
           kind: 'file',
           fileName: controller.info.name,
+          bundledModelId: controller.info.bundledModelId,
           buffer,
           savedAt: Date.now(),
         });
@@ -1345,6 +1346,7 @@ class PalmStrikeScript extends xb.Script {
               ? await VrmAvatarController.loadFromBuffer(p1Rec.buffer, p1Rec.fileName)
               : null;
         if (avatar) {
+          if (isBundledVrmId(p1Rec.bundledModelId)) avatar.info.bundledModelId = p1Rec.bundledModelId;
           if (p1 === this.vrmSelection.p1) this.attachLoadedVrm('p1', avatar, true);
           else avatar.dispose();
           playerVrmRestored = true;
@@ -1364,6 +1366,7 @@ class PalmStrikeScript extends xb.Script {
             : p2Rec.buffer
               ? await VrmAvatarController.loadFromBuffer(p2Rec.buffer, p2Rec.fileName)
               : null;
+        if (avatar && isBundledVrmId(p2Rec.bundledModelId)) avatar.info.bundledModelId = p2Rec.bundledModelId;
         if (avatar && p2 === this.vrmSelection.p2) this.attachLoadedVrm('p2', avatar, true);
         else avatar?.dispose();
       } catch {
@@ -4688,6 +4691,8 @@ class PalmStrikeScript extends xb.Script {
       playerDamageFlash: isRep ? 0 : this.playerDamageFlash,
       vrmP1Name: isRep && this.activeReplay ? this.activeReplay.playerName : this.playerRig?.getVrmInfo()?.name ?? '',
       vrmP2Name: isRep && this.activeReplay ? this.activeReplay.opponentName : this.enemyRig?.getVrmInfo()?.name ?? '',
+      vrmP1ModelId: this.playerRig?.getVrmInfo()?.bundledModelId,
+      vrmP2ModelId: this.enemyRig?.getVrmInfo()?.bundledModelId,
       vrmP1Meta: (() => {
         const info = this.playerRig?.getVrmInfo();
         if (!info) return '';

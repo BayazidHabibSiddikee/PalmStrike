@@ -7,6 +7,7 @@ export interface StoredVrmRecord {
   kind: 'file' | 'preset';
   fileName: string;
   presetId?: VrmPresetId;
+  bundledModelId?: string;
   buffer?: ArrayBuffer;
   savedAt: number;
 }

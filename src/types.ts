@@ -348,6 +348,8 @@ export interface CombatSnapshot {
   playerDamageFlash: number; // 0..1 vignette intensity
   vrmP1Name: string;
   vrmP2Name: string;
+  vrmP1ModelId?: string;
+  vrmP2ModelId?: string;
   vrmP1Meta: string;
   vrmP2Meta: string;
   vrmP1Warning: string;

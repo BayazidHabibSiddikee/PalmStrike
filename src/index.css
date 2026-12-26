@@ -2251,7 +2251,7 @@ canvas {
 }
 
 .ps-studio-card {
-  width: min(640px, 100%);
+  width: min(900px, 100%);
   max-height: calc(100vh - 36px);
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
@@ -3855,8 +3855,8 @@ canvas {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 5px;
   border: 1px solid var(--ps-border-subtle);
   background: rgba(255, 255, 255, 0.04);
   color: var(--ps-ink);
@@ -3865,7 +3865,34 @@ canvas {
   letter-spacing: 0.06em;
   cursor: pointer;
   text-align: left;
-  min-height: 52px;
+  min-height: 76px;
+}
+
+.ps-vrm-preset-btn.selected {
+  border-color: var(--ps-gold);
+  background: rgba(232, 194, 114, 0.12);
+  box-shadow: inset 0 0 0 1px var(--ps-gold);
+}
+
+.ps-vrm-preset-btn:focus-visible {
+  outline: 2px solid var(--ps-gold-bright);
+  outline-offset: 2px;
+}
+
+.ps-vrm-preview {
+  display: grid;
+  place-items: center;
+  flex: 0 0 46px;
+  height: 66px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--vrm-accent) 40%, #17141a), #17141a 85%);
+}
+
+.ps-vrm-preview img {
+  display: block;
+  width: 46px;
+  height: 66px;
+  object-fit: contain;
 }
 
 .ps-vrm-preset-btn:hover {
@@ -3882,6 +3909,7 @@ canvas {
   min-width: 0;
   display: grid;
   gap: 3px;
+  overflow-wrap: anywhere;
 }
 
 .ps-vrm-model-copy strong {

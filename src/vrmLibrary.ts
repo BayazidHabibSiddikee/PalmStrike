@@ -47,3 +47,18 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = [
     accent: '#70d9ca',
   },
 ];
+
+export function isBundledVrmId(id: unknown): id is string {
+  return typeof id === 'string' && BUNDLED_VRM_MODELS.some(model => model.id === id);
+}
+
+/** Recognize only the application's own bundled URLs. */
+export function bundledVrmIdForUrl(url: string, origin: string): string | undefined {
+  try {
+    const parsed = new URL(url, origin);
+    if (parsed.origin !== origin || parsed.search || parsed.hash) return undefined;
+    return BUNDLED_VRM_MODELS.find(model => model.url === parsed.pathname)?.id;
+  } catch {
+    return undefined;
+  }
+}
