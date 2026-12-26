@@ -163,20 +163,20 @@ export function buildArenaEnvironment(
       ? textures.villageFloorMap
       : arenaId === ArenaId.MOUNTAIN_DOJO
         ? textures.dojoFloorMap
-        : textures.darkFloorMap;
+        : arenaId === ArenaId.SKY_SHRINE ? textures.shrineFloorMap : textures.darkFloorMap;
   const ringBump =
     arenaId === ArenaId.TRAINING_VILLAGE
       ? textures.villageFloorBump
       : arenaId === ArenaId.MOUNTAIN_DOJO
         ? textures.dojoFloorBump
-        : textures.darkFloorBump;
+        : arenaId === ArenaId.SKY_SHRINE ? textures.shrineFloorBump : textures.darkFloorBump;
 
   const ringTopMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: ringMap,
       bumpMap: ringBump,
-      bumpScale: 0.035,
-      roughness: arenaId === ArenaId.DARK_ARENA ? 0.56 : 0.86,
+      bumpScale: arenaId === ArenaId.SKY_SHRINE ? 0.012 : 0.035,
+      roughness: arenaId === ArenaId.SKY_SHRINE ? 0.58 : arenaId === ArenaId.DARK_ARENA ? 0.56 : 0.86,
       metalness: arenaId === ArenaId.DARK_ARENA ? 0.25 : 0.06,
     }),
   );
@@ -187,7 +187,7 @@ export function buildArenaEnvironment(
           ? 0x6e553b
           : arenaId === ArenaId.MOUNTAIN_DOJO
             ? 0x434654
-            : 0x2a1f24,
+            : arenaId === ArenaId.SKY_SHRINE ? 0x397b78 : 0x2a1f24,
       roughness: 0.78,
       metalness: 0.16,
     }),

@@ -1,3 +1,4 @@
+import { createShrineSurface } from './game/shrineSurface.ts';
 import { createSandSurface } from './game/sandSurface.ts';
 import * as THREE from 'three';
 
@@ -6,6 +7,8 @@ export interface ProceduralTextureSet {
   villageFloorBump: THREE.CanvasTexture;
   dojoFloorMap: THREE.CanvasTexture;
   dojoFloorBump: THREE.CanvasTexture;
+  shrineFloorMap: THREE.CanvasTexture;
+  shrineFloorBump: THREE.CanvasTexture;
   darkFloorMap: THREE.CanvasTexture;
   darkFloorBump: THREE.CanvasTexture;
   fabricBump: THREE.CanvasTexture;
@@ -67,6 +70,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
 
   const villageFloorMap = configureTexture(vColC, true, aniso, 1, 1);
   const villageFloorBump = configureTexture(vBmpC, false, aniso, 1, 1);
+
+  // Sky Shrine marble with a jade and brass inlay.
+  const [sColC, sCol] = makeCanvas(512);
+  const [sBmpC, sBmp] = makeCanvas(512);
+  const shrine = createShrineSurface(512);
+  sCol.putImageData(new ImageData(shrine.color, 512, 512), 0, 0);
+  sBmp.putImageData(new ImageData(shrine.height, 512, 512), 0, 0);
+  const shrineFloorMap = configureTexture(sColC, true, aniso);
+  const shrineFloorBump = configureTexture(sBmpC, false, aniso);
 
   // 2. Mountain Dojo carved stone courtyard + gold crest
   const [dColC, dCol] = makeCanvas(512);
@@ -217,6 +229,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     villageFloorBump,
     dojoFloorMap,
     dojoFloorBump,
+    shrineFloorMap,
+    shrineFloorBump,
     darkFloorMap,
     darkFloorBump,
     fabricBump,
@@ -228,6 +242,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       villageFloorBump.dispose();
       dojoFloorMap.dispose();
       dojoFloorBump.dispose();
+      shrineFloorMap.dispose();
+      shrineFloorBump.dispose();
       darkFloorMap.dispose();
       darkFloorBump.dispose();
       fabricBump.dispose();
