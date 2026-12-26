@@ -45,7 +45,7 @@ import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { completeArcadeStage, arcadeLoadout } from './game/campaign.ts';
-import { FIGHT_FOV, frameDuel } from './game/fightCamera.ts';
+import { FIGHT_FOV, frameDuel, frameGroup } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, setAdaptiveShadowScale } from './game/renderer.ts';
 import { RenderCallRateMonitor } from './game/renderCallRate.ts';
 import {
@@ -4500,6 +4500,7 @@ class PalmStrikeScript extends xb.Script {
     const effects = cameraEffects(this.visualsReduced, this.shakeIntensity, this.camZoomBoost);
     const damp = 1 - Math.exp(-6.5 * dt);
     let duelView = false;
+    let groupView = false;
     const aspect = cam instanceof THREE.PerspectiveCamera ? cam.aspect : 1.6;
 
     if (this.phase === GamePhase.REPLAY) {
@@ -4578,28 +4579,13 @@ class PalmStrikeScript extends xb.Script {
     } else if (this.mode === 'server_arena') {
       // Tactical wide arena view framing up to 8 simultaneous fighters
       const srv = this.authClient.getSnapshot();
-      let cx = 0;
-      let cz = 0;
-      let count = 0;
-      for (const f of srv.fighters) {
-        if (!f.ko) {
-          cx += f.x;
-          cz += f.z;
-          count++;
-        }
-      }
-      if (count > 0) {
-        cx /= count;
-        cz /= count;
-      }
       if (srv.mode === '1v1' && srv.fighters.length === 2) {
         const first = srv.fighters[1].id === srv.selfId ? 1 : 0;
         frameDuel(this._camTarget, this._camLook, srv.fighters[first], srv.fighters[1 - first], aspect);
         duelView = true;
       } else {
-        const wideSpan = count > 2 ? 6.2 : 3.8;
-        this._camTarget.set(cx + 3.8, 3.35 + (count > 2 ? 0.8 : 0), cz + wideSpan * 1.05);
-        this._camLook.set(cx, 1.15, cz);
+        frameGroup(this._camTarget, this._camLook, srv.fighters, aspect);
+        groupView = true;
       }
     } else {
       frameDuel(this._camTarget, this._camLook, this.playerPos, this.enemyPos, aspect);
@@ -4613,7 +4599,8 @@ class PalmStrikeScript extends xb.Script {
       this.camZoomBoost = Math.max(0, this.camZoomBoost - dt * 14);
     }
     if (cam instanceof THREE.PerspectiveCamera) {
-      const targetFov = duelView ? FIGHT_FOV - Math.min(3, effects.zoom * 0.45) : this.baseCamFov - effects.zoom;
+      const targetFov = groupView ? FIGHT_FOV
+        : duelView ? FIGHT_FOV - Math.min(3, effects.zoom * 0.45) : this.baseCamFov - effects.zoom;
       if (Math.abs(cam.fov - targetFov) > 0.08) {
         cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-10 * dt));
         cam.updateProjectionMatrix();
