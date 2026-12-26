@@ -37,3 +37,11 @@ The remote repository's `main` was at `37f0f7c` and its
 `codex/full-combat-transformation` branch was at `333aca5` when checked.
 The local `feature/palmstrike-combat` branch was not present on the remote.
 No deployment or merge was performed.
+
+## Round presentation and Arcade recovery verification
+
+At `5ba507c`, lint, all 291 automated tests, the production build, bundle
+budget and Worker syntax checks passed. A production Chromium run entered
+gameplay using a synthetic camera. The new tests cover saved-score recovery,
+final knockout poses and time-limit decisions. The browser run does not
+verify a complete match or physical hand tracking.
