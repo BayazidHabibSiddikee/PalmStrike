@@ -10,6 +10,19 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/');
+    const settingsOpener = page.locator('#ps-open-settings');
+    await settingsOpener.click();
+    const settings = page.getByRole('dialog', { name: 'Game Settings' });
+    await settings.waitFor();
+    await settingsOpener.evaluate(el => el.focus());
+    assert.ok(await settings.evaluate(el => el.contains(document.activeElement)), 'outside focus is contained');
+    await settings.locator('summary').first().focus();
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await settings.evaluate(el => el.contains(document.activeElement)), 'settings keyboard trap');
+    await page.keyboard.press('Escape');
+    assert.equal(await settings.count(), 0);
+    assert.ok(await settingsOpener.evaluate(el => el === document.activeElement), 'settings restore');
     for (const [tab, button, name] of [
       ['#ps-tab-loadout', '#ps-open-roster', 'Fighter Roster and Customization'],
       ['#ps-tab-loadout', '#ps-open-vrm', 'VRM Character Studio'],
