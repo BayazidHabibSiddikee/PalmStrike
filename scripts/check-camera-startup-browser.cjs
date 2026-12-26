@@ -16,6 +16,8 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(() => document.querySelector('.ps-title-screen')?.classList.contains('hidden') &&
       document.querySelector('#ps-pip-status')?.textContent?.includes('TRACKING'), null, { timeout: 120000 });
     assert.match(await page.locator('#ps-round-lbl').innerText(), /round\s*1/i);
+    assert.match(await page.locator('#ps-round-score').innerText(), /P1 0 – 0 P2/);
+    assert.match(await page.locator('#ps-round-announcement').textContent(), /Round 1\. Player 1: 0 wins\. Player 2: 0 wins\./);
     assert.deepEqual(errors, []);
     console.log('Production Chromium camera startup entered the game');
   } finally {

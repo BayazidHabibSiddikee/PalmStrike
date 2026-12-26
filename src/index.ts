@@ -1,4 +1,4 @@
-import { roundTimeoutOutcome, type RoundOutcome } from './game/roundOutcome.ts';
+import { nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice } from './input/cameraDevice.ts';
 import { readMicrophoneDevice, saveMicrophoneDevice } from './input/microphoneDevice.ts';
 import { CameraStreamLease } from './input/cameraStreamLease.ts';
@@ -2901,20 +2901,21 @@ class PalmStrikeScript extends xb.Script {
       color: 0xffd166,
       callout: winner === 'p1' ? 'K.O.!' : 'DOWN!',
     });
+    const result = resolveLocalRound({ p1: this.playerRounds, p2: this.enemyRounds }, winner, ROUNDS_TO_WIN);
+    this.playerRounds = result.score.p1;
+    this.enemyRounds = result.score.p2;
     if (winner === 'p1') {
-      this.playerRounds++;
       this.enemyAnimState = 'ko';
       this.enemyAnimProgress = 0;
     } else {
-      this.enemyRounds++;
       this.playerKoProgress = 0;
     }
 
-    if (this.playerRounds >= ROUNDS_TO_WIN) {
+    if (result.matchWinner === 'p1') {
       this.finishMatch(true);
       return;
     }
-    if (this.enemyRounds >= ROUNDS_TO_WIN) {
+    if (result.matchWinner === 'p2') {
       this.finishMatch(false);
       return;
     }
@@ -3589,7 +3590,7 @@ class PalmStrikeScript extends xb.Script {
       this.updateCamera(dt);
       this.captureReplayFrame(dt);
       if (this.roundTransitionTimer <= 0) {
-        if (!draw) this.roundNumber++;
+        this.roundNumber = nextLocalRoundNumber(this.roundNumber, this.pendingRoundWinner ?? 'draw');
         this.roundBanner = '';
         this.pendingRoundWinner = null;
         this.phase = GamePhase.PLAYING;

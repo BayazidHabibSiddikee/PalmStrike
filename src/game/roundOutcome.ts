@@ -1,5 +1,25 @@
 export type RoundOutcome = 'p1' | 'p2' | 'draw';
 
+export interface RoundScore {
+  p1: number;
+  p2: number;
+}
+
+/** Resolve one round without advancing the displayed round until its transition ends. */
+export function resolveLocalRound(score: RoundScore, outcome: RoundOutcome, winsRequired: number) {
+  const next = {
+    p1: score.p1 + Number(outcome === 'p1'),
+    p2: score.p2 + Number(outcome === 'p2'),
+  };
+  const matchWinner = outcome !== 'draw' && next[outcome] >= winsRequired ? outcome : null;
+  return { score: next, matchWinner };
+}
+
+/** A drawn round is replayed with the same round number. */
+export function nextLocalRoundNumber(round: number, outcome: RoundOutcome): number {
+  return outcome === 'draw' ? round : round + 1;
+}
+
 /** Compare remaining health fractions for a local time-limit decision. */
 export function roundTimeoutOutcome(p1Hp: number, p1Max: number, p2Hp: number, p2Max: number): RoundOutcome {
   const p1 = Math.max(0, Math.min(p1Max, p1Hp)) / Math.max(1, p1Max);

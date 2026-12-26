@@ -313,6 +313,8 @@ export class GameHUD {
   private replaySeeking = false;
 
   private roundLblEl!: HTMLSpanElement;
+  private roundScoreEl!: HTMLSpanElement;
+  private roundAnnouncementEl!: HTMLSpanElement;
   private timerValEl!: HTMLSpanElement;
   private arenaSubEl!: HTMLSpanElement;
 
@@ -766,6 +768,8 @@ export class GameHUD {
 
         <div class="ps-center-clock">
           <span class="ps-round-label" id="ps-round-lbl">DUEL</span>
+          <span class="ps-round-score hidden" id="ps-round-score" aria-hidden="true"></span>
+          <span class="ps-sr-only" id="ps-round-announcement" role="status" aria-live="polite"></span>
           <span class="ps-timer-value" id="ps-timer-val">99</span>
           <span class="ps-arena-sub" id="ps-arena-sub">TRAINING VILLAGE</span>
           <div class="ps-mode-pill hidden" id="ps-mode-pill"></div>
@@ -967,6 +971,8 @@ export class GameHUD {
     }
 
     this.roundLblEl = this.hudLayerEl.querySelector('#ps-round-lbl')!;
+    this.roundScoreEl = this.hudLayerEl.querySelector('#ps-round-score')!;
+    this.roundAnnouncementEl = this.hudLayerEl.querySelector('#ps-round-announcement')!;
     this.timerValEl = this.hudLayerEl.querySelector('#ps-timer-val')!;
     this.arenaSubEl = this.hudLayerEl.querySelector('#ps-arena-sub')!;
 
@@ -2553,6 +2559,17 @@ export class GameHUD {
     const pips = isServer && snap.serverRoom?.mode !== '1v1' ? 0 : snap.roundsToWin;
     renderPips(this.pRoundPipsEl, snap.playerRounds, pips);
     renderPips(this.eRoundPipsEl, snap.enemyRounds, pips);
+    const showRoundScore = (snap.phase === GamePhase.PLAYING || snap.phase === GamePhase.ROUND_TRANSITION) &&
+      snap.mode !== 'daily' && (!isServer || snap.serverRoom?.mode === '1v1');
+    this.roundScoreEl.classList.toggle('hidden', !showRoundScore);
+    const roundScoreText = showRoundScore ? `P1 ${snap.playerRounds} – ${snap.enemyRounds} P2` : '';
+    if (this.roundScoreEl.textContent !== roundScoreText) this.roundScoreEl.textContent = roundScoreText;
+    const roundAnnouncement = showRoundScore
+      ? `Round ${snap.roundNumber}. Player 1: ${snap.playerRounds} wins. Player 2: ${snap.enemyRounds} wins.`
+      : '';
+    if (this.roundAnnouncementEl.textContent !== roundAnnouncement) {
+      this.roundAnnouncementEl.textContent = roundAnnouncement;
+    }
 
     const arenaCfg = ARENAS[snap.arenaId];
     if (isServer && snap.serverRoom) {

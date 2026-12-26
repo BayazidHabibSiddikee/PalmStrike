@@ -474,6 +474,14 @@ canvas {
   text-transform: uppercase;
 }
 
+.ps-round-score {
+  color: var(--ps-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
 .ps-timer-value {
   font-family: var(--font-display);
   font-size: 26px;
