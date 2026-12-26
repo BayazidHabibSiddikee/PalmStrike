@@ -173,8 +173,8 @@
     },
     "weapon-marker.svg": {
       "sha256": "a8eb9d6d5ea1828811215e569f605a3a7faec1fd17957a6053270c8c622767fa",
-      "status": "pending",
-      "evidence": "Source and release permission need review."
+      "status": "documented",
+      "evidence": "First-party SVG geometry and print instructions authored for PalmStrike; source entered the project in commit 08f5dd2. No third-party image or model is embedded."
     },
     "weapons/chevalier-sword.glb": {
       "sha256": "21a4b05c300b94b3e75f0350d89eb49e1fbce0ef4897acb59c665e101a5aacf8",

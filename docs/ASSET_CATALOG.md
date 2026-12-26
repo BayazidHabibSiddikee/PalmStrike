@@ -1,6 +1,6 @@
 # PalmStrike asset catalog
 
-`public/pose-marker-chevalier.svg` and `public/pose-marker-soulsucker.svg` are project-created 72 mm square fiducials for calibrated local Sword Duel weapon identity and pose, with workbench diagnostics. They are not third-party weapon models. Pose-based visual control requires a saved matching camera calibration; the legacy ring remains a fallback.
+`public/pose-marker-chevalier.svg` and `public/pose-marker-soulsucker.svg` are project-created 72 mm square fiducials for calibrated local Sword Duel weapon identity and pose, with workbench diagnostics. The legacy `public/weapon-marker.svg` is also first-party: its SVG source contains PalmStrike-specific ring geometry and print instructions and was authored into the repository in commit `08f5dd2`. These are not third-party weapon models. Pose-based visual control requires a saved matching camera calibration; the legacy ring remains a fallback.
 
 This catalog records what the project includes and the release constraints found during the supplied-folder audit. Files in `Game_assets` that are not named below are not automatically included in the game.
 

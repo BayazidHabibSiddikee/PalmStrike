@@ -49,6 +49,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 - [x] Evaluate current markerless model options against licences, size, browser support, class labels and published latency. No generic model can recognize swords; do not integrate without a rights-cleared dataset and target-device measurements. See `docs/MARKERLESS_MODEL_EVALUATION.md`.
 - [ ] Collect and label a rights-cleared sword dataset, train a browser-compatible custom detector and validate it on held-out webcam recordings before integration.
 - [x] Add a local dataset manifest validation gate for split leakage, paths, annotations, file signatures, documented rights attestations, and exact duplicate bytes within and across splits.
+- [x] Document first-party provenance for the PalmStrike legacy ring marker SVG and clear its release review from repository source evidence.
 - [ ] Independently review permissions, image decoding, annotation quality and perceptual duplicates; build training, held-out evaluation and device benchmark infrastructure once suitable data and a model exist.
 - [x] Audit source privacy, server authority, socket limits, dependencies, workflow permissions and GitHub repository controls. Findings are in `docs/SECURITY_AUDIT.md`.
 - [ ] Configure GitHub branch protection and restrict allowed Actions (external repository settings).
