@@ -162,7 +162,7 @@ export class VrmAvatarController {
     return { controller, buffer };
   }
 
-  public static async loadFromUrl(url: string): Promise<{
+  public static async loadFromUrl(url: string, signal?: AbortSignal): Promise<{
     controller: VrmAvatarController;
     buffer: ArrayBuffer;
   }> {
@@ -179,7 +179,8 @@ export class VrmAvatarController {
     if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
       throw new Error('Only http/https .vrm URLs are supported.');
     }
-    const buffer = await downloadVrm(clean, MAX_VRM_BYTES);
+    const buffer = await downloadVrm(clean, MAX_VRM_BYTES, 60_000, fetch, signal);
+    signal?.throwIfAborted();
     const fileName = parsedUrl.pathname.split('/').pop() || 'remote_avatar.vrm';
     const controller = await VrmAvatarController.loadFromBuffer(
       buffer,
@@ -187,6 +188,10 @@ export class VrmAvatarController {
       buffer.byteLength,
       'URL Import',
     );
+    if (signal?.aborted) {
+      controller.dispose();
+      signal.throwIfAborted();
+    }
     return { controller, buffer };
   }
 

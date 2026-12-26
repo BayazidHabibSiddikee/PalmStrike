@@ -4,8 +4,12 @@ export async function downloadVrm(
   maxBytes: number,
   timeoutMs = 60_000,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetcher(url, { signal: controller.signal });
@@ -42,10 +46,12 @@ export async function downloadVrm(
     }
     return result.buffer;
   } catch (error) {
+    if (signal?.aborted) throw new DOMException('VRM import canceled.', 'AbortError');
     if (controller.signal.aborted) throw new Error('VRM download timed out. Check the connection and retry.');
     throw error;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 

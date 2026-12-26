@@ -3,8 +3,8 @@ import { CombatSnapshot } from './types.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
 
 export interface VrmStudioCallbacks {
-  onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
+  onLoadVrm: (slot: 'p1' | 'p2', file: File, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
+  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onVisibilityChange: (open: boolean) => void;
@@ -21,6 +21,7 @@ export class VrmStudioModal {
   private readonly callbacks: VrmStudioCallbacks;
   private open = false;
   private loadingSlot: 'p1' | 'p2' | null = null;
+  private loadController: AbortController | null = null;
   private latestSnapshot: CombatSnapshot | null = null;
   private errorMsg = '';
 
@@ -85,6 +86,7 @@ export class VrmStudioModal {
                 <input type="file" accept=".vrm" id="ps-vrm-p1-file" hidden />
               </label>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p1-reset">Reset</button>
+              <button class="ps-btn-secondary hidden" id="ps-vrm-p1-cancel" type="button">Cancel load</button>
             </div>
 
             <div class="ps-vrm-url-row">
@@ -110,6 +112,7 @@ export class VrmStudioModal {
                 <input type="file" accept=".vrm" id="ps-vrm-p2-file" hidden />
               </label>
               <button class="ps-btn-secondary hidden" id="ps-vrm-p2-reset">Reset</button>
+              <button class="ps-btn-secondary hidden" id="ps-vrm-p2-cancel" type="button">Cancel load</button>
             </div>
 
             <div class="ps-vrm-url-row">
@@ -158,23 +161,30 @@ export class VrmStudioModal {
       this.callbacks.onToggleAutoAiVrm(this.autoAiToggle.checked);
     });
 
-    const runLoad = async (slot: 'p1' | 'p2', task: () => Promise<void>) => {
+    const runLoad = async (slot: 'p1' | 'p2', task: (signal: AbortSignal, onCommit: () => void) => Promise<void>) => {
       if (this.loadingSlot) return;
+      const controller = this.loadController = new AbortController();
       this.loadingSlot = slot;
       this.errorMsg = '';
       this.errEl.classList.add('hidden');
       this.updateLoadingText(slot);
       this.setModelActionsDisabled(true);
       try {
-        await task();
+        await task(controller.signal, () => {
+          if (this.loadController === controller) this.el.querySelector(`#ps-vrm-${slot}-cancel`)!.classList.add('hidden');
+        });
       } catch (err) {
+        if (controller.signal.aborted) return;
         this.errorMsg = err instanceof Error ? err.message : 'Failed to load VRM file.';
         this.errEl.textContent = this.errorMsg;
         this.errEl.classList.remove('hidden');
       } finally {
-        this.loadingSlot = null;
-        this.setModelActionsDisabled(false);
-        if (this.latestSnapshot) this.render(this.latestSnapshot);
+        if (this.loadController === controller) {
+          this.loadController = null;
+          this.loadingSlot = null;
+          this.setModelActionsDisabled(false);
+          if (this.latestSnapshot) this.render(this.latestSnapshot);
+        }
       }
     };
 
@@ -188,7 +198,7 @@ export class VrmStudioModal {
         const file = input.files?.[0];
         input.value = '';
         if (!file) return;
-        await runLoad(slot, () => this.callbacks.onLoadVrm(slot, file));
+        await runLoad(slot, (signal, commit) => this.callbacks.onLoadVrm(slot, file, signal, commit));
       });
 
       slotEl.addEventListener('dragover', (e) => {
@@ -203,7 +213,7 @@ export class VrmStudioModal {
         slotEl.classList.remove('drag-over');
         const file = e.dataTransfer?.files?.[0];
         if (!file) return;
-        void runLoad(slot, () => this.callbacks.onLoadVrm(slot, file));
+        void runLoad(slot, (signal, commit) => this.callbacks.onLoadVrm(slot, file, signal, commit));
       });
     };
 
@@ -212,11 +222,11 @@ export class VrmStudioModal {
 
     this.el.querySelector('#ps-vrm-p1-url-btn')!.addEventListener('click', () => {
       const url = this.p1UrlInput.value.trim();
-      void runLoad('p1', () => this.callbacks.onLoadVrmUrl('p1', url));
+      void runLoad('p1', (signal, commit) => this.callbacks.onLoadVrmUrl('p1', url, signal, commit));
     });
     this.el.querySelector('#ps-vrm-p2-url-btn')!.addEventListener('click', () => {
       const url = this.p2UrlInput.value.trim();
-      void runLoad('p2', () => this.callbacks.onLoadVrmUrl('p2', url));
+      void runLoad('p2', (signal, commit) => this.callbacks.onLoadVrmUrl('p2', url, signal, commit));
     });
 
     this.el.querySelectorAll<HTMLButtonElement>('.ps-vrm-preset-btn').forEach((btn) => {
@@ -225,12 +235,23 @@ export class VrmStudioModal {
         const model = BUNDLED_VRM_MODELS.find((entry) => entry.id === btn.dataset.vrm);
         if (!model) return;
         const url = new URL(model.url, window.location.href).toString();
-        void runLoad(slot, () => this.callbacks.onLoadVrmUrl(slot, url));
+        void runLoad(slot, (signal, commit) => this.callbacks.onLoadVrmUrl(slot, url, signal, commit));
       });
     });
 
-    this.p1ResetBtn.addEventListener('click', () => this.callbacks.onResetVrm('p1'));
-    this.p2ResetBtn.addEventListener('click', () => this.callbacks.onResetVrm('p2'));
+    for (const slot of ['p1', 'p2'] as const) {
+      this.el.querySelector(`#ps-vrm-${slot}-cancel`)!.addEventListener('click', () => this.cancelLoad());
+    }
+    this.p1ResetBtn.addEventListener('click', () => { if (this.loadingSlot === 'p1') this.cancelLoad(); this.callbacks.onResetVrm('p1'); });
+    this.p2ResetBtn.addEventListener('click', () => { if (this.loadingSlot === 'p2') this.cancelLoad(); this.callbacks.onResetVrm('p2'); });
+  }
+
+  private cancelLoad(): void {
+    this.loadController?.abort();
+    this.loadController = null;
+    this.loadingSlot = null;
+    this.setModelActionsDisabled(false);
+    if (this.latestSnapshot) this.render(this.latestSnapshot);
   }
 
   private updateLoadingText(slot: 'p1' | 'p2'): void {
@@ -239,6 +260,9 @@ export class VrmStudioModal {
   }
 
   private setModelActionsDisabled(disabled: boolean): void {
+    for (const slot of ['p1', 'p2'] as const) {
+      this.el.querySelector(`#ps-vrm-${slot}-cancel`)!.classList.toggle('hidden', this.loadingSlot !== slot);
+    }
     this.el
       .querySelectorAll<HTMLButtonElement>(
         '.ps-vrm-preset-btn, .ps-vrm-url-row button',
@@ -295,6 +319,8 @@ export class VrmStudioModal {
   }
 
   public dispose(): void {
+    this.loadController?.abort();
+    this.loadController = null;
     this.releaseFocus?.();
     this.releaseFocus = undefined;
     this.el.remove();

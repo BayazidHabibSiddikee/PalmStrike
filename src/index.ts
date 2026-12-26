@@ -732,11 +732,13 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         this.sound.playHit('right', 3, 0);
       },
-      onLoadVrm: async (slot, file) => {
+      onLoadVrm: async (slot, file, signal, commit) => {
         const selection = ++this.vrmSelection[slot];
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
+        signal?.throwIfAborted();
         const { controller, buffer } = await VrmAvatarController.loadFromFile(file);
-        if (selection !== this.vrmSelection[slot]) return controller.dispose();
+        if (signal?.aborted || selection !== this.vrmSelection[slot]) return controller.dispose();
+        commit?.();
         this.attachLoadedVrm(slot, controller);
         const saved = await this.vrmStore.saveSlot({
           slot,
@@ -750,11 +752,13 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
         if (!saved) throw new Error('VRM loaded for this session only. Browser storage could not save it.');
       },
-      onLoadVrmUrl: async (slot, url) => {
+      onLoadVrmUrl: async (slot, url, signal, commit) => {
         const selection = ++this.vrmSelection[slot];
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
-        const { controller, buffer } = await VrmAvatarController.loadFromUrl(url);
-        if (selection !== this.vrmSelection[slot]) return controller.dispose();
+        signal?.throwIfAborted();
+        const { controller, buffer } = await VrmAvatarController.loadFromUrl(url, signal);
+        if (signal?.aborted || selection !== this.vrmSelection[slot]) return controller.dispose();
+        commit?.();
         this.attachLoadedVrm(slot, controller);
         const saved = await this.vrmStore.saveSlot({
           slot,

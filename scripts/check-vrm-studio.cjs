@@ -18,6 +18,21 @@ async function main() {
       await page.locator('#ps-open-vrm').click();
     };
     await open();
+    await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
+    let releaseRoute;
+    const routeReleased = new Promise(resolve => { releaseRoute = resolve; });
+    const hold = async route => {
+      await routeReleased;
+      await route.abort().catch(() => {});
+    };
+    await page.route('**/vrm/space-suit.vrm', hold);
+    const intercepted = page.waitForRequest('**/vrm/space-suit.vrm', { timeout: 120000 });
+    await page.locator('.ps-vrm-preset-btn[data-slot="p1"][data-vrm="space-suit"]').click();
+    await intercepted;
+    await page.locator('#ps-vrm-p1-cancel').click();
+    releaseRoute();
+    await page.unroute('**/vrm/space-suit.vrm', hold);
+    await page.waitForFunction(() => document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === 'long hair', null, { polling: 500 });
     await page.locator('.ps-vrm-preset-btn[data-slot="p1"][data-vrm="space-suit"]').click();
     await page.waitForFunction(() => {
       const name = document.querySelector('#ps-vrm-p1-name')?.textContent;

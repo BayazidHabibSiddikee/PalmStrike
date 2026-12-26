@@ -29,6 +29,21 @@ test('download timeout aborts an outstanding request', async () => {
   await assert.rejects(downloadVrm('https://example.test/a', 100, 10, fetcher), /timed out/);
 });
 
+test('canceling a VRM download aborts the request without reporting a timeout', async () => {
+  const controller = new AbortController();
+  let requestSignal: AbortSignal | undefined;
+  const fetcher = ((_url: unknown, options: RequestInit) => new Promise<Response>((_, reject) => {
+    requestSignal = options.signal!;
+    if (requestSignal.aborted) reject(new Error('aborted'));
+    else requestSignal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  })) as typeof fetch;
+  const pending = downloadVrm('https://example.test/a', 100, 1000, fetcher, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError', message: 'VRM import canceled.' });
+  assert.equal(requestSignal?.aborted, true);
+  await assert.rejects(downloadVrm('https://example.test/a', 100, 1000, fetcher, controller.signal), { name: 'AbortError' });
+});
+
 test('bundled VRM containers pass and malformed or truncated files fail', () => {
   for (const name of ['dress-style', 'long-hair', 'retro-26', 'space-suit']) {
     const bytes = readFileSync(new URL('../public/vrm/' + name + '.vrm', import.meta.url));

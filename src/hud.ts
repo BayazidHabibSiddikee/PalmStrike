@@ -78,8 +78,8 @@ export interface HudCallbacks {
   onTutorialStepComplete: (move: MoveType) => void;
   onSettingsVisibilityChange: (open: boolean) => void;
   onTestAudio: () => void;
-  onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
+  onLoadVrm: (slot: 'p1' | 'p2', file: File, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
+  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, signal?: AbortSignal, onCommit?: () => void) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onCreateOnlineRoom: () => Promise<string>;
@@ -1057,8 +1057,8 @@ export class GameHUD {
       onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
     });
     this.vrmModal = new VrmStudioModal(this.root, {
-      onLoadVrm: (slot, file) => this.callbacks.onLoadVrm(slot, file),
-      onLoadVrmUrl: (slot, url) => this.callbacks.onLoadVrmUrl(slot, url),
+      onLoadVrm: (slot, file, signal, commit) => this.callbacks.onLoadVrm(slot, file, signal, commit),
+      onLoadVrmUrl: (slot, url, signal, commit) => this.callbacks.onLoadVrmUrl(slot, url, signal, commit),
       onToggleAutoAiVrm: (enabled) => this.callbacks.onToggleAutoAiVrm(enabled),
       onResetVrm: (slot) => this.callbacks.onResetVrm(slot),
       onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
