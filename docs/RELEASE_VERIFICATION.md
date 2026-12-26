@@ -116,3 +116,13 @@ fighting state, balanced teams and a movement update. The browser used a
 synthetic camera. This verifies one rendered client and seven protocol
 clients on localhost, with no physical tracking, remote network conditions
 or eight simultaneous renderers tested.
+
+## Webcam input lifecycle
+
+At `9aca4da`, lint, 315 automated tests, the production build, bundle budget
+and Worker syntax checks passed. The webcam provider clears held input on
+stream changes and drops expired gesture events. A production Chromium
+startup initially timed out in the video stage under software rendering.
+After extending the video startup allowance from 10 to 30 seconds, the
+synthetic-camera smoke test entered gameplay. Physical camera startup and
+tracking still need device testing.
