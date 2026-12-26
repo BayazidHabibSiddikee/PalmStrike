@@ -1,5 +1,7 @@
 # Verified progress
 
+- Rechecked the current production build: all 203 automated tests, TypeScript checks, build, bundle budget and Worker syntax passed. Fresh Chromium production smoke entered Sword Duel round 1, and the camera workbench synthetic capture/record/replay flow passed. The local camera-device switch smoke did not complete reliably under the contended headless renderer; its committed script is unchanged, and physical-camera calibration/pose accuracy remains unverified.
+
 - Added speed-dependent procedural footstep sounds for both local fighters. The cadence resets outside walking and bounds long frame gaps. Lint, build, bundle budget and 168 tests passed. Audio was not evaluated on physical speakers.
 
 ## 2026-12-26 — Local baseline verification
