@@ -218,8 +218,9 @@ function startCalibrationVision():void {
         const mean=(items:number[])=>items.reduce((sum,value)=>sum+value,0)/Math.max(1,items.length);
         const horizontalA=mean(top),horizontalB=mean(bottom),verticalA=mean(left),verticalB=mean(right);
         const perspectiveScaleChange=100*Math.max(Math.abs(horizontalA-horizontalB)/Math.max(1,(horizontalA+horizontalB)/2),Math.abs(verticalA-verticalB)/Math.max(1,(verticalA+verticalB)/2));
-        const xs=observation.corners.map(point=>point.x),ys=observation.corners.map(point=>point.y);
-        const coverage=(Math.max(...xs)-Math.min(...xs))*(Math.max(...ys)-Math.min(...ys))/(observation.width*observation.height);
+        // Use the detected board hull area. Its axis-aligned bounding box can
+        // overstate coverage badly when the board is rotated in the image.
+        const coverage=boardQuality.coverage;
         const boardPose=calibration?estimateCheckerboardPose(calibration,observation.corners,observation.columns,observation.rows,
           Number(el<HTMLInputElement>('board-square-mm').value),observation.sourceWidth,observation.sourceHeight,observation.width,observation.height):null;
         calibrationDetection={...observation,coverage,perspectiveScaleChange,quality:boardQuality,gridQuality,pose:boardPose};
@@ -244,12 +245,15 @@ function startCalibrationVision():void {
         calibrationDetection.perspectiveScaleChange,boardPose?.pose);
       const newView=!!signature && isDistinctCalibrationView(signature,capturedViewSignatures);
       const matchingIntrinsics=!!calibration && calibration.width===observation.sourceWidth && calibration.height===observation.sourceHeight;
+      const repeatedFingerprint=capturedFingerprints.some(hash=>fingerprintDistance(hash,calibrationDetection!.quality.fingerprint)<=4);
       if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage>=0.05 && calibrationDetection.quality.warnings.length===0 && calibrationDetection.gridQuality.warnings.length===0 &&
         (!matchingIntrinsics||!!boardPose) && newView){
-        const repeated=capturedFingerprints.some(hash=>fingerprintDistance(hash,calibrationDetection!.quality.fingerprint)<=4);
-        if(!repeated)captureCalibrationFrame(true);
+        if(!repeatedFingerprint)captureCalibrationFrame(true);
+        else chessStatus.textContent+=' · image is too similar to a saved view; change board position, distance or tilt';
       }else if(autoCapture.checked && stableCalibrationFrames>=3 && matchingIntrinsics&&!boardPose)chessStatus.textContent+=' · waiting for a valid calibrated pose';
       else if(autoCapture.checked && stableCalibrationFrames>=3 && !newView)chessStatus.textContent+=` · waiting for a distinct ${matchingIntrinsics?'calibrated board pose':'board view'}`;
+      else if(autoCapture.checked && stableCalibrationFrames>=3 && calibrationDetection.coverage<0.05)chessStatus.textContent+=' · move the board closer so it covers at least 5% of the camera image';
+      else if(autoCapture.checked && stableCalibrationFrames>=3 && (calibrationDetection.quality.warnings.length||calibrationDetection.gridQuality.warnings.length))chessStatus.textContent+=' · improve board sharpness, exposure or visibility before automatic capture';
     };
     worker.onerror=(event)=>{
       if(worker!==calibrationVisionWorker)return;

@@ -84,6 +84,15 @@ test('checkerboard quality measures the detected board region rather than a clea
   assert.throws(()=>analyzeCalibrationBoardFrame(pixels,width,height,[{x:NaN,y:0}]),/corner geometry/);
 });
 
+test('checkerboard coverage follows the detected quadrilateral instead of its larger axis-aligned bounds',()=>{
+  const width=100,height=100,pixels=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<pixels.length;i+=4){pixels[i]=pixels[i+1]=pixels[i+2]=128;pixels[i+3]=255;}
+  const diamond=[{x:50,y:20},{x:80,y:50},{x:50,y:80},{x:20,y:50}];
+  const quality=analyzeCalibrationBoardFrame(pixels,width,height,diamond);
+  assert.ok(quality.coverage>0.17&&quality.coverage<0.19,`diamond hull coverage ${quality.coverage}`);
+  assert.ok(quality.coverage<0.3,'the axis-aligned bounds cover 36% of the frame while the rotated board hull is smaller');
+});
+
 test('checkerboard-region quality catches blur hidden by sharp background detail', () => {
   const width=96,height=80,pixels=new Uint8ClampedArray(width*height*4);
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
