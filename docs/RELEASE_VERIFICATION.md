@@ -216,3 +216,17 @@ voice connectivity.
 The online keyboard check verified movement through the input hub and server
 replication in a local duel. The production build, bundle budget and Worker
 syntax checks passed. The automated suite passed all 371 tests.
+
+## Release-cleared unarmed motion pack
+
+The staged production build loaded the CC0 unarmed pack in Chromium and
+completed keyboard training without camera access. The pack includes eight
+motions. Retargeting tests cover both punch sides at contact on generated VRM
+1.0 skeletons with and without optional shoulder bones. A missing shoulder's
+rotation is folded into the upper arm. The preferred supplied motions remain
+available in the development build.
+
+The pack reproduced byte-for-byte from its pinned source archive. Lint, all
+374 automated tests, production build, bundle budget, Worker syntax and asset
+inventory checks passed. The strict full-build release gate still reports five
+pending assets. The staged release excludes those assets.

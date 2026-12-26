@@ -163,3 +163,23 @@ jobs:
           cat /tmp/palmstrike-server.log
           echo "Production server did not become healthy."
           exit 1
+
+      - name: Verify unarmed training from the staged release
+        run: |
+          PORT=4197 PALMSTRIKE_STATIC_ROOT="$RUNNER_TEMP/palmstrike-release" bun run start > /tmp/palmstrike-staged-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4197/api/ready > /dev/null; then
+              PALMSTRIKE_EXPECT_CC0=1 PALMSTRIKE_TEST_URL=http://127.0.0.1:4197/ NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-keyboard-browser.cjs
+              exit 0
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat /tmp/palmstrike-staged-server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          cat /tmp/palmstrike-staged-server.log
+          echo "Staged server did not become ready."
+          exit 1

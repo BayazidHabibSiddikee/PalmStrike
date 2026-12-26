@@ -30,6 +30,17 @@ import {
 
 export type VrmAnimState = FighterAnimState;
 
+/** Release-cleared unarmed motions used when a preferred motion is unavailable. */
+export function unarmedFallbackMotion(state: VrmAnimState, speed: number, moveX: number, moveZ: number): string {
+  if (state === 'idle') return 'cc0:idle';
+  if (state === 'walk' && moveZ > 0.16 && Math.abs(moveZ) >= Math.abs(moveX)) {
+    return speed > 0.76 ? 'cc0:run' : 'cc0:walk';
+  }
+  if (state === 'left_punch' || state === 'right_punch' || state === 'hit' ||
+      state === 'ko' || state === 'get_up') return 'cc0:' + state;
+  return '';
+}
+
 /** Isolate one extension and align its peak with the simulation's contact window. */
 export function createUnarmedPunchSegment(source: THREE.AnimationClip): THREE.AnimationClip {
   const segment = THREE.AnimationUtils.subclip(source, 'unarmed_left_punch', 33, 58, 30);
@@ -482,10 +493,14 @@ export class VrmAvatarController {
     if (!this.requestedKick && packId === 'wrestling_brawl') {
       void this.loadKick();
     }
-    const motion = this.motionForState(animState, moveSpeed, packId, moveX, moveZ, boss);
+    const preferred = this.motionForState(animState, moveSpeed, packId, moveX, moveZ, boss);
+    const fallback = packId === 'hand_combat' || packId === 'wrestling_brawl'
+      ? unarmedFallbackMotion(animState, moveSpeed, moveX, moveZ) : '';
+    const motion = this.motionActions.has(preferred) ? preferred : fallback || preferred;
     const action = motion ? this.motionActions.get(motion) : undefined;
     const loopedMotion = !!motion && (
       ['idle', 'walk', 'run', 'brawl:standing_block_idle'].includes(motion) ||
+      ['cc0:idle', 'cc0:walk', 'cc0:run'].includes(motion) ||
       motion.startsWith('capoeira:ginga_') ||
       motion.startsWith('brawl:unarmed_') && /_(idle|walk_forward|walk_back|run_forward|run_back)$/.test(motion) ||
       motion.startsWith('sword:') && /_(idle|walk|run|strafe)(_variant_\d+)?$/.test(motion)
@@ -555,6 +570,9 @@ export class VrmAvatarController {
     // Share reaction and recovery actions across packs. Each file is already
     // stripped to the required rotation curves by scripts/pack-motions.mjs.
     const libraries: [string, string, string][] = [['axe', 'melee-axe-pack.glb', 'brawl']];
+    if (packId === 'hand_combat' || packId === 'wrestling_brawl') {
+      libraries.push(['unarmed-cc0', 'unarmed-cc0.glb', 'cc0']);
+    }
     if (packId === 'hand_combat') libraries.push(['capoeira', 'capoeira-pack.glb', 'capoeira']);
     if (packId === 'sword_duel') libraries.push(['sword', 'sword-shield-pack.glb', 'sword']);
     if (packId !== 'sword_duel') libraries.push(['extras', 'combat-extras.glb', 'extra']);

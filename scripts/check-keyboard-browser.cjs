@@ -11,6 +11,9 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    const cc0Response = process.env.PALMSTRIKE_EXPECT_CC0 === '1'
+      ? page.waitForResponse(response => new URL(response.url()).pathname === '/animations/unarmed-cc0.glb',
+        { timeout: 120000 }) : null;
     await page.addInitScript(() => {
       window.cameraRequests = 0;
       if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
@@ -31,6 +34,7 @@ async function main() {
       console.log('Completed', drill);
     }
     assert.equal(await page.evaluate(() => window.cameraRequests), 0);
+    if (cc0Response) assert.equal((await cc0Response).status(), 200);
     assert.deepEqual(errors, []);
     console.log('Keyboard training entered and completed four drills without camera access.');
   } finally {

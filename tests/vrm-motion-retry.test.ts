@@ -46,7 +46,7 @@ test('failed or disposed animation loads do not retry indefinitely', async () =>
 
 test('intentionally excluded release motions do not trigger repeated pack loads', async () => {
   const libraries = VrmAvatarController['motionLibraries'];
-  const keys = ['axe', 'capoeira', 'extras'];
+  const keys = ['axe', 'capoeira', 'extras', 'unarmed-cc0'];
   const previous = new Map(keys.map(key => [key, libraries.get(key)]));
   try {
     for (const key of keys) {

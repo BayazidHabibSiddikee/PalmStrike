@@ -1,6 +1,11 @@
 {
   "version": 1,
   "assets": {
+    "animations/unarmed-cc0.glb": {
+      "sha256": "6f207aa4e6a553d8f85e14e35b97de99e17b686ddc9bff554549fac4c6827c2b",
+      "status": "documented",
+      "evidence": "CC0 1.0, KinemIQ export of Quaternius Universal Animation Library. Pinned source and packing details in docs/CC0_UNARMED_MOTIONS.md."
+    },
     "animations/capoeira-pack.glb": {
       "sha256": "517ae34d1d23262bef106c40cf6aa684d1af6cce07e6af6822b6c1a00feef64f",
       "status": "pending",

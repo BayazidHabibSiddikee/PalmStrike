@@ -19,3 +19,9 @@ The Google AdSense publisher verification meta tag remains in `index.html`. The 
 ## Camera data
 
 The camera workbench processes camera frames locally. Explicit local recording and replay remain user-triggered. This resource audit does not authorize uploading camera footage, marker data, or recordings.
+
+## Unarmed motion pack
+
+The unarmed fallback motions originate from Quaternius's Universal Animation
+Library and were exported by KinemIQ under CC0 1.0. See
+[CC0 unarmed motions](CC0_UNARMED_MOTIONS.md) for the source and modifications.

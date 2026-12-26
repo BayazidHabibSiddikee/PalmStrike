@@ -7,18 +7,21 @@ import { VRMHumanoidLoaderPlugin, type VRM } from '@pixiv/three-vrm';
 import { hasCompleteLimbTracks, retargetAnimationClipToVrm, VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 
 // A minimal, generated VRM 1.0 humanoid. No third-party model is embedded.
-async function createVrm1Skeleton(): Promise<VRM> {
+async function createVrm1Skeleton(optionalBones = true): Promise<VRM> {
   const bones: Array<[string, string | null, [number, number, number]]> = [
     ['hips', null, [0, 0.95, 0]],
     ['spine', 'hips', [0, 0.16, 0]],
     ['chest', 'spine', [0, 0.18, 0]],
-    ['neck', 'chest', [0, 0.14, 0]],
+    ...(optionalBones ? [['upperChest', 'chest', [0, 0.1, 0]] as [string, string, [number, number, number]]] : []),
+    ['neck', optionalBones ? 'upperChest' : 'chest', [0, optionalBones ? 0.04 : 0.14, 0]],
     ['head', 'neck', [0, 0.12, 0]],
   ];
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? 1 : -1;
+    if (optionalBones) bones.push([side + 'Shoulder', 'upperChest', [sign * 0.08, 0.08, 0]]);
     bones.push(
-      [side + 'UpperArm', 'chest', [sign * 0.19, 0.08, 0]],
+      [side + 'UpperArm', optionalBones ? side + 'Shoulder' : 'chest',
+        [sign * (optionalBones ? 0.11 : 0.19), optionalBones ? 0 : 0.08, 0]],
       [side + 'LowerArm', side + 'UpperArm', [sign * 0.27, 0, 0]],
       [side + 'Hand', side + 'LowerArm', [sign * 0.23, 0, 0]],
       [side + 'UpperLeg', 'hips', [sign * 0.09, -0.04, 0]],
@@ -83,6 +86,38 @@ test('VRM 1.0 normalized humanoid accepts bundled locomotion and procedural fall
     assert.ok(node.quaternion.toArray().every(Number.isFinite), node.name);
   });
   rig.dispose();
+});
+
+test('release-cleared unarmed motions retarget both sides and reach forward at contact', async () => {
+  const bytes = readFileSync(new URL('../public/animations/unarmed-cc0.glb', import.meta.url));
+  const source = await new GLTFLoader().parseAsync(
+    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, '',
+  );
+  assert.deepEqual(source.animations.map(clip => clip.name),
+    ['idle', 'walk', 'run', 'left_punch', 'right_punch', 'hit', 'ko', 'get_up']);
+  for (const optionalBones of [true, false]) {
+    const vrm = await createVrm1Skeleton(optionalBones);
+    for (const raw of source.animations) {
+      const clip = retargetAnimationClipToVrm(raw, vrm, { sourceRig: source.scene });
+      assert.ok(hasCompleteLimbTracks(clip, vrm), raw.name);
+      assert.ok(clip.tracks.every(track => track.name.endsWith('.quaternion')));
+      if (raw.name !== 'left_punch' && raw.name !== 'right_punch') continue;
+      const side = raw.name === 'left_punch' ? 'left' : 'right';
+      const hand = vrm.humanoid.getNormalizedBoneNode(side === 'left' ? 'leftHand' : 'rightHand')!;
+      const mixer = new THREE.AnimationMixer(vrm.humanoid.normalizedHumanBonesRoot);
+      const action = mixer.clipAction(clip).play();
+      action.paused = true;
+      action.time = 0;
+      mixer.update(0);
+      const start = hand.getWorldPosition(new THREE.Vector3());
+      action.time = clip.duration * 0.36;
+      mixer.update(0);
+      const contact = hand.getWorldPosition(new THREE.Vector3());
+      assert.ok(contact.z - start.z > 0.2, raw.name + ' extends forward at contact ' + JSON.stringify({ start, contact }));
+      action.stop();
+      mixer.uncacheRoot(vrm.humanoid.normalizedHumanBonesRoot);
+    }
+    }
 });
 
 test('boss cinematic fallback has distinct salute and defeat poses', async () => {

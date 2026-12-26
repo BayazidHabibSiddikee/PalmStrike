@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createUnarmedPunchSegment, VrmAvatarController } from '../src/vrmAvatar.ts';
+import { createUnarmedPunchSegment, unarmedFallbackMotion, VrmAvatarController } from '../src/vrmAvatar.ts';
 import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
 import { STRIKE_CONTACT_PHASE } from '../src/game/strikeTiming.ts';
 
@@ -40,6 +40,31 @@ test('unarmed states select supplied punches and bundled footwork', () => {
     assert.equal(avatar.motionForState('idle', 0, pack, 0, 0), 'brawl:unarmed_idle');
   }
   assert.equal(avatar.motionForState('walk', 1, 'sorcery_clash', 0, 1), 'brawl:unarmed_run_forward');
+});
+
+test('cleared motions play when preferred unarmed assets are absent and yield when available', () => {
+  assert.equal(unarmedFallbackMotion('walk', 0.9, 0, 1), 'cc0:run');
+  assert.equal(unarmedFallbackMotion('walk', 0.4, 0, 1), 'cc0:walk');
+  assert.equal(unarmedFallbackMotion('walk', 0.4, 1, 0), '');
+  const root = new THREE.Group();
+  const mixer = new THREE.AnimationMixer(root);
+  const makeAction = (name: string, value: number) => mixer.clipAction(new THREE.AnimationClip(name, 1, [
+    new THREE.NumberKeyframeTrack('.position[x]', [0, 1], [value, value]),
+  ]));
+  const actions = new Map([['cc0:idle', makeAction('cleared', 1)]]);
+  const avatar = Object.assign(Object.create(VrmAvatarController.prototype), {
+    motionMixer: mixer, motionActions: actions, loadedPackMotions: new Set(['hand_combat']),
+    packRetries: new Map(), activeMotion: '',
+  });
+  avatar.updateIncludedMotion(0.2, 'idle', 0, 0, 'hand_combat', 0, 0);
+  assert.equal(avatar.activeMotion, 'cc0:idle');
+  assert.equal(root.position.x, 1);
+  actions.set('brawl:unarmed_idle', makeAction('preferred', 2));
+  avatar.updateIncludedMotion(0.2, 'idle', 0, 0, 'hand_combat', 0, 0);
+  assert.equal(avatar.activeMotion, 'brawl:unarmed_idle');
+  assert.equal(root.position.x, 2);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
 });
 
 test('camera IK moves only the selected arm and releases smoothly after tracking loss', () => {
@@ -236,6 +261,7 @@ test('extras still play when a companion pack fails and disposal stops the mixer
   libraries.set('capoeira', Promise.reject(new Error('missing optional pack')));
   libraries.set('extras', Promise.resolve(extras));
   libraries.set('axe', Promise.resolve(await loadMotion('melee-axe-pack')));
+  libraries.set('unarmed-cc0', Promise.resolve(await loadMotion('unarmed-cc0')));
   try {
     await avatar.loadPackMotions('hand_combat');
     assert.equal(avatar.loadedPackMotions.has('hand_combat'), false);

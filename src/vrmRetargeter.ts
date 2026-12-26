@@ -1090,11 +1090,14 @@ export function retargetAnimationClipToVrm(
 
     // Match complete joint names. Control bones, fingers and end sites
     // must never compete for the wrist, elbow or head binding.
+    const numberedSpine = /^spine_0([123])$/i.exec(rawBone);
     let key = rawBone.toLowerCase().replace(/^mixamorig\d*:?/, '')
       .replace(/_\d+$/, '').replace(/^(.*)[_-](left|right|l|r)$/, (_, bone, side) =>
         (side.startsWith('l') ? 'left' : 'right') + bone).replace(/[_-]/g, '');
     if (options.mirror) key = key.replace(/^(left|right)/, side => side === 'left' ? 'right' : 'left');
-    const mapped = aliases.get(key);
+    const mapped = numberedSpine
+      ? (['spine', 'chest', 'upperChest'] as const)[Number(numberedSpine[1]) - 1]
+      : aliases.get(key);
     if (!mapped || bound.has(mapped)) continue;
     bound.add(mapped);
 
@@ -1111,11 +1114,32 @@ export function retargetAnimationClipToVrm(
       const parentRest = new THREE.Quaternion();
       sourceNode?.parent?.getWorldQuaternion(parentRest);
       const inverseWorldRest = parentRest.clone().multiply(sourceRest).invert();
+      // Shoulders are optional in VRM. Fold a source clavicle's motion into
+      // the upper arm when the destination has no corresponding bone.
+      const shoulderName = mapped === 'leftUpperArm' ? 'leftShoulder' :
+        mapped === 'rightUpperArm' ? 'rightShoulder' : null;
+      const sourceShoulder = shoulderName && !vrm.humanoid.getNormalizedBoneNode(shoulderName)
+        && sourceNode?.parent && /shoulder|clavicle/i.test(sourceNode.parent.name) ? sourceNode.parent : null;
+      const shoulderTrack = sourceShoulder
+        ? clip.tracks.find(t => t.name === sourceShoulder.name + '.quaternion') : null;
+      const shoulderParentRest = new THREE.Quaternion();
+      sourceShoulder?.parent?.getWorldQuaternion(shoulderParentRest);
+      const shoulderInverseRest = sourceShoulder
+        ? shoulderParentRest.clone().multiply(sourceShoulder.quaternion).invert() : null;
+      const shoulderInterpolant = shoulderTrack instanceof THREE.QuaternionKeyframeTrack
+        ? shoulderTrack.InterpolantFactoryMethodLinear() : null;
+      const shoulderSample = new THREE.Quaternion();
       const values = new Float32Array(track.values.length);
       const sample = new THREE.Quaternion();
       for (let offset = 0; offset < track.values.length; offset += 4) {
         sample.fromArray(track.values, offset);
         sample.premultiply(parentRest).multiply(inverseWorldRest).normalize();
+        if (shoulderInterpolant && shoulderInverseRest) {
+          const time = track.times[offset / 4];
+          shoulderSample.fromArray(shoulderInterpolant.evaluate(time))
+            .premultiply(shoulderParentRest).multiply(shoulderInverseRest).normalize();
+          sample.premultiply(shoulderSample);
+        }
         if (vrm.meta?.metaVersion === '0') {
           sample.x = -sample.x;
           sample.z = -sample.z;

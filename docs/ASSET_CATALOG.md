@@ -57,3 +57,10 @@ Chevalier points along source +Z and Soulsucker along −Y. Each registry entry 
 ## Private reference exclusion
 
 The Last Bell reference files are kept locally in the ignored `.local-assets/last-bell/` directory. Runtime playback no longer requests the private library. Unarmed punches use the procedural retargeter, and idle and footwork use the supplied unarmed motion pack. The files appeared in earlier Git history, so removing them from the current tree does not remove historical copies. Review repository history before making it public. Other supplied motion packs still need their own rights review.
+
+## Release-cleared unarmed motion pack
+
+`public/animations/unarmed-cc0.glb` contains eight rotation-only unarmed
+motions from Quaternius's Universal Animation Library, exported by KinemIQ
+under CC0 1.0. Source revision, archive hash, compatibility notes and
+reproduction instructions are in [CC0 unarmed motions](CC0_UNARMED_MOTIONS.md).
