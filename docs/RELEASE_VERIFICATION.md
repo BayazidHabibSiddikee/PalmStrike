@@ -226,6 +226,10 @@ motions. Retargeting tests cover both punch sides at contact on generated VRM
 rotation is folded into the upper arm. The preferred supplied motions remain
 available in the development build.
 
+Skeleton-only checks also retarget all eight clips to each of the four
+bundled VRM 0.x models and verify forward reach for both punches. The
+released idle uses the fighting guard overlay.
+
 The pack reproduced byte-for-byte from its pinned source archive. Lint, all
 374 automated tests, production build, bundle budget, Worker syntax and asset
 inventory checks passed. The strict full-build release gate still reports five
