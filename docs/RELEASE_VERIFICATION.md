@@ -1,5 +1,12 @@
 # Release verification
 
+## Continuous wrist control
+
+The local suite passed 382 tests. Camera landmark tests cover relative palm
+depth, independent hand tracking and bounded depth estimates. Skeleton tests
+exercise tracking and return to guard on the four bundled VRM 0.x models and
+a generated VRM 1.0 humanoid. Physical camera depth accuracy remains unverified.
+
 ## Nested static hosting
 
 The staged production build was served under `/PalmStrike/` on localhost.

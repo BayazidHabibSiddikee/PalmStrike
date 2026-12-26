@@ -29,6 +29,12 @@ verify the labels by raising each hand separately before play. In Settings, enab
 saved separately for each selected camera. Check both hands again afterward.
 Physical camera verification remains necessary for that device.
 
+For continuous wrist movement, start with both hands visible in your normal
+guard. PalmStrike uses each palm's initial apparent size as its reference
+for forward and backward movement. This is a relative estimate, and turning
+or partly hiding a hand can affect it. Re-enable the camera to reset the
+reference if needed. Strike detection retains its separate input path.
+
 | Style | Movement |
 | --- | --- |
 | Boxing | Thrust the left fist for a jab or the right for a cross. Sweep inward for a hook or up for an uppercut. |

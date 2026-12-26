@@ -18,6 +18,7 @@ import { readHandIntent } from './input/handIntent.ts';
 import { assignAnatomicalHandSides } from './input/handMapping.ts';
 import { cameraPreviewX } from './input/cameraDevice.ts';
 import { HandMotionFilter, type HandMotionSample } from './input/handMotionFilter.ts';
+import { HandDepth } from './input/handDepth.ts';
 import { cameraFailureStatus, cameraStartupFailureMessage, type CameraStartupPhase } from './input/cameraErrors.ts';
 import { cameraStartupStage } from './input/cameraStartup.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
@@ -72,6 +73,7 @@ export class GestureEngine {
 
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private readonly handMotion = new HandMotionFilter();
+  private readonly handDepth = new HandDepth();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private previousDetectionMs = -Infinity;
@@ -91,6 +93,7 @@ export class GestureEngine {
     this.inputMirrored = mirrored;
     this.prevHands.clear();
     this.handMotion.reset();
+    this.handDepth.reset();
     this.displayLandmarks.clear();
     this.previousDetectionMs = this.previousIdentityMs = -Infinity;
     this.lastDisplayFrameMs = 0;
@@ -404,6 +407,7 @@ export class GestureEngine {
     this.stopStreamOnly();
     this.prevHands.clear();
     this.handMotion.reset();
+    this.handDepth.reset();
     this.displayLandmarks.clear();
     this.previousIdentityMs = -Infinity;
     this.leftMarkerTracker.reset();
@@ -442,6 +446,7 @@ export class GestureEngine {
     this.stopStreamOnly();
     this.prevHands.clear();
     this.handMotion.reset();
+    this.handDepth.reset();
     this.leftMarkerTracker.reset();
     this.rightMarkerTracker.reset();
     this.calibratedMarkerTracker.reset();
@@ -590,6 +595,7 @@ export class GestureEngine {
     this.closeLandmarker();
     this.prevHands.clear();
     this.handMotion.reset();
+    this.handDepth.reset();
     this.displayLandmarks.clear();
     this.previousIdentityMs = -Infinity;
     this.lastSnapshot = { ...this.lastSnapshot, move: MoveType.NONE, moveX: 0, moveZ: 0,
@@ -657,7 +663,12 @@ export class GestureEngine {
       const palm = hand.lm[9];
       // A spatially resolved duplicate label can still animate the hands.
       // Its motion cannot establish a strike or movement velocity.
-      const sample = this.handMotion.update(anatomicalSide, { x: this.previewX(palm.x), y: palm.y, z: -palm.z * 1.1 }, now, !inferred);
+      // Landmark z is wrist-relative. Palm size adds a bounded estimate of
+      // forward/backward translation for continuous visual control only.
+      const aspect = this.video.videoHeight > 0 ? this.video.videoWidth / this.video.videoHeight : 1;
+      const depth = this.handDepth.sample(anatomicalSide, hand.lm, aspect, !inferred);
+      const sample = this.handMotion.update(anatomicalSide,
+        { x: this.previewX(palm.x), y: palm.y, z: -palm.z * 1.1 + depth }, now, !inferred);
       if (sample) handSamples[side] = sample;
     }
 

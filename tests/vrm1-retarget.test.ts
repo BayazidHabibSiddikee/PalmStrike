@@ -136,3 +136,43 @@ test('boss cinematic fallback has distinct salute and defeat poses', async () =>
   vrm.scene.traverse(node => assert.ok(node.quaternion.toArray().every(Number.isFinite), node.name));
   rig.dispose();
 });
+
+test('continuous camera targets move only their anatomical arm and return to guard on loss', async () => {
+  const trackedVrm = await createVrm1Skeleton();
+  const referenceVrm = await createVrm1Skeleton();
+  const tracked = new VrmSkeletalRetargeter(trackedVrm);
+  const reference = new VrmSkeletalRetargeter(referenceVrm);
+  // Compare the same breathing phase on both otherwise independent rigs.
+  (tracked as unknown as { time: number }).time = 0;
+  (reference as unknown as { time: number }).time = 0;
+  const position = (rig: VrmSkeletalRetargeter, side: 'left' | 'right') =>
+    rig.getBoneNode(side === 'left' ? 'leftHand' : 'rightHand')!.getWorldPosition(new THREE.Vector3());
+  const hand = {
+    position: { x: 0.2, y: 0.22, z: 0.3 },
+    velocity: { x: 0, y: 0, z: 0 },
+    pose: 'palm' as const, power: 0, confidence: 1, valid: true,
+  };
+  const tick = (left: typeof hand | null, right: typeof hand | null) => {
+    tracked.update(1 / 60, 'idle', 0, 0);
+    tracked.applyTrackedHands(1 / 60, 'idle', 0, 0, { left, right });
+    reference.update(1 / 60, 'idle', 0, 0);
+  };
+  try {
+    for (let i = 0; i < 90; i++) tick(hand, null);
+    assert.ok(position(tracked, 'left').distanceTo(position(reference, 'left')) > 0.08,
+      'left camera target should move the left wrist');
+    assert.ok(position(tracked, 'right').distanceTo(position(reference, 'right')) < 0.005,
+      'left tracking must not move the right wrist: ' + position(tracked, 'right').distanceTo(position(reference, 'right')));
+    for (let i = 0; i < 90; i++) tick(null, hand);
+    assert.ok(position(tracked, 'right').distanceTo(position(reference, 'right')) > 0.08,
+      'right camera target should move the right wrist');
+    assert.ok(position(tracked, 'left').distanceTo(position(reference, 'left')) < 0.015,
+      'lost left tracking should settle back to guard: ' + position(tracked, 'left').distanceTo(position(reference, 'left')));
+    for (let i = 0; i < 90; i++) tick(null, null);
+    assert.ok(position(tracked, 'right').distanceTo(position(reference, 'right')) < 0.015,
+      'lost right tracking should settle back to guard');
+  } finally {
+    tracked.dispose();
+    reference.dispose();
+  }
+});

@@ -39,7 +39,7 @@ test('a stalled tracker releases camera resources and clears held input', async 
       stopPolling() { events.push('poll'); },
       stopStreamOnly() { events.push('stream'); },
       closeLandmarker() { events.push('model'); },
-      prevHands: { clear() {} }, handMotion: { reset() {} }, displayLandmarks: { clear() {} },
+      prevHands: { clear() {} }, handMotion: { reset() {} }, handDepth: { reset() {} }, displayLandmarks: { clear() {} },
       setStatus(status: string) { events.push(status); },
     });
     engine.checkTrackingHealth(6000);

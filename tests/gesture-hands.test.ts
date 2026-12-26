@@ -55,6 +55,25 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     process(frame(0.4, 0.3), 1350);
     process(frame(0.4, 0.1), 1400);
     assert.deepEqual(actions, [MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH]);
+
+    const depthEngine = new GestureEngine(() => {}, () => {});
+    (depthEngine as any).classifyPose = () => ({ pose: 'neutral', curlRatio: 0.5 });
+    const palm = (scale: number) => {
+      const points = Array.from({ length: 21 }, () => ({ x: 0.7, y: 0.5, z: 0 }));
+      points[0] = { x: 0.7, y: 0.5 + 0.04 * scale, z: 0 };
+      points[9] = { x: 0.7, y: 0.5 - 0.04 * scale, z: 0 };
+      points[5] = { x: 0.7 + 0.03 * scale, y: 0.5, z: 0 };
+      points[17] = { x: 0.7 - 0.03 * scale, y: 0.5, z: 0 };
+      return points;
+    };
+    for (let i = 0; i < 30; i++) {
+      (depthEngine as any).processLandmarks({
+        landmarks: [palm(1 + i / 30)],
+        handedness: [[{ categoryName: 'Left', score: 0.95 }]],
+      }, 2000 + i * 33);
+    }
+    assert.ok(depthEngine.getSnapshot().trackedHands.left!.position.z > 0.15,
+      'approaching the camera should move the continuous wrist target forward');
   } finally {
     globals.window = oldWindow;
     globals.document = oldDocument;

@@ -18,6 +18,7 @@ const routes = new Map([
 
 (async () => {
   const { assignAnatomicalHandSides } = await import('../src/input/handMapping.ts');
+  const { HandDepth } = await import('../src/input/handDepth.ts');
   const server = createServer((req, res) => {
     if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Hand labels</title>'); return; }
     const route = routes.get(req.url);
@@ -40,7 +41,8 @@ const routes = new Map([
         runningMode: 'IMAGE', numHands: 2,
       });
       try {
-        const results = [];
+      const results = [];
+      const depthResults = [];
         for (const side of ['left', 'right']) {
           const image = new Image();
           image.src = '/' + side + '.jpg';
@@ -55,17 +57,38 @@ const routes = new Map([
             const labels = model.detect(canvas).handedness.map(categories => categories[0]);
             results.push({ side, mirrored, labels });
           }
+          // Keep the image center fixed while changing apparent hand size.
+          // This exercises the actual landmark model at two distances.
+          context.setTransform(1, 0, 0, 1, 0, 0);
+          const samples = [];
+          for (const scale of [0.68, 0.92]) {
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            const width = canvas.width * scale, height = canvas.height * scale;
+            context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+            const result = model.detect(canvas);
+            samples.push(result.landmarks[0] ?? null);
+          }
+          depthResults.push({ side, aspect: canvas.width / canvas.height, samples });
         }
-        return results;
+        return { results, depthResults };
       } finally { model.close(); }
     });
-    for (const result of results) {
+    for (const result of results.results) {
       const expected = result.mirrored ? (result.side === 'left' ? 'right' : 'left') : result.side;
       const label = result.labels.find(label => label.categoryName.toLowerCase() === expected && label.score >= 0.55);
       assert.ok(label, JSON.stringify(result));
       assert.equal(assignAnatomicalHandSides([label.categoryName], [0.5], undefined, result.mirrored)[0], result.side);
     }
-    console.log('Bundled MediaPipe model passed original and mirrored hand-label checks.');
+    const depth = new HandDepth();
+    for (const { side, aspect, samples } of results.depthResults) {
+      assert.ok(samples.every(Boolean), side + ' hand must be detected at both scales');
+      depth.reset();
+      depth.sample(side, samples[0], aspect);
+      const relative = depth.sample(side, samples[1], aspect);
+      assert.ok(relative > 0.04, side + ' relative palm depth: ' + relative);
+    }
+    console.log('Bundled MediaPipe model passed hand-label and relative-depth checks.');
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
