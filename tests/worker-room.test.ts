@@ -220,3 +220,34 @@ test('Worker expires a reserved fighter and resolves the forfeit', async () => {
   assert.equal(room.phase, 'ended');
   assert.match(room.winnerText, /FORFEIT/);
 });
+
+test('team respawns avoid occupied slots and clear stale input and guard state', () => {
+  const { room } = fixture('4v4', 8);
+  room.phase = 'fighting';
+  room.roundTimer = 100;
+  for (const fighter of room.fighters.values()) {
+    fighter.ko = true;
+    fighter.respawnTimer = 100;
+  }
+  const enemy = room.fighters.get('p1');
+  enemy.ko = false;
+  enemy.x = -2.1;
+  enemy.z = 2.5;
+  const first = room.fighters.get('p0'), second = room.fighters.get('p2');
+  for (const fighter of [first, second]) {
+    Object.assign(fighter, { respawnTimer: 0.01, hp: 0, blocking: true, strongGuard: true,
+      parryTimer: 1, dodgeTimer: 1, hitstunTimer: 1, inputX: 1, inputZ: 1, vx: 2, vz: 2 });
+  }
+  api.stepRoom(room, 0.05);
+  for (const fighter of [first, second]) {
+    assert.equal(fighter.ko, false);
+    assert.equal(fighter.hp, fighter.maxHp);
+    assert.equal(fighter.blocking, false);
+    assert.equal(fighter.strongGuard, false);
+    assert.equal(fighter.inputX, 0);
+    assert.equal(fighter.hitstunTimer, 0);
+    assert.ok(Math.hypot(fighter.x - enemy.x, fighter.z - enemy.z) > 1.2);
+    assert.ok(Math.hypot(fighter.x, fighter.z) < 5.6);
+  }
+  assert.ok(Math.hypot(first.x - second.x, first.z - second.z) > 1.2);
+});

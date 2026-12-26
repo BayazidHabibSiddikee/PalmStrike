@@ -221,6 +221,28 @@ function assignSpawns(room) {
     fighter.yaw = Math.atan2(-fighter.x, -fighter.z);
   });
 }
+/** Choose a team-side respawn with room around nearby living fighters. */
+function teamRespawnPosition(room, fighter) {
+  const z = fighter.team === "red" ? 2.5 : -2.5;
+  const slots = [-2.1, -0.7, 0.7, 2.1];
+  let offset = 0;
+  for (const char of fighter.id) offset = (offset * 31 + char.charCodeAt(0)) % slots.length;
+  let bestX = slots[offset], bestScore = -Infinity;
+  for (let i = 0; i < slots.length; i++) {
+    const x = slots[(offset + i) % slots.length];
+    let enemyDistance = Infinity, allyDistance = Infinity;
+    for (const other of room.fighters.values()) {
+      if (other.id === fighter.id || other.ko) continue;
+      const distance = Math.hypot(other.x - x, other.z - z);
+      if (other.team === fighter.team) allyDistance = Math.min(allyDistance, distance);
+      else enemyDistance = Math.min(enemyDistance, distance);
+    }
+    const score = Math.min(5, enemyDistance) + 0.65 * Math.min(3, allyDistance)
+      - 4 * Math.max(0, 1.4 - allyDistance) - 6 * Math.max(0, 1.5 - enemyDistance);
+    if (score > bestScore) { bestScore = score; bestX = x; }
+  }
+  return { x: bestX, z, yaw: fighter.team === "red" ? Math.PI : 0 };
+}
 function makeFighter(conn, team) {
   return {
     id: conn.id,
@@ -514,12 +536,28 @@ function stepRoom(room, dt) {
       if (room.mode !== "royale" && fighter.respawnTimer > 0) {
         fighter.respawnTimer -= dt;
         if (fighter.respawnTimer <= 0) {
+          fighter.respawnTimer = 0;
           fighter.ko = false;
           fighter.hp = fighter.maxHp;
           fighter.guard = 0;
           fighter.chi = Math.min(100, fighter.chi + 20);
-          fighter.x = (Math.random() - 0.5) * 0.8;
-          fighter.z = fighter.team === "red" ? 0.9 : fighter.team === "blue" ? -0.9 : 0;
+          const spawn = teamRespawnPosition(room, fighter);
+          fighter.x = spawn.x;
+          fighter.z = spawn.z;
+          fighter.yaw = spawn.yaw;
+          fighter.move = "none";
+          fighter.moveTimer = 0;
+          fighter.moveDur = 0;
+          fighter.hitDone = false;
+          fighter.blocking = false;
+          fighter.strongGuard = false;
+          fighter.parryTimer = 0;
+          fighter.dodgeTimer = 0;
+          fighter.hitstunTimer = 0;
+          fighter.inputX = 0;
+          fighter.inputZ = 0;
+          fighter.vx = 0;
+          fighter.vz = 0;
         }
       }
       continue;
