@@ -12,6 +12,7 @@ import { cameraEffects } from './game/cameraEffects.ts';
 import { readVisualComfort, reduceVisuals, saveVisualComfort, type VisualComfort } from './game/visualComfort.ts';
 import { applyUiTextSize, readUiTextSize, saveUiTextSize } from './game/uiTextSize.ts';
 import { FootstepCadence } from './game/footstepCadence.ts';
+import { KnockoutPresentation } from './game/knockoutPresentation.ts';
 import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
 import * as THREE from 'three';
@@ -207,6 +208,7 @@ class PalmStrikeScript extends xb.Script {
   private remoteRigs = new Map<string, FighterRig>();
   private remotePositions = new Map<string, THREE.Vector3>();
   private readonly remoteMotion = new RemoteMotionBuffer();
+  private readonly onlineKnockouts = new KnockoutPresentation();
   private readonly remoteMotionSample: RemoteMotionSample = {
     x: 0, z: 0, yaw: 0, vx: 0, vz: 0, move: MoveType.NONE, moveProgress: 0,
     blocking: false, strongGuard: false, hitstun: false, ko: false,
@@ -3116,6 +3118,7 @@ class PalmStrikeScript extends xb.Script {
     this.remoteRigs.clear();
     this.remotePositions.clear();
     this.remoteMotion.clear();
+    this.onlineKnockouts.clear();
   }
 
   private leaveServerRoom(): void {
@@ -3400,7 +3403,8 @@ class PalmStrikeScript extends xb.Script {
       rPos.set(motion.x, 0, motion.z);
       rig.root.position.copy(rPos);
       rig.root.rotation.y = motion.yaw;
-      rig.root.visible = !motion.ko;
+      rig.root.visible = true;
+      const koProgress = this.onlineKnockouts.update(f.id, motion.ko, dt);
       const anim: FighterAnimState = motion.ko
         ? 'ko'
         : motion.hitstun
@@ -3412,7 +3416,7 @@ class PalmStrikeScript extends xb.Script {
               : motion.blocking
                 ? 'block'
                 : speed > 0.12 ? 'walk' : 'idle';
-      rig.setMoveState(anim, motion.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
+      rig.setMoveState(anim, motion.ko ? koProgress : motion.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
       rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
@@ -3434,18 +3438,21 @@ class PalmStrikeScript extends xb.Script {
         this.remotePositions.delete(id);
       }
     }
+    this.onlineKnockouts.retain(activeIds, srv.selfId);
 
     if (selfFighter) {
       this.playerRig.setWeapon(selfFighter.weaponId);
       this._scratchA.set(selfFighter.x, 0, selfFighter.z);
-      this.playerPos.lerp(this._scratchA, this.playerRig.root.visible ? damp : 1);
+      const respawned = this.onlineKnockouts.isDown(selfFighter.id) && !selfFighter.ko;
+      this.playerPos.lerp(this._scratchA, this.playerRig.root.visible && !respawned ? damp : 1);
       this.playerRig.root.position.copy(this.playerPos);
       this.playerRig.root.rotation.y = lerpAngle(
         this.playerRig.root.rotation.y,
         selfFighter.yaw,
         damp,
       );
-      this.playerRig.root.visible = !selfFighter.ko;
+      this.playerRig.root.visible = true;
+      const koProgress = this.onlineKnockouts.update(selfFighter.id, selfFighter.ko, dt);
       this.playerHp = selfFighter.hp;
       this.playerChi = selfFighter.chi;
       this.playerGuard = selfFighter.guard;
@@ -3462,11 +3469,12 @@ class PalmStrikeScript extends xb.Script {
                 : Math.hypot(input.moveX, input.moveZ) > 0.1
                   ? 'walk'
                   : 'idle';
-      this.playerRig.setMoveState(selfAnim, selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ), input.moveX, input.moveZ);
+      this.playerRig.setMoveState(selfAnim, selfFighter.ko ? koProgress : selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ), input.moveX, input.moveZ);
       this.playerRig.setChiAura(selfFighter.chi / MAX_CHI);
       this.playerRig.update(dt);
     } else {
       this.playerRig.root.visible = false;
+      this.onlineKnockouts.update(srv.selfId, false, 0);
     }
 
     if (focusOpponent) {
