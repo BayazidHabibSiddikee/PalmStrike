@@ -45,7 +45,7 @@ import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { completeArcadeStage, arcadeLoadout } from './game/campaign.ts';
-import { FIGHT_FOV, frameDuel, frameGroup } from './game/fightCamera.ts';
+import { dampDuelCamera, FIGHT_FOV, frameDuel, frameGroup } from './game/fightCamera.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, setAdaptiveShadowScale } from './game/renderer.ts';
 import { RenderCallRateMonitor } from './game/renderCallRate.ts';
 import {
@@ -4630,7 +4630,8 @@ class PalmStrikeScript extends xb.Script {
       duelView = true;
     }
 
-    cam.position.lerp(this._camTarget, damp);
+    if (duelView) dampDuelCamera(cam.position, this._camTarget, this._camLook, damp);
+    else cam.position.lerp(this._camTarget, damp);
 
     // Dynamic FOV zoom punch on heavy hits, parries, finishers, specials & boss surge
     if (this.camZoomBoost > 0.01) {

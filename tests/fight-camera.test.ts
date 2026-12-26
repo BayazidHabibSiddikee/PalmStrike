@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { FIGHT_FOV, frameDuel, frameGroup } from '../src/game/fightCamera.ts';
+import { dampDuelCamera, FIGHT_FOV, frameDuel, frameGroup } from '../src/game/fightCamera.ts';
+
+test('crossing fighters move the camera around the focus without passing through it', () => {
+  const focus = new Vector3(2, 1, -3);
+  const eye = new Vector3(7, 3, -3);
+  const target = new Vector3(-3, 4, -3);
+  dampDuelCamera(eye, target, focus, 0.5);
+  assert.ok(Math.abs(Math.hypot(eye.x - focus.x, eye.z - focus.z) - 5) < 1e-8);
+  assert.ok(eye.z > focus.z, 'opposite positions choose a consistent orbit direction');
+  assert.equal(eye.y, 3.5);
+  dampDuelCamera(eye, target, focus, 1);
+  assert.ok(eye.distanceTo(target) < 1e-8);
+});
+
+test('duel damping takes the short arc across the angle boundary and recovers from a centered eye', () => {
+  const focus = new Vector3();
+  const eye = new Vector3(-5, 2, 0.1), target = new Vector3(-5, 2, -0.1);
+  dampDuelCamera(eye, target, focus, 0.5);
+  assert.ok(eye.x < -4.99 && Math.abs(eye.z) < 1e-8);
+  eye.copy(focus);
+  dampDuelCamera(eye, target, focus, 1);
+  assert.deepEqual(eye.toArray(), target.toArray());
+});
 
 test('duel framing keeps both fighters visible across orientations and screens', () => {
   const focus = new Vector3();

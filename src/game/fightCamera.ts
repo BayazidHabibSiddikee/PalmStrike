@@ -2,6 +2,27 @@ import type { Vector3 } from 'three';
 
 export const FIGHT_FOV = 46;
 
+/** Smooth a duel camera around the fighters when their positions cross. */
+export function dampDuelCamera(eye: Vector3, target: Vector3, focus: Vector3, amount: number): void {
+  const blend = Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0;
+  const x = eye.x - focus.x, z = eye.z - focus.z;
+  const tx = target.x - focus.x, tz = target.z - focus.z;
+  const radius = Math.hypot(x, z), targetRadius = Math.hypot(tx, tz);
+  if (radius < 0.01 || targetRadius < 0.01) {
+    eye.lerp(target, blend);
+    return;
+  }
+  const angle = Math.atan2(z, x), targetAngle = Math.atan2(tz, tx);
+  let turn = Math.atan2(Math.sin(targetAngle - angle), Math.cos(targetAngle - angle));
+  // Choose a consistent direction for exactly opposite camera positions.
+  if (Math.abs(Math.abs(turn) - Math.PI) < 1e-8) turn = Math.PI;
+  const nextAngle = angle + turn * blend;
+  const nextRadius = radius + (targetRadius - radius) * blend;
+  eye.set(focus.x + Math.cos(nextAngle) * nextRadius,
+    eye.y + (target.y - eye.y) * blend,
+    focus.z + Math.sin(nextAngle) * nextRadius);
+}
+
 /** Frame all living fighters, including the depth and height of each silhouette. */
 export function frameGroup(
   eye: Vector3, focus: Vector3,
