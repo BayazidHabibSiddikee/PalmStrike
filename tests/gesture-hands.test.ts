@@ -81,6 +81,12 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     kickProcess(0.47, 'fist', 2258);
     assert.deepEqual(kickActions, [MoveType.KICK]);
 
+    for (let t = 3100; t <= 5100; t += 200) kickProcess(0.39, 'two_fingers', t);
+    assert.deepEqual(kickActions, [MoveType.KICK, MoveType.KICK], 'holding at chest height kicks once even at 5 FPS');
+    kickProcess(0.39, 'neutral', 5200);
+    for (let t = 5300; t <= 5700; t += 100) kickProcess(0.39, 'two_fingers', t);
+    assert.deepEqual(kickActions, [MoveType.KICK, MoveType.KICK, MoveType.KICK]);
+
     const depthEngine = new GestureEngine(() => {}, () => {});
     (depthEngine as any).classifyPose = () => ({ pose: 'neutral', curlRatio: 0.5 });
     const palm = (scale: number) => {

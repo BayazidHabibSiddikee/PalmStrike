@@ -942,7 +942,10 @@ export class GestureEngine {
         label = intent.technique;
       }
     }
-    if (move === MoveType.NONE && this.kickGesture.isReady() && !markerMode) label = 'KICK READY · TWO FINGERS LOW';
+    if (move === MoveType.NONE && !markerMode && !inferred) {
+      if (leftPose === 'two_fingers' || rightPose === 'two_fingers') label = 'HOLD ✌ TO KICK · RELEASE TO RESET';
+      else if (bothPalms && !moveX && !moveZ) label = 'MOVE BOTH PALMS UP TO ADVANCE';
+    }
     if (inferred) {
       move = MoveType.NONE;
       isEdge = false;

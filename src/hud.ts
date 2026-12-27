@@ -898,7 +898,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
-        <p class="ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. Hand command only; no leg tracking.</p>
+        <p class="ps-kick-help"><strong>Kick command:</strong> hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up. Hand command only; no leg tracking.</p>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -1202,7 +1202,7 @@ export class GameHUD {
 
         <div class="ps-tut-stepper" id="ps-tut-stepper"></div>
         <p class="ps-studio-note">Move with both open palms held apart: shift them left or right to steer, raise them to advance and lower them to retreat.</p>
-        <p class="ps-studio-note ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. This hand gesture commands a fighter kick; it does not track your legs.</p>
+        <p class="ps-studio-note ps-kick-help"><strong>Kick command:</strong> hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up. This hand gesture commands a fighter kick; it does not track your legs.</p>
 
         <div class="ps-tut-body">
           <div class="ps-tut-cam-col">
@@ -2446,7 +2446,7 @@ export class GameHUD {
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
       ? 'WASD/arrows move · J/K punch · V kick · L/G guard · Q/E dodge · H heavy · U special.'
-      : 'Open palms move. Kick command: hold ✌ low, close to ✊ and flick straight up; return to ✌ low to reset.';
+      : 'Spread both open palms and lift them to advance. Kick command: hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up.';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
