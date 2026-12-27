@@ -2461,7 +2461,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const enemyBlocking =
-      this.mode === 'versus' ? this.enemyHeldBlock || this.enemyHeldStrongGuard : this.ai.isBlocking();
+      this.mode === 'versus' ? this.enemyHeldBlock || this.enemyHeldStrongGuard : !this.enemyExhausted && this.ai.isBlocking();
     const isStrongBlock =
       this.mode === 'versus' ? this.enemyHeldStrongGuard : this.ai.getDefenseReduction() > 0.7;
     const guardBroken =
@@ -4186,12 +4186,22 @@ class PalmStrikeScript extends xb.Script {
       if (decision.triggerTelegraphAudio) {
         this.sound.playTelegraph();
       }
-      if (decision.triggerDodge) {
+      const guarding = !this.enemyExhausted && this.ai.isBlocking();
+      this.enemyHeldStrongGuard = guarding && decision.move === MoveType.STRONG_GUARD;
+      this.enemyHeldBlock = guarding && !this.enemyHeldStrongGuard;
+      const payForAction = (move: MoveType) => {
+        const next = spendMoveStamina({ value: this.enemyStamina, exhausted: this.enemyExhausted }, move);
+        if (!next) return false;
+        this.enemyStamina = next.value;
+        this.enemyExhausted = next.exhausted;
+        return true;
+      };
+      if (decision.triggerDodge && payForAction(decision.triggerDodge)) {
         this.p2DodgeTimer = DODGE_DURATION_SEC;
         this.p2DodgeSide = decision.triggerDodge === MoveType.DODGE_LEFT ? 'left' : 'right';
         this.sound.playDodge(decision.triggerDodge === MoveType.DODGE_LEFT ? -0.35 : 0.35);
       }
-      if (decision.executeAttack) {
+      if (decision.executeAttack && payForAction(decision.executeAttack)) {
         this.sound.playWhoosh(0.82);
         this.resolveEnemyAttack(decision.executeAttack, false);
       }
@@ -4201,7 +4211,7 @@ class PalmStrikeScript extends xb.Script {
       const strafe = this.gamePack === 'hand_combat' || this.gamePack === 'wrestling_brawl' ? decision.desiredStrafe : 0;
       this.enemyPos.addScaledVector(toEnemy, -decision.desiredAdvance * enemySpeed * dt);
       this.enemyPos.addScaledVector(rightVec, strafe * enemySpeed * dt);
-      if (decision.state === AIState.DODGE) {
+      if (decision.state === AIState.DODGE && this.p2DodgeTimer > 0) {
         const side = decision.move === MoveType.DODGE_LEFT ? 1 : -1;
         this.enemyPos.addScaledVector(rightVec, side * 1.25 * dt);
       }
@@ -4222,9 +4232,9 @@ class PalmStrikeScript extends xb.Script {
         let anim: typeof this.enemyAnimState = 'idle';
         if (decision.state === AIState.APPROACH || decision.state === AIState.RETREAT || decision.state === AIState.RECOVER ||
             Math.abs(strafe) > 0.02) anim = 'walk';
-        else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
+        else if (decision.state === AIState.DODGE && this.p2DodgeTimer > 0) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
-        else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
+        else if (decision.state === AIState.DEFEND && guarding) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
         else if (decision.state === AIState.SPECIAL) anim = 'special';
         else if (decision.state === AIState.ATTACK) {
           anim = this.enemyRig.mapMoveToAnim(decision.move);
