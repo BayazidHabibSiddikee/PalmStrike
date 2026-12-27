@@ -75,7 +75,7 @@ export class DeviceTest {
     this.hadHands = hands;
   }
 
-  input(input: NormalizedInputFrame): void {
+  input(input: Pick<NormalizedInputFrame, 'moveX' | 'moveZ' | 'guardHeld' | 'strongGuardHeld' | 'actions'>): void {
     if (!this.running || !this.previousFrame) return;
     if (Math.hypot(input.moveX, input.moveZ) > 0.1) this.movingSamples++;
     if (input.guardHeld || input.strongGuardHeld) this.guardSamples++;
