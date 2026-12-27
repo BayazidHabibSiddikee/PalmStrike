@@ -11,9 +11,18 @@ async function main() {
   try {
     const clickPointerTarget = async (targetPage, locator) => {
       await locator.waitFor({ state: 'visible' });
+      // Training now sits in the advanced menu below the first screen.
+      // Reproduce real navigation rather than clicking off-viewport coordinates.
+      await locator.scrollIntoViewIfNeeded();
       const bounds = await locator.boundingBox();
       assert.ok(bounds, 'Pointer target must have a visible hit target.');
-      await targetPage.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const hit = await locator.evaluate((element, point) => {
+        const at = document.elementFromPoint(point.x, point.y);
+        return at === element || element.contains(at);
+      }, { x, y });
+      assert.ok(hit, 'Scrolled control must be the actual pointer target.');
+      await targetPage.mouse.click(x, y);
     };
     const page = await browser.newPage();
     await page.addInitScript(() => {
