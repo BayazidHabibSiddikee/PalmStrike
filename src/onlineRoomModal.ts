@@ -134,7 +134,7 @@ export class OnlineRoomModal {
           </details>
           <div id="ps-duel-search">
             <button type="button" class="ps-btn-primary" id="ps-find-duel">Find Anonymous 1v1</button>
-            <p class="ps-vrm-meta">Human first. If nobody joins within 15 seconds, face a Hard Bot. Bot matches are unranked.</p>
+            <p class="ps-vrm-meta">Human first. If nobody joins within 15 seconds, fight Riven, a hard AI rival. AI matches are unranked.</p>
           </div>
           <div class="ps-srv-config-row">
             <div class="ps-srv-mode-group">

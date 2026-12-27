@@ -367,7 +367,17 @@ test('empty anonymous duel gets a visible unranked hard bot that closes and deal
   const player=room.fighters.get('p0');
   const hp=player.hp;
   const bot=room.fighters.get('bot-hard');
-  assert.equal(bot.name,'Hard Bot');
+  assert.equal(bot.name,'Riven');
+  assert.equal(room.countdown,3);
+  await hub.handleMessage(room.clients.get('p0'),JSON.stringify({type:'input',action:'kick',pressed:true}));
+  assert.equal(player.move,'none');
+  for(const expected of [2,1,0]) {
+    for(let i=0;i<20;i++) api.stepRoom(room,0.05);
+    assert.equal(room.countdown,expected);
+    assert.equal(room.roundTimer,99);
+    assert.equal(player.hp,hp);
+    assert.equal(bot.stamina,100);
+  }
   for(let i=0;i<80;i++) api.stepRoom(room,0.05);
   assert.ok(player.hp<hp);
   assert.ok(bot.stamina<100);

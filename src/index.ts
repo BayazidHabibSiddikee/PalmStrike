@@ -3256,7 +3256,9 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private duelCount = 0;
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    if (!srv.connected || srv.phase !== 'fighting') this.duelCount = 0;
     const previousConnectionStatus = this.lastServerConnectionStatus;
     if (!srv.connected || srv.phase !== 'fighting') this.remoteMotion.clear();
     else {
@@ -3338,6 +3340,12 @@ class PalmStrikeScript extends xb.Script {
             ? `${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.badge ?? 'FIGHT'}!`
             : 'ENABLE CAMERA TO FIGHT',
         );
+      }
+      const count = srv.countdown ?? 0;
+      if (this.duelCount !== count) {
+        this.duelCount = count;
+        this.triggerCallout(count ? String(count) : 'FIGHT!');
+        if (!count) this.sound.playGong(true);
       }
       this.roundTimer = srv.roundTimer;
     } else if (
@@ -3424,6 +3432,7 @@ class PalmStrikeScript extends xb.Script {
     // Dispatch immediate action events (plus local audio feedback)
     let triggeredAction: MoveType = MoveType.NONE;
     for (const ev of input.actions) {
+      if (srv.countdown) break;
       if (!ev.pressed || ev.action === MoveType.NONE) continue;
       if (ev.action === MoveType.BLOCK || ev.action === MoveType.STRONG_GUARD) continue;
       if (ev.action === MoveType.DODGE_LEFT || ev.action === MoveType.DODGE_RIGHT) {

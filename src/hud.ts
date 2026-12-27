@@ -2766,7 +2766,7 @@ export class GameHUD {
         this.eNameEl.textContent = `SURVIVORS ${aliveCount}/${srv.fighters.length}`;
       } else {
         const opp = srv.fighters.find((f) => f.id !== srv.selfId);
-        this.eNameEl.textContent = opp ? `${opp.name.toUpperCase()} (${opp.team.toUpperCase()})` : 'AWAITING RIVAL';
+        this.eNameEl.textContent = opp ? `${opp.name.toUpperCase()}${opp.id === 'bot-hard' ? ' · AI' : ''}` : 'AWAITING RIVAL';
       }
     } else {
       this.eNameEl.textContent =

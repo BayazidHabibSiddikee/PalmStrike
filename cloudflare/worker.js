@@ -329,6 +329,7 @@ function serializeRoom(room) {
   return {
     anonymous: !!room.anonymous,
     botAt: room.botAt,
+    countdown: room.countdown || 0,
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -430,6 +431,7 @@ function broadcastRoom(room) {
   for (const conn of room.clients.values()) if (conn.spectator) spectators++;
   const payload = JSON.stringify({
     type: "room_state",
+    countdown: Math.ceil(room.countdown || 0),
     roomCode: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -628,6 +630,10 @@ function stepRoom(room, dt) {
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
   }
   if (room.phase !== "fighting") return;
+  if (room.countdown > 0) {
+    room.countdown = Math.max(0, Math.round((room.countdown - dt) * 1000) / 1000);
+    return;
+  }
   if (room.mode === "1v1" && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
     if (room.roundTransitionTimer > 0) return;
@@ -1495,7 +1501,7 @@ export class RoomHub extends DurableObject {
   async fillEmptyDuel(room) {
     if (this.room !== room || !room.anonymous || room.mode !== "1v1" || room.phase !== "lobby" ||
         room.fighters.size !== 1 || !room.clients.has(room.hostId) || !room.fighters.has(room.hostId)) return;
-    const bot = makeFighter({id:"bot-hard",name:"Hard Bot",playerId:crypto.randomUUID(),styleId:"boxing"},pickTeam(room));
+    const bot = makeFighter({id:"bot-hard",name:"Riven",playerId:crypto.randomUUID(),styleId:"boxing"},pickTeam(room));
     room.fighters.set(bot.id,bot);
     this.startRoomMatch(room);
     broadcastRoom(room);
@@ -1510,6 +1516,7 @@ export class RoomHub extends DurableObject {
     }
     room.rematchVotes.clear();
     room.phase = "fighting";
+    room.countdown = room.anonymous ? 3 : 0;
     room.redScore = 0;
     room.blueScore = 0;
     room.roundNumber = 1;
@@ -1632,7 +1639,7 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "input" && !conn.spectator && room.phase === "fighting") {
+    if (msg.type === "input" && !(room.countdown > 0) && !conn.spectator && room.phase === "fighting") {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
       applyFighterInput(room, fighter, msg);

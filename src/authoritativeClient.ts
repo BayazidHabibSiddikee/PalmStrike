@@ -56,6 +56,7 @@ export interface AuthRoomSummary {
 }
 
 export interface AuthRoomSnapshot {
+  countdown?: number;
   connected: boolean;
   status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected';
   error: string;
@@ -413,6 +414,7 @@ export class AuthoritativeRoomClient {
               mode: (msg.mode as ServerRoomMode) ?? this.state.mode,
               gamePack: (msg.gamePack as GamePackId) ?? this.state.gamePack,
               phase: (msg.phase as 'lobby' | 'fighting' | 'ended') ?? 'lobby',
+              countdown: typeof msg.countdown === 'number' ? msg.countdown : 0,
               hostId: String(msg.hostId ?? ''),
               selfTeam: selfFighter?.team ?? this.state.selfTeam,
               roundTimer: typeof msg.roundTimer === 'number' ? msg.roundTimer : 99,
