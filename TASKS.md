@@ -167,3 +167,7 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [x] Add deterministic metallic flake, crack and roughness maps, warmer sand, detailed canyon rocks, ripple shimmer, and scalable lit dust.
 - [x] Add confirmed palm steering with hysteresis, outward palm dodge, cross-guard confirmation, and immediate camera-loss release.
 - [ ] Verify these visual changes on a WebGL-capable browser, measure sustained hardware FPS, and validate webcam gestures and two-device matches physically.
+
+- [x] Expire stale authoritative movement/guard input after 500 ms and neutralize online input while settings are open or the page is hidden.
+- [x] Provide an opt-in, three-minute local device diagnostic report covering update cadence, WebGL submissions, hand detection, input actions, and authoritative duel outcomes.
+- [ ] Collect reports from two physical devices in the same anonymous duel; validate gestures, hand loss/recovery, spacing, sustained FPS and counterattack opportunities. Browser timing is not display-present FPS.

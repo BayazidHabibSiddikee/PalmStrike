@@ -1,3 +1,4 @@
+import { DeviceTest } from './game/deviceTest.ts';
 import { advanceFootwork, turnTowards } from './game/footwork.ts';
 import { landscapes, readLandscape, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
@@ -196,6 +197,7 @@ class PalmStrikeScript extends xb.Script {
   private simTime = 0;
   private lastFrameMs = 0;
   private releaseContextRecovery?: () => void;
+  private readonly deviceTest = new DeviceTest();
   private readonly renderCallRate = new RenderCallRateMonitor();
   private readonly adaptiveResolution = new AdaptiveResolution();
   private graphicsQuality = readGraphicsQuality();
@@ -668,6 +670,20 @@ class PalmStrikeScript extends xb.Script {
         try { localStorage.setItem('palmstrike_landscape', next); } catch { /* Session only. */ }
         if (this.arena) this.refreshLandscape(this.arenaId);
       },
+      onToggleDeviceTest: () => {
+        if (this.deviceTest.running) this.deviceTest.stop(performance.now());
+        else this.deviceTest.start(performance.now());
+        this.hud.setDeviceTestState(this.deviceTest.running, true);
+      },
+      onDownloadDeviceTest: () => {
+        const report = this.deviceTest.report(performance.now());
+        const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'strike-device-test.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
       onGraphicsQualityChange: (quality) => {
         this.graphicsQuality = quality;
         saveGraphicsQuality(quality);
@@ -821,6 +837,7 @@ class PalmStrikeScript extends xb.Script {
       },
       onSettingsVisibilityChange: (open) => {
         this.settingsOpen = open;
+        if (open) this.releaseNetworkInput();
         this.gesture?.setCalibrationOverlay(open);
         this.pushHud();
       },
@@ -1246,6 +1263,7 @@ class PalmStrikeScript extends xb.Script {
             }
           },
           (gSnap) => {
+            if (!this.settingsOpen && !document.hidden) this.deviceTest.gesture(gSnap);
             this.gestureLabel = gSnap.label;
             const marker = gSnap.trackedHands.left?.marker ?? gSnap.trackedHands.right?.marker;
             const weapon = marker && marker.confidence! >= 0.7 ? marker.weaponId : undefined;
@@ -1807,6 +1825,7 @@ class PalmStrikeScript extends xb.Script {
 
   private releaseNetworkInput(): void {
     this.keyboard.clearKeys();
+    this.webcamProvider?.reset();
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     if (this.mode === 'server_arena' && this.authClient?.isConnected) {
@@ -3423,8 +3442,15 @@ class PalmStrikeScript extends xb.Script {
 
   private updateServerArena(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
+    if (this.settingsOpen || document.hidden) {
+      input.moveX = input.moveZ = 0;
+      input.guardHeld = input.strongGuardHeld = false;
+      input.actions = [];
+    }
     this.playerRig.setTrackedHands(input.trackedHands, xb.core.camera);
     const srv = this.authClient.getSnapshot();
+    if (!srv.countdown && srv.roundTransitionTimer <= 0) this.deviceTest.input(input);
+    this.deviceTest.server(srv);
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
     this.roundTimer = srv.roundTimer;
     if (srv.mode === '1v1') {
@@ -3652,6 +3678,10 @@ class PalmStrikeScript extends xb.Script {
       const rate=this.renderCallRate.snapshot();
       this.hud?.setRendererPerformance(`WebGL render submissions/s · median ${rate.medianCallsPerSecond!.toFixed(1)} · p95 ${rate.p95CallsPerSecond!.toFixed(1)} · ${rate.sampleCount} one-second windows.`);
     }
+    const wasRecording = this.deviceTest.running;
+    this.deviceTest.frame(nowMs, rendererFrame, !document.hidden && !this.settingsOpen &&
+      (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE));
+    if (wasRecording && !this.deviceTest.running) this.hud?.setDeviceTestState(false, true);
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
     if (renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting) {
@@ -3980,6 +4010,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const inputState = this.inputHub.poll(dt, nowMs);
+    this.deviceTest.input(inputState);
     this.playerRig.setTrackedHands(inputState.trackedHands, xb.core.camera);
 
     const canGuard = !this.playerExhausted && this.playerStamina > 0;

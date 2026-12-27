@@ -298,3 +298,9 @@ Preserved arena layouts and added deterministic roughness/flake/relief maps, dar
 Existing MediaPipe landmarks now use movement-axis hysteresis, confirmed tracking, brief cross-guard confirmation, single-palm outward dodge and immediate neutral input when hands disappear. Existing gesture actions and authoritative checks are reused.
 
 Focused Node tests: 61 passed, covering server ring boundaries, damage, AI reactions/recovery, constant-input acceleration/reversal/braking at 20/30/60/120 Hz, minimum-angle turning, texture-map variation, palm dead zones and loss, and kick routing. Worker syntax passed. Full CI, WebGL appearance, physical-camera reliability, and device performance remain pending.
+
+### Device-validation follow-up
+
+- Added a renewable 500 ms human movement/guard lease in both authoritative simulators; old Worker room restores clear held input rather than replaying it. Opening settings clears held input and suppresses online command dispatch; hidden tabs send neutral commands.
+- Added local opt-in test reports (Settings > graphics/performance). Aggregate data only; no uploaded media, identities or room codes. The report distinguishes update cadence, WebGL submission rate, detected hand samples, recognized input actions and server-observed moves, damage and opponent type.
+- Focused Node tests: 20/20 passed (Worker room and device report); Worker syntax passed. No physical webcam or GPU is available in the execution environment. Real-device user observations and reports remain required.

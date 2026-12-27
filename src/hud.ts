@@ -74,6 +74,8 @@ export interface HudCallbacks {
   onCameraMirroredChange: (mirrored: boolean) => void;
   onMicrophoneDeviceChange: (id: string) => void;
   onLandscapeChange: (next: Landscape) => void;
+  onToggleDeviceTest?: () => void;
+  onDownloadDeviceTest?: () => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onVisualComfortChange: (value: VisualComfort) => void;
   onUiTextSizeChange: (value: UiTextSize) => void;
@@ -1534,6 +1536,12 @@ export class GameHUD {
             </div>
             <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
             <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
+            <div class="ps-setting-row">
+              <div class="ps-setting-copy"><strong>Device test</strong><span>Collect up to three minutes of active gameplay timing, hand detection counts, action counts and online duel results. No camera images, audio, names or room codes are exported. Nothing is uploaded.</span></div>
+              <button type="button" class="ps-btn-secondary" id="ps-device-test-toggle">Start test</button>
+            </div>
+            <p id="ps-device-test-status" role="status">Not recording.</p>
+            <button type="button" class="ps-btn-secondary" id="ps-device-test-download" disabled>Download test report</button>
           </section>
 
           <details class="ps-settings-advanced">
@@ -1719,6 +1727,8 @@ export class GameHUD {
       const value = visualComfort.value;
       if (value === 'system' || value === 'reduced') this.callbacks.onVisualComfortChange(value);
     });
+    this.settingsEl.querySelector('#ps-device-test-toggle')!.addEventListener('click', () => this.callbacks.onToggleDeviceTest?.());
+    this.settingsEl.querySelector('#ps-device-test-download')!.addEventListener('click', () => this.callbacks.onDownloadDeviceTest?.());
     graphicsQuality.value = readGraphicsQuality();
     graphicsQuality.addEventListener('change', () => {
       const quality = graphicsQuality.value;
@@ -2433,6 +2443,14 @@ export class GameHUD {
   private selectedArenaCache: ArenaId = ArenaId.TRAINING_VILLAGE;
   private currentSelectedArena(): ArenaId {
     return this.selectedArenaCache;
+  }
+
+  public setDeviceTestState(running: boolean, hasReport: boolean): void {
+    this.settingsEl.querySelector('#ps-device-test-toggle')!.textContent = running ? 'Stop test' : 'Start test';
+    this.settingsEl.querySelector('#ps-device-test-status')!.textContent = running
+      ? 'Recording locally. Close Settings and play; stops automatically after three minutes.'
+      : 'Test stopped. Download the local report to review or share it.';
+    this.settingsEl.querySelector<HTMLButtonElement>('#ps-device-test-download')!.disabled = !hasReport || running;
   }
 
   public setRendererPerformance(summary:string):void {

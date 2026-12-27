@@ -62,3 +62,7 @@ The production camera startup smoke uses Chromium's synthetic camera and
 MediaPipe inference. Run `NODE_PATH=<playwright-directory> PALMSTRIKE_TEST_URL=http://127.0.0.1:4173 node scripts/check-camera-startup-browser.cjs`
 against the production server. It checks that the Play action enters the game
 after tracking starts. It does not verify physical camera quality or hand identity.
+
+### Two-device physical validation
+
+Open Strike on two physical devices, enable the webcam on at least one, start a Device test in Settings on each, close Settings, and join Anonymous 1v1 at nearly the same time. Verify both players see the same duel and opponent. Try deliberate movement in each direction, punches, kicks and guarding; move hands out of view and confirm the fighter stops, then reacquire and repeat. Try a long-gap strike and a close-range strike, and alternate attacks and defenses. Observe frame pacing and responsiveness for at least 60 seconds. Reopen Settings, stop the test, and download each JSON report. The report contains aggregate timing, gesture counts, human/bot classification and server-observed movement/damage, not the room code or camera frames. It cannot infer gesture intent, display-present FPS, or true camera-to-display latency; record those as separate observations. Repeat with low and auto graphics. If a device joins a bot instead, record the elapsed matchmaking time and retry together.

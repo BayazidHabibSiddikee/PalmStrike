@@ -417,3 +417,25 @@ test('authoritative footwork accelerates, stops and stays inside the ring', () =
   for(let i=0;i<100;i++) api.stepRoom(room,0.05);
   assert.ok(Math.hypot(a.x,a.z)<=5.6+1e-6);
 });
+
+test('Worker expires held human movement and guard after 500ms without input', async () => {
+  const { room, send } = fixture();
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  await send(0, 'input', { moveX: 1, moveZ: -1, blocking: true });
+  const fighter = room.fighters.get('p0');
+  const expires = fighter.inputExpiresAt;
+  api.stepRoom(room, 0.05, expires - 1);
+  assert.equal(fighter.inputX, 1);
+  assert.equal(fighter.blocking, true);
+  api.stepRoom(room, 0.05, expires);
+  assert.equal(fighter.inputX, 0);
+  assert.equal(fighter.inputZ, 0);
+  assert.equal(fighter.blocking, false);
+  await send(0, 'input', { moveZ: 1, strongGuard: true });
+  assert.equal(fighter.inputZ, 1);
+  assert.equal(fighter.strongGuard, true);
+  const restored = api.restoreRoom(api.serializeRoom(room)).fighters.get('p0');
+  assert.equal(restored.inputZ, 0);
+  assert.equal(restored.strongGuard, false);
+});

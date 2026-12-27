@@ -278,6 +278,7 @@ function makeFighter(conn, team) {
     deaths: 0,
     inputX: 0,
     inputZ: 0,
+    inputExpiresAt: 0,
     vx: 0,
     vz: 0,
   };
@@ -304,6 +305,7 @@ function resetFighter(fighter) {
   fighter.deaths = 0;
   fighter.inputX = 0;
   fighter.inputZ = 0;
+  fighter.inputExpiresAt = 0;
   fighter.vx = 0;
   fighter.vz = 0;
   fighter.walkX = fighter.walkZ = 0;
@@ -372,6 +374,7 @@ function restoreRoom(data) {
     // Migrate rooms persisted before knockback velocity was introduced.
     fighters: new Map((data.fighters || []).map((fighter) => [fighter.id, {
       ...fighter,
+      inputX: 0, inputZ: 0, blocking: false, strongGuard: false, inputExpiresAt: 0,
       stamina: Number.isFinite(fighter.stamina) ? Math.max(0, Math.min(100, fighter.stamina)) : 100,
       exhausted: fighter.exhausted === true,
       vx: Number.isFinite(fighter.vx) ? fighter.vx : 0,
@@ -629,7 +632,7 @@ function driveBot(room, dt) {
     moveZ:tired ? (gap < 2.35 ? -0.85 : 0) : gap > 1.34 ? 1 : 0,
     moveX:gap > 1.9 ? Math.sin(room.roundTimer*3)*0.32 : 0});
 }
-function stepRoom(room, dt) {
+function stepRoom(room, dt, now = Date.now()) {
   for (let index = room.events.length - 1; index >= 0; index--) {
     room.events[index].ttl -= dt;
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
@@ -667,6 +670,12 @@ function stepRoom(room, dt) {
   const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
   const fighters = Array.from(room.fighters.values());
   for (const fighter of fighters) {
+    // Human input is a renewable lease, not persistent intent.
+    if (fighter.inputExpiresAt > 0 && now >= fighter.inputExpiresAt) {
+      fighter.inputX = fighter.inputZ = 0;
+      fighter.blocking = fighter.strongGuard = false;
+      fighter.inputExpiresAt = 0;
+    }
     fighter.parryTimer = Math.max(0, fighter.parryTimer - dt);
     fighter.dodgeTimer = Math.max(0, fighter.dodgeTimer - dt);
     fighter.hitstunTimer = Math.max(0, fighter.hitstunTimer - dt);
@@ -1675,6 +1684,7 @@ export class RoomHub extends DurableObject {
     if (msg.type === "input" && !(room.countdown > 0) && !conn.spectator && room.phase === "fighting") {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
+      fighter.inputExpiresAt = Date.now() + 500;
       applyFighterInput(room, fighter, msg);
       try {
         conn.ws.serializeAttachment({
@@ -1759,7 +1769,7 @@ export class RoomHub extends DurableObject {
     const now = Date.now();
     const dt = Math.max(0.001, Math.min(0.1, (now - this.lastTickAt) / 1000));
     this.lastTickAt = now;
-    stepRoom(room, dt);
+    stepRoom(room, dt, now);
     if (room.phase === "ended" && !room.matchRecorded) {
       room.matchRecorded = await this.recordMatch(room);
     }

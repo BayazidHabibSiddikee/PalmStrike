@@ -73,6 +73,7 @@ interface ServerFighter {
   deaths: number;
   inputX: number;
   inputZ: number;
+  inputExpiresAt?: number;
   walkX?: number;
   walkZ?: number;
   vx: number;
@@ -222,6 +223,7 @@ function resetFighterForFight(f: ServerFighter): void {
   f.vz = 0;
   f.walkX = f.walkZ = 0;
   f.inputX = f.inputZ = 0;
+  f.inputExpiresAt = 0;
 }
 
 function pushEvent(
@@ -299,6 +301,7 @@ function broadcastRoom(room: ArenaRoom): void {
 }
 
 function stepRoom(room: ArenaRoom, dt: number): void {
+  const now = Date.now();
   // Expire transient combat events
   for (let i = room.events.length - 1; i >= 0; i--) {
     room.events[i].ttl -= dt;
@@ -337,6 +340,11 @@ function stepRoom(room: ArenaRoom, dt: number): void {
 
   // 1. Update timers, movement & attacks
   for (const f of list) {
+    if (f.inputExpiresAt && now >= f.inputExpiresAt) {
+      f.inputX = f.inputZ = 0;
+      f.blocking = f.strongGuard = false;
+      f.inputExpiresAt = 0;
+    }
     if (f.parryTimer > 0) f.parryTimer = Math.max(0, f.parryTimer - dt);
     if (f.dodgeTimer > 0) f.dodgeTimer = Math.max(0, f.dodgeTimer - dt);
     if (f.hitstunTimer > 0) f.hitstunTimer = Math.max(0, f.hitstunTimer - dt);
@@ -1080,6 +1088,7 @@ async function main(): Promise<void> {
         if (!f || f.ko) return;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;
         const mz = typeof msg.moveZ === 'number' && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
+        f.inputExpiresAt = Date.now() + 500;
         f.inputX = Math.max(-1, Math.min(1, mx));
         f.inputZ = Math.max(-1, Math.min(1, mz));
 
