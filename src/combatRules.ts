@@ -99,3 +99,8 @@ export function strikeCapsuleHitsTarget(
   const radius = strikeRadius + hurtboxRadius;
   return (target.x - closestX) ** 2 + (target.z - closestZ) ** 2 <= radius * radius;
 }
+
+// Keep the full heading. XYZ Euler decomposition of lookAt can fold a half-turn into X and Z.
+export function duelYaw(from: Point2, to: Point2): number {
+  return Math.atan2(to.x - from.x, to.z - from.z);
+}

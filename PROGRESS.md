@@ -270,3 +270,7 @@
 
 - Added Lantern Harbor, Sunset Canyon and Neon Rooftop as device-local settings. Both servers now enforce the same 1.56 punch and 1.69 heavy limits as local hand combat. Added a Cloudflare Free packaging command with same-origin arena routing, asset checks and a separate SQLite room namespace. Production deployment remains separate.
 - Four room checks exposed the difference between the 1.8 starting gap and 1.56 hand reach. Added a bounded 0.30-unit approach during player wind-up in local play and both authoritative simulations. Damage still uses the position at impact.
+
+## Duel facing and damage
+
+Replaced local lookAt Euler extraction with explicit horizontal yaw. Five focused combat tests passed locally. Added a staged Chromium check for a player punch reducing opponent HP.

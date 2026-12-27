@@ -146,3 +146,5 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [x] Add optional local landscapes and align hand combat strike caps across browser, Node and Worker.
 - [x] Provide a single Workers Free package with reviewed static assets and SQLite rooms.
 - [ ] Verify the deployed HTTPS URL with two devices and monitor daily usage.
+
+- [x] Preserve full duel facing angles and cover player damage in the staged browser smoke test.

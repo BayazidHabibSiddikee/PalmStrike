@@ -26,11 +26,27 @@ async function main() {
     assert.equal(await page.locator('#ps-title-keyboard').getAttribute('aria-pressed'), 'true');
     await page.locator('#ps-start-training').click();
     await page.waitForFunction(() => document.querySelector('.ps-title-screen')?.classList.contains('hidden'), null, { timeout: 90000 });
+    await page.waitForFunction(() => Number(document.querySelector('#ps-e-hp')?.textContent) > 0);
+    const before = Number(await page.locator('#ps-e-hp').textContent());
+    await page.evaluate(() => { window.approachStart = performance.now(); });
+    await page.keyboard.down('w');
+    await page.waitForFunction(() => {
+      window.approachFrames = (window.approachFrames || 0) + 1;
+      return window.approachFrames >= 40 && performance.now() - window.approachStart > 900;
+    }, null, { timeout: 90000 });
+    await page.keyboard.up('w');
     for (const [key, drill] of [['j', 'leftPunch'], ['k', 'rightPunch'], ['l', 'block'], ['g', 'strongGuard']]) {
       await page.keyboard.down(key);
       await page.waitForFunction(name => document.querySelector('[data-drill="' + name + '"]')?.classList.contains('done'),
         drill, { timeout: 30000, polling: 250 });
       await page.keyboard.up(key);
+      if (key === 'j') {
+        await page.waitForFunction(hp => {
+          const value = Number(document.querySelector('#ps-e-hp')?.textContent);
+          return value > 0 && value < hp;
+        }, before, { timeout: 30000 });
+        console.log('Close punch reduced opponent HP', before, 'to', await page.locator('#ps-e-hp').textContent());
+      }
       console.log('Completed', drill);
     }
     assert.equal(await page.evaluate(() => window.cameraRequests), 0);

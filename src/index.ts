@@ -19,7 +19,7 @@ import { FootstepCadence } from './game/footstepCadence.ts';
 import { KnockoutPresentation } from './game/knockoutPresentation.ts';
 import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
-import { advanceStamina, meleeStrikeHitsTarget, spendMoveStamina } from './combatRules.ts';
+import { advanceStamina, duelYaw, meleeStrikeHitsTarget, spendMoveStamina } from './combatRules.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
@@ -1533,8 +1533,8 @@ class PalmStrikeScript extends xb.Script {
     this.enemyPos.set(0, 0, -1.05);
     this.playerRig.root.position.copy(this.playerPos);
     this.enemyRig.root.position.copy(this.enemyPos);
-    this.playerRig.root.lookAt(this.enemyPos.x, 0, this.enemyPos.z);
-    this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
+    this.playerRig.root.rotation.set(0, duelYaw(this.playerPos, this.enemyPos), 0);
+    this.enemyRig.root.rotation.set(0, duelYaw(this.enemyPos, this.playerPos), 0);
   }
 
   private resetRoundState(preserveAiRead = false): void {
@@ -4267,8 +4267,8 @@ class PalmStrikeScript extends xb.Script {
     // Sync transforms facing each other
     this.playerRig.root.position.copy(this.playerPos);
     this.enemyRig.root.position.copy(this.enemyPos);
-    this.playerRig.root.lookAt(this.enemyPos.x, 0, this.enemyPos.z);
-    this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
+    this.playerRig.root.rotation.set(0, duelYaw(this.playerPos, this.enemyPos), 0);
+    this.enemyRig.root.rotation.set(0, duelYaw(this.enemyPos, this.playerPos), 0);
 
     this.playerRig.setChiAura(this.playerChi / MAX_CHI);
 
