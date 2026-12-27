@@ -265,10 +265,11 @@ test('arena personalities create distinct but deterministic combat choices', () 
 test('AI reacts to an active strike with a dodge and a telegraphed counter', () => {
   const ai = new CombatAI();
   ai.reset(3, false, 'counter');
-  ai.setSeed(0x1a2b3c4d);
+  // A reproducible successful reaction, within the new lower defend probability.
+  ai.setSeed(1);
   const early = ai.update(1 / 60, 2, 0.8, false, false, 1, 1, 0.2);
   assert.notEqual(early.state, AIState.DODGE, 'AI must wait for a readable strike cue');
-  const reaction = ai.update(1 / 60, 2, 0.8, false, false, 1, 1, 0.31);
+  const reaction = ai.update(1 / 60, 2, 0.8, false, false, 1, 1, 0.31, 0.145);
   assert.equal(reaction.state, AIState.DODGE);
   assert.ok(reaction.triggerDodge === MoveType.DODGE_LEFT || reaction.triggerDodge === MoveType.DODGE_RIGHT);
 

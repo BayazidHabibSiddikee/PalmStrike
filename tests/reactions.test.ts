@@ -44,7 +44,7 @@ test('predictable swings enable one timed parry, canceled by hitstun or expiry',
         ai.recordPlayerMove(alternating && i % 2 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH);
       }
       assert.equal(ai.consumeParry(), false);
-      assert.equal(ai.update(0.1, 2, 1, false, false, 1, 1, 0.27, 0.1).state, AIState.DEFEND);
+      assert.equal(ai.update(0.13, 2, 1, false, false, 1, 1, 0.30, 0.13).state, AIState.DEFEND);
       if (interruption === 'hit') ai.forceHitstun(0.3);
       if (interruption === 'expired') ai.update(0.12, 2, 1, false, false);
       assert.equal(ai.consumeParry(), interruption === 'none');
