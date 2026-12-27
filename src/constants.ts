@@ -97,7 +97,7 @@ export const MOVE_DATA: Record<MoveType, MoveFrameData> = {
     chiGain: 12,
     hitstop: 0.032,
     shake: 0.08,
-    range: 2.35,
+    range: 1.35,
   },
   [MoveType.RIGHT_PUNCH]: {
     windup: 0.1,
@@ -107,7 +107,7 @@ export const MOVE_DATA: Record<MoveType, MoveFrameData> = {
     chiGain: 14,
     hitstop: 0.042,
     shake: 0.11,
-    range: 2.4,
+    range: 1.4,
   },
   [MoveType.HEAVY_STRIKE]: {
     windup: 0.34,
@@ -117,8 +117,18 @@ export const MOVE_DATA: Record<MoveType, MoveFrameData> = {
     chiGain: 18,
     hitstop: 0.068,
     shake: 0.18,
-    range: 2.55,
+    range: 1.5,
     guardBreak: true,
+  },
+  [MoveType.KICK]: {
+    windup: 0.22,
+    active: 0.16,
+    recover: 0.32,
+    damage: 14,
+    chiGain: 14,
+    hitstop: 0.05,
+    shake: 0.13,
+    range: 1.55,
   },
   [MoveType.BLOCK]: {
     windup: 0.04,

@@ -285,6 +285,7 @@ export class GameHUD {
   private pHpFillEl!: HTMLDivElement;
   private pHpTrailEl!: HTMLDivElement;
   private pChiFillEl!: HTMLDivElement;
+  private pStaminaFillEl!: HTMLDivElement;
 
   private eNameEl!: HTMLSpanElement;
   private eHpNumEl!: HTMLSpanElement;
@@ -796,6 +797,9 @@ export class GameHUD {
           <div class="ps-chi-track">
             <div class="ps-chi-fill" id="ps-p-chi" style="width:0%"></div>
           </div>
+          <div class="ps-chi-track" aria-label="Stamina">
+            <div class="ps-stamina-fill" id="ps-p-stamina" style="width:100%"></div>
+          </div>
           <div class="ps-guard-track">
             <div class="ps-guard-fill" id="ps-p-guard" style="width:0%"></div>
           </div>
@@ -894,6 +898,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
+        <p class="ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. Hand command only; no leg tracking.</p>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -955,6 +960,7 @@ export class GameHUD {
     this.pHpFillEl = this.hudLayerEl.querySelector('#ps-p-fill')!;
     this.pHpTrailEl = this.hudLayerEl.querySelector('#ps-p-trail')!;
     this.pChiFillEl = this.hudLayerEl.querySelector('#ps-p-chi')!;
+    this.pStaminaFillEl = this.hudLayerEl.querySelector('#ps-p-stamina')!;
 
     this.eNameEl = this.hudLayerEl.querySelector('#ps-e-name')!;
     this.eHpNumEl = this.hudLayerEl.querySelector('#ps-e-hp')!;
@@ -1196,6 +1202,7 @@ export class GameHUD {
 
         <div class="ps-tut-stepper" id="ps-tut-stepper"></div>
         <p class="ps-studio-note">Move with both open palms held apart: shift them left or right to steer, raise them to advance and lower them to retreat.</p>
+        <p class="ps-studio-note ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. This hand gesture commands a fighter kick; it does not track your legs.</p>
 
         <div class="ps-tut-body">
           <div class="ps-tut-cam-col">
@@ -1567,6 +1574,7 @@ export class GameHUD {
                     </div>
                     <div class="ps-cal-wizard-track"><div class="ps-cal-wizard-fill" id="ps-cal-wizard-fill"></div></div>
                   </div>
+                  <p class="ps-cal-slider-hint ps-kick-help"><strong>Kick command:</strong> hold ✌ low, then close to ✊ and flick straight up quickly. Return to ✌ low to reset; this is a hand gesture that commands a kick.</p>
                 </div>
               </div>
             </div>
@@ -2437,8 +2445,8 @@ export class GameHUD {
     }
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
-      ? 'WASD or arrows to move · J / K to punch · L / G to guard · Q / E to dodge · H for heavy · U for special.'
-      : 'Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.';
+      ? 'WASD/arrows move · J/K punch · V kick · L/G guard · Q/E dodge · H heavy · U special.'
+      : 'Open palms move. Kick command: hold ✌ low, close to ✊ and flick straight up; return to ✌ low to reset.';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
@@ -2602,6 +2610,8 @@ export class GameHUD {
 
     this.pChiFillEl.style.width = `${Math.min(100, snap.playerChi)}%`;
     this.pChiFillEl.classList.toggle('ready', snap.playerChi >= 100);
+    this.pStaminaFillEl.style.width = `${Math.max(0, Math.min(100, snap.playerStamina))}%`;
+    this.pStaminaFillEl.classList.toggle('exhausted', snap.playerExhausted);
     this.pGuardFillEl.style.width = `${Math.min(100, snap.playerGuard)}%`;
     this.eGuardFillEl.style.width = `${Math.min(100, snap.enemyGuard)}%`;
     const activeBranchLabel =

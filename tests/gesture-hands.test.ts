@@ -56,6 +56,31 @@ test('landmark processing keeps anatomical hand motion separate and releases amb
     process(frame(0.4, 0.1), 1400);
     assert.deepEqual(actions, [MoveType.LEFT_PUNCH, MoveType.RIGHT_PUNCH]);
 
+    const kickActions: string[] = [];
+    const kickEngine = new GestureEngine((move, edge) => { if (edge) kickActions.push(move); }, () => {});
+    (kickEngine as any).classifyPose = (points: any[]) => ({ pose: points.gesturePose, curlRatio: 0.5 });
+    const kickHand = (y: number, pose: string) => {
+      const points: any[] = Array.from({ length: 21 }, () => ({ x: 0.68, y, z: 0 }));
+      points[0] = { x: 0.64, y: y + 0.04, z: 0 };
+      points[9] = { x: 0.68, y, z: 0 };
+      points.gesturePose = pose;
+      return points;
+    };
+    const kickFrame = (y: number, pose: string) => ({
+      landmarks: [kickHand(y, pose)],
+      handedness: [[{ categoryName: 'Left', score: 0.95 }]],
+    });
+    const kickProcess = (y: number, pose: string, time: number) =>
+      (kickEngine as any).processLandmarks(kickFrame(y, pose), time);
+    kickProcess(0.68, 'two_fingers', 2000);
+    kickProcess(0.68, 'two_fingers', 2060);
+    kickProcess(0.68, 'two_fingers', 2125);
+    kickProcess(0.48, 'fist', 2225);
+    assert.deepEqual(kickActions, [MoveType.KICK]);
+    assert.equal(kickEngine.getSnapshot().move, MoveType.KICK);
+    kickProcess(0.47, 'fist', 2258);
+    assert.deepEqual(kickActions, [MoveType.KICK]);
+
     const depthEngine = new GestureEngine(() => {}, () => {});
     (depthEngine as any).classifyPose = () => ({ pose: 'neutral', curlRatio: 0.5 });
     const palm = (scale: number) => {

@@ -24,6 +24,7 @@ export type FighterAnimState =
   | 'left_punch'
   | 'right_punch'
   | 'heavy_strike'
+  | 'kick'
   | 'finisher'
   | 'finisher_tempest'
   | 'finisher_solar'
@@ -1144,6 +1145,21 @@ export class FighterRig {
         haloOpacity = 0.4 * (1 - p);
         break;
       }
+      case 'kick': {
+        const ext = Math.sin(p * Math.PI);
+        torsoRotY = 0.34 * ext;
+        torsoRotX = 0.18 * ext;
+        bodyZ = 0.2 * ext;
+        bodyY = 0.045 * ext;
+        rHipX = -1.05 * ext - 0.16 * (1 - ext);
+        rHipZ = 0.12 * ext;
+        lHipX = 0.24 * ext + 0.16 * (1 - ext);
+        lShX = -0.92;
+        rShX = -0.86;
+        lElX = -1.45;
+        rElX = -1.5;
+        break;
+      }
       case 'finisher': {
         const ext = Math.sin(p * Math.PI);
         torsoRotY = 0.96 * ext;
@@ -1540,6 +1556,8 @@ export class FighterRig {
         return 'right_punch';
       case MoveType.HEAVY_STRIKE:
         return 'heavy_strike';
+      case MoveType.KICK:
+        return 'kick';
       case MoveType.BLOCK:
         return 'block';
       case MoveType.STRONG_GUARD:

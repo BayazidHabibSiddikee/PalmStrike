@@ -17,9 +17,10 @@ const PACK_TUNING = {
   sorcery_clash: { dmg: 0.96, range: 1.45, speed: 1.08, chi: 1.35 },
 };
 const MOVE_SPECS = {
-  left_punch: { dmg: 9, range: 1.75, dur: 0.34, chi: 10 },
-  right_punch: { dmg: 12, range: 1.85, dur: 0.4, chi: 14 },
-  heavy_strike: { dmg: 20, range: 2, dur: 0.62, chi: 18, guardBreak: true },
+  left_punch: { dmg: 9, range: 1.35, dur: 0.34, chi: 10 },
+  right_punch: { dmg: 12, range: 1.4, dur: 0.4, chi: 14 },
+  heavy_strike: { dmg: 20, range: 1.5, dur: 0.62, chi: 18, guardBreak: true },
+  kick: { dmg: 14, range: 1.6, dur: 0.7, chi: 14 },
   special: { dmg: 28, range: 2.5, dur: 0.72, chi: 0, guardBreak: true },
   dodge_left: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
   dodge_right: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
@@ -260,6 +261,8 @@ function makeFighter(conn, team) {
     maxHp: 100,
     chi: 30,
     guard: 0,
+    stamina: 100,
+    exhausted: false,
     move: "none",
     moveTimer: 0,
     moveDur: 0,
@@ -284,6 +287,8 @@ function resetFighter(fighter) {
   fighter.maxHp = 100;
   fighter.chi = 30;
   fighter.guard = 0;
+  fighter.stamina = 100;
+  fighter.exhausted = false;
   fighter.move = "none";
   fighter.moveTimer = 0;
   fighter.moveDur = 0;
@@ -361,6 +366,8 @@ function restoreRoom(data) {
     // Migrate rooms persisted before knockback velocity was introduced.
     fighters: new Map((data.fighters || []).map((fighter) => [fighter.id, {
       ...fighter,
+      stamina: Number.isFinite(fighter.stamina) ? Math.max(0, Math.min(100, fighter.stamina)) : 100,
+      exhausted: fighter.exhausted === true,
       vx: Number.isFinite(fighter.vx) ? fighter.vx : 0,
       vz: Number.isFinite(fighter.vz) ? fighter.vz : 0,
     }])),
@@ -405,6 +412,8 @@ function broadcastRoom(room) {
       maxHp: fighter.maxHp,
       chi: Math.round(fighter.chi),
       guard: Math.round(fighter.guard),
+      stamina: Math.round(fighter.stamina),
+      exhausted: fighter.exhausted,
       move: fighter.move,
       moveProgress: fighter.moveDur > 0 ? Number(Math.min(1, fighter.moveTimer / fighter.moveDur).toFixed(2)) : 0,
       blocking: fighter.blocking,
@@ -432,22 +441,25 @@ function resolveHit(room, attacker, pack) {
   if (!spec || spec.dmg <= 0) return;
   const upgraded = usesSoulsucker(room, attacker);
   const damageScale = upgraded ? 1.2 / 1.12 : 1;
-  const packRange = spec.range * pack.range * (upgraded ? 1.35 / 1.28 : 1) + 0.35;
-  // Match the local handReach limits. Other packs keep their own weapon tuning.
-  const maxRange = room.gamePack === 'hand_combat' && attacker.move !== 'special'
-    ? Math.min(packRange, attacker.move === 'heavy_strike' ? 1.69 : 1.56)
-    : packRange;
+  const maxRange = spec.range * pack.range * (upgraded ? 1.35 / 1.28 : 1);
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;
     if (room.mode !== "royale" && target.team === attacker.team) continue;
     const dx = target.x - attacker.x;
     const dz = target.z - attacker.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > maxRange) continue;
+    if (distance > maxRange + 0.46) continue;
     if (distance > 0.2) {
       const dot = (dx / distance) * Math.sin(attacker.yaw) + (dz / distance) * Math.cos(attacker.yaw);
       if (dot < 0.25 && attacker.move !== "special") continue;
     }
+    const fx = Math.sin(attacker.yaw), fz = Math.cos(attacker.yaw);
+    const rx = -fz, rz = fx;
+    const side = attacker.move === "left_punch" ? -0.22 : attacker.move === "right_punch" ? 0.22 : 0;
+    const sx = attacker.x + rx * side, sz = attacker.z + rz * side;
+    const vx = fx * maxRange, vz = fz * maxRange;
+    const t = Math.max(0, Math.min(1, ((target.x - sx) * vx + (target.z - sz) * vz) / Math.max(1e-8, vx * vx + vz * vz)));
+    if ((target.x - sx - vx * t) ** 2 + (target.z - sz - vz * t) ** 2 > 0.46 ** 2) continue;
     if (target.dodgeTimer > 0) {
       target.chi = Math.min(100, target.chi + 14);
       pushEvent(room, { kind: "slip", x: target.x, z: target.z, text: "SLIP!", targetId: target.id, attackerId: attacker.id });
@@ -540,6 +552,13 @@ function stepRoom(room, dt) {
     fighter.parryTimer = Math.max(0, fighter.parryTimer - dt);
     fighter.dodgeTimer = Math.max(0, fighter.dodgeTimer - dt);
     fighter.hitstunTimer = Math.max(0, fighter.hitstunTimer - dt);
+    if (fighter.blocking || fighter.strongGuard) {
+      fighter.stamina = Math.max(0, fighter.stamina - dt * (fighter.strongGuard ? 30 : 18));
+      if (fighter.stamina <= 0) { fighter.blocking = false; fighter.strongGuard = false; fighter.exhausted = true; }
+    } else if (fighter.move === "none") {
+      fighter.stamina = Math.min(100, fighter.stamina + dt * 22);
+      if (fighter.exhausted && fighter.stamina >= 20) fighter.exhausted = false;
+    }
     if (!fighter.blocking && !fighter.strongGuard && fighter.guard > 0) fighter.guard = Math.max(0, fighter.guard - dt * 15);
     if (fighter.ko) {
       if (room.mode !== "royale" && fighter.respawnTimer > 0) {
@@ -549,6 +568,8 @@ function stepRoom(room, dt) {
           fighter.ko = false;
           fighter.hp = fighter.maxHp;
           fighter.guard = 0;
+          fighter.stamina = 100;
+          fighter.exhausted = false;
           fighter.chi = Math.min(100, fighter.chi + 20);
           const spawn = teamRespawnPosition(room, fighter);
           fighter.x = spawn.x;
@@ -602,17 +623,6 @@ function stepRoom(room, dt) {
       const rightZ = forwardX;
       fighter.x += (forwardX * inputZ + rightX * inputX) * speed * dt;
       fighter.z += (forwardZ * inputZ + rightZ * inputX) * speed * dt;
-    }
-    // Advance at most 0.30 units over wind-up. Resolve damage from the actual position.
-    if (nearest && room.gamePack === 'hand_combat' && !fighter.hitDone && fighter.hitstunTimer <= 0 &&
-        fighter.inputZ >= 0 && (fighter.move === 'left_punch' || fighter.move === 'right_punch' || fighter.move === 'heavy_strike')) {
-      const windup = fighter.moveDur * 0.36;
-      const gap = Math.hypot(nearest.x - fighter.x, nearest.z - fighter.z);
-      if (windup > fighter.moveTimer && gap > 1.38 && gap <= 2.1) {
-        const step = Math.min(gap - 1.38, 0.30 * Math.min(dt, windup - fighter.moveTimer) / windup);
-        fighter.x += Math.sin(fighter.yaw) * step;
-        fighter.z += Math.cos(fighter.yaw) * step;
-      }
     }
     clampToRing(fighter);
     if (fighter.move !== "none") {
@@ -1487,15 +1497,22 @@ export class RoomHub extends DurableObject {
       fighter.inputZ = Math.max(-1, Math.min(1, moveZ));
       const nextBlock = msg.blocking === true;
       const nextGuard = msg.strongGuard === true;
-      if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
-      fighter.blocking = nextBlock;
-      fighter.strongGuard = nextGuard;
+      if ((nextBlock || nextGuard) && (fighter.stamina <= 0 || fighter.exhausted)) { fighter.blocking = false; fighter.strongGuard = false; }
+      else {
+        if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
+        fighter.blocking = nextBlock;
+        fighter.strongGuard = nextGuard;
+      }
       const action = typeof msg.action === "string" ? msg.action : "none";
       if (msg.pressed === true && action !== "none" && action !== "block" &&
         action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
         const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
         if (!spec) return;
         if (action === "special" && fighter.chi < 100) return;
+        const staminaCost = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 }[action] || 0;
+        if (fighter.exhausted || fighter.stamina < staminaCost) return;
+        fighter.stamina = Math.max(0, fighter.stamina - staminaCost);
+        if (fighter.stamina <= 0) fighter.exhausted = true;
         if (action === "special") fighter.chi = 0;
         const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
         fighter.move = action;

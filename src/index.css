@@ -424,6 +424,21 @@ canvas {
   background: linear-gradient(90deg, #e8c272 0%, #fff0b3 100%);
 }
 
+.ps-stamina-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #43b883 0%, #a6efb8 100%);
+  transition: width 100ms linear;
+}
+
+.ps-stamina-fill.exhausted {
+  background: linear-gradient(90deg, #a63d38 0%, #f28a64 100%);
+}
+
+.ps-kick-help {
+  line-height: 1.5;
+  max-width: 68ch;
+}
+
 .ps-ai-state-tag {
   font-family: var(--font-mono);
   font-size: 10px;

@@ -40,3 +40,13 @@
 - The broad production-readiness audit, sustained FPS measurements, dependency/security review and multi-device validation remain open in `TASKS.md`.
 - A non-recording OpenCV probe on 2026-12-26 opened V4L2 device 0 at 640×480 and read eight transient frames; brightness was 3.2–12.2/255 and no 9×6 checkerboard was detected. Device 1 did not open. The frames were discarded without saving. This verifies only that one V4L2 source can return frames; its physical identity is unknown and it provides no calibration evidence. A well-lit physical checkerboard and a working active camera source are still needed for live detector, focus, exposure, diversity and pose validation.
 - The guided checkerboard capture also works on a user-selected local replay and downloads frames locally. Replay cannot establish real-camera focus/exposure behavior, intrinsic accuracy or calibrated pose accuracy; those physical validation items remain open.
+# Combat validation limits — 2026-12-27
+
+- Physical leg-motion detection is not available: the active MediaPipe pipeline supplies hand landmarks, not reliable leg/hip pose. A hand gesture now commands the existing kick action; its real-camera reliability remains unvalidated.
+- Melee hit validation uses a server-owned forward capsule and a 0.46 m combined hurtbox allowance. It checks fighter-root pose and attack intent; it does not validate the tracked glove/foot trajectory as a network authority input. Physical gameplay contact quality has not been measured.
+- Stamina costs and regeneration are software-tested. Perceived balance, touch ergonomics, and live multiplayer behavior under packet loss remain unvalidated.
+
+# Webcam kick gesture — 2026-12-27
+
+- Kick is now a deliberate two-finger-low preparation followed by a fast upward fist sweep using normalized hand landmarks. It commands a fighter kick and is not physical leg tracking.
+- The pose thresholds are fixed and not exposed in calibration. Confidence, cooldown, start-pose stability and tracking-gap gates are synthetic-tested; threshold suitability across actual cameras, users, framing, lighting and mobile devices has not been physically measured.

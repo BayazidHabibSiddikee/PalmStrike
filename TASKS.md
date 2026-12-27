@@ -2,7 +2,17 @@
 
 Latest verified milestones: calibrated square-marker poses drive local Sword Duel hands; duplicate square IDs have independent persistent tracks, and the workbench exposes local calibration error reports and target tracking event counters. See `PROGRESS.md`. Physical-camera validation remains open.
 
+Latest combat milestone: shared local/server stamina rules, bounded punch/heavy/kick capsules, keyboard kick input, and stamina HUD are implemented. A deliberate hand gesture now commands the existing kick action; physical webcam validation remains open.
+
+Webcam kick command update: a deliberate normalized two-finger-low → fast upward fist gesture now emits the existing KICK action. This is a hand command, not leg tracking. Synthetic detector and GestureEngine coverage pass; physical-camera validation is still open.
+
 ## In progress
+- [x] Add authoritative stamina costs, held-guard drain, release at exhaustion, recovery, backward-compatible persisted Worker state, and HUD feedback.
+- [x] Replace oversized melee center-distance checks with front-facing capsule checks in local combat, Node rooms, and Cloudflare rooms; add kick move, animation mapping and keyboard V input.
+- [ ] Validate hand-command kick reliability with consented physical-camera sequences; retain clear separation from punches and defensive gestures. Physical leg tracking is out of scope.
+- [ ] Validate kick gesture on a real webcam across camera angle, distance, handedness/mirror settings, and tracking interruptions. Current results are synthetic only.
+- [ ] Add real-device gameplay validation for melee contact alignment, kick pose quality, and stamina feedback.
+- [x] Run full regression suite, TypeScript lint, production build, bundle check, Worker syntax check, and diff whitespace validation for the combat and webcam kick gesture milestone (434 tests passed).
 - [x] Reconcile remote arena-admission PR #1 with the development branch: verified the Worker and tests already contain its implementation, merged its branch ancestry, and retained the existing staging-specific documentation. PR #2's standalone pose lab is superseded by the integrated camera workbench and remains excluded.
 - [x] Add a no-storage physical-camera benchmark for cadence, detector-only and detector-plus-tracker latency, per-weapon detections and track identity changes, with bounded CLI options and summary tests. Current live measurements do not include a target and do not establish recognition accuracy.
 - [x] Fix the production camera-settings Chromium smoke to wait for navigation commit and the restored settings control instead of the full load event; local Chromium now passes this previously flaky reload path.

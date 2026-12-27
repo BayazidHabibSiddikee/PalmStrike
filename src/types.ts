@@ -54,6 +54,7 @@ export enum MoveType {
   LEFT_PUNCH = 'left_punch',
   RIGHT_PUNCH = 'right_punch',
   HEAVY_STRIKE = 'heavy_strike',
+  KICK = 'kick',
   BLOCK = 'block',
   STRONG_GUARD = 'strong_guard',
   DODGE_LEFT = 'dodge_left',
@@ -304,6 +305,8 @@ export interface CombatSnapshot {
   playerHp: number;
   playerMaxHp: number;
   playerChi: number;
+  playerStamina: number;
+  playerExhausted: boolean;
   enemyHp: number;
   enemyMaxHp: number;
   enemyChi: number;

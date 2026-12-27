@@ -27,6 +27,14 @@ async function main() {
       await image.evaluate(img => img.decode());
       assert.equal(await image.evaluate(img => img.naturalWidth > 0), true);
     }
+    for (const id of ['dress-style', 'retro-26', 'long-hair']) {
+      await preset(id).click();
+      await page.waitForFunction(expected =>
+        document.querySelector('#ps-vrm-p1-name')?.textContent?.trim().toLowerCase() === expected,
+        id.replace('-', ' '), { timeout: 120000 });
+      assert.equal(await preset(id).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('#ps-vrm-err').isVisible(), false);
+    }
     let releaseRoute;
     const routeReleased = new Promise(resolve => { releaseRoute = resolve; });
     const hold = async route => {

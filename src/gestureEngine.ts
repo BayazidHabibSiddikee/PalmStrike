@@ -25,6 +25,7 @@ import { cameraStartupStage } from './input/cameraStartup.ts';
 import { loadCameraCalibration } from './input/calibrationStore.ts';
 import type { CameraCalibration } from './input/cameraCalibration.ts';
 import { CalibratedWeaponMarkerTracker } from './input/calibratedWeaponMarker.ts';
+import { KickGestureDetector } from './input/kickGesture.ts';
 
 interface HandHistory {
   rawX: number;
@@ -75,6 +76,7 @@ export class GestureEngine {
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private readonly handMotion = new HandMotionFilter();
   private readonly handDepth = new HandDepth();
+  private readonly kickGesture = new KickGestureDetector();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private previousDetectionMs = -Infinity;
@@ -93,6 +95,7 @@ export class GestureEngine {
     if (this.inputMirrored === mirrored) return;
     this.inputMirrored = mirrored;
     this.prevHands.clear();
+    this.kickGesture.reset();
     this.handMotion.reset();
     this.handDepth.reset();
     this.displayLandmarks.clear();
@@ -444,6 +447,7 @@ export class GestureEngine {
   /** Clear all held input and detector history before a camera can restart. */
   private resetTrackingState(label: string, timestamp: number): void {
     this.prevHands.clear();
+    this.kickGesture.reset();
     this.handMotion.reset();
     this.handDepth.reset();
     this.leftMarkerTracker.reset();
@@ -826,6 +830,20 @@ export class GestureEngine {
     }
     const cooldownOk = now - this.lastPunchTime > 250;
 
+    const kickMotion = (side: 'left' | 'right', lm: NormalizedLandmark[] | null,
+      pose: HandPose, confidence: number, inferredSample: boolean): boolean => this.kickGesture.update({
+      side,
+      x: lm ? this.previewX(lm[9].x) : 0,
+      y: lm?.[9].y ?? 0,
+      timestamp: now,
+      pose,
+      confidence,
+      valid: !!lm && !inferredSample && !markerMode,
+    });
+    const leftKickTriggered = kickMotion('left', leftLm, leftPose, leftConfidence, inferred);
+    const rightKickTriggered = kickMotion('right', rightLm, rightPose, rightConfidence, inferred);
+    const kickTriggered = leftKickTriggered || rightKickTriggered;
+
     let move = MoveType.NONE;
     let label = assigned.length === 0 ? 'Show Hands' : 'Stance';
     let isEdge = false;
@@ -899,6 +917,10 @@ export class GestureEngine {
       move = MoveType.SPECIAL;
       label = 'SPECIAL';
       isEdge = true;
+    } else if (cooldownOk && kickTriggered) {
+      move = MoveType.KICK;
+      label = 'KICK!';
+      isEdge = true;
     } else if (handsClose && !specialPose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';
@@ -920,6 +942,7 @@ export class GestureEngine {
         label = intent.technique;
       }
     }
+    if (move === MoveType.NONE && this.kickGesture.isReady() && !markerMode) label = 'KICK READY · TWO FINGERS LOW';
     if (inferred) {
       move = MoveType.NONE;
       isEdge = false;

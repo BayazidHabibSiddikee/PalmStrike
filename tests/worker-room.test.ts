@@ -45,9 +45,62 @@ test('Worker enforces lobby weapon selection, reach, damage and attack speed', a
   const attacker = room.fighters.get('p0');
   const victim = room.fighters.get('p1');
   assert.ok(Math.abs(attacker.moveDur - 0.4 / weapon.attackSpeedMultiplier) < 1e-6);
-  victim.z = attacker.z - 2.8;
+  victim.z = attacker.z - 1.65;
   for (let i = 0; i < 6; i++) api.stepRoom(room, 0.05);
   assert.equal(victim.hp, 100 - Math.round(12 * weapon.damageMultiplier));
+});
+
+test('Worker rejects long-gap hits and enforces authoritative stamina and kick range', async () => {
+  const { room, send } = fixture();
+  for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
+  await send(0, 'start_match');
+  const attacker = room.fighters.get('p0');
+  const victim = room.fighters.get('p1');
+  victim.z = attacker.z - 3.2;
+  await send(0, 'input', { action: 'right_punch', pressed: true, damage: 99999 });
+  assert.equal(attacker.stamina, 91);
+  for (let i = 0; i < 10; i++) api.stepRoom(room, 0.05);
+  assert.equal(victim.hp, 100);
+
+  attacker.move = 'none'; attacker.moveTimer = 0; attacker.hitDone = true;
+  attacker.stamina = 100;
+  victim.z = attacker.z - 1.8;
+  await send(0, 'input', { action: 'kick', pressed: true });
+  assert.equal(attacker.move, 'kick');
+  assert.equal(attacker.stamina, 84);
+  for (let i = 0; i < 12; i++) api.stepRoom(room, 0.05);
+  assert.ok(victim.hp < 100, 'kick capsule connects inside its documented 1.5m reach plus 0.46m hurt radius');
+});
+
+test('Worker drains held guard, releases it at zero stamina and restores stamina after release', async () => {
+  const { room, send } = fixture();
+  for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
+  await send(0, 'start_match');
+  const fighter = room.fighters.get('p0');
+  await send(0, 'input', { blocking: true });
+  for (let i = 0; i < 20; i++) api.stepRoom(room, 0.05);
+  assert.ok(Math.abs(fighter.stamina - 82) < 1e-8);
+  await send(0, 'input', { blocking: false });
+  api.stepRoom(room, 0.25);
+  assert.ok(Math.abs(fighter.stamina - 87.5) < 1e-8);
+  await send(0, 'input', { strongGuard: true });
+  for (let i = 0; i < 120; i++) {
+    api.stepRoom(room, 0.05);
+    if (!fighter.strongGuard) break;
+  }
+  assert.equal(fighter.strongGuard, false);
+  assert.equal(fighter.exhausted, true);
+  await send(0, 'input', { strongGuard: true });
+  assert.equal(fighter.strongGuard, false, 'exhaustion cannot restart blocking before recovery');
+});
+
+test('Worker migrates persisted fighters created before stamina fields existed', () => {
+  const { room } = fixture();
+  const legacy = JSON.parse(JSON.stringify(api.serializeRoom(room)));
+  for (const fighter of legacy.fighters) { delete fighter.stamina; delete fighter.exhausted; }
+  const restored = api.restoreRoom(legacy);
+  assert.equal(restored.fighters.get('p0').stamina, 100);
+  assert.equal(restored.fighters.get('p0').exhausted, false);
 });
 
 test('deployed Worker health contract reports voice configuration booleans', async () => {

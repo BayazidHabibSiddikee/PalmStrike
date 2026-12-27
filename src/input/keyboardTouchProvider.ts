@@ -5,6 +5,7 @@ const KEYBOARD_ACTIONS: Readonly<Record<string, MoveType>> = {
   KeyJ: MoveType.LEFT_PUNCH,
   KeyK: MoveType.RIGHT_PUNCH,
   KeyH: MoveType.HEAVY_STRIKE,
+  KeyV: MoveType.KICK,
   KeyU: MoveType.SPECIAL,
   KeyQ: MoveType.DODGE_LEFT,
   KeyE: MoveType.DODGE_RIGHT,
