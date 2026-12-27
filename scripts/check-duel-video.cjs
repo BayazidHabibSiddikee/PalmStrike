@@ -22,11 +22,13 @@ module.exports = async function checkVideo() {
         await p.route('http://127.0.0.1:4198/test',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
         await p.goto('http://127.0.0.1:4198/test');
         await p.addScriptTag({content:'var exports={};'+source});
-        await p.evaluate(({room,anonymous})=>{
-          const url=new URL('ws://127.0.0.1:4198/ws/arena');
-          url.search=new URLSearchParams({action:room?'join':'create',mode:'1v1',gamePack:'hand_combat',name:'Tester',styleId:'boxing',room,anonymous:anonymous?'1':'0'});
-          const ws=window.sock=new WebSocket(url);
-          window.send=m=>ws.send(JSON.stringify(m));
+        const {WebSocket}=require('ws');
+        const url=new URL('ws://127.0.0.1:4198/ws/arena');
+        url.search=new URLSearchParams({action:room?'join':'create',mode:'1v1',gamePack:'hand_combat',name:'Tester',styleId:'boxing',anonymous:anonymous?'1':'0'});
+        if(room) url.searchParams.set('room',room);
+        let ws;
+        await p.exposeFunction('send',m=>ws.send(JSON.stringify(m)));
+        await p.evaluate(()=>{
           window.framesSent=window.audioReceived=window.captures=0;
           const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia=opts=>{window.captures++;return gum(opts)};
@@ -34,12 +36,20 @@ module.exports = async function checkVideo() {
             if(m.op==='frame')window.framesSent++;
             send({...m,type:'duel_video'});
           },()=>undefined);
-          ws.onmessage=e=>{
-            const m=JSON.parse(e.data);
+          window.delivery=m=>{
             if(m.type==='room_state'){window.room=m;ui.enable(m.phase==='fighting')}
             if(m.type==='duel_video'){if(m.op==='audio')window.audioReceived++;ui.receive(m)}
           };
-        },{room,anonymous});
+        });
+        ws=new WebSocket(url);
+        ws.on('message',data=>{
+          const msg=JSON.parse(data.toString());
+          if(msg.type==='error') console.error('Worker:',msg.message);
+          if(['room_state','duel_video'].includes(msg.type)) p.evaluate(m=>window.delivery(m),msg).catch(()=>{});
+        });
+        p.on('close',()=>ws.close());
+        await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject)});
+
         await p.waitForFunction(()=>window.room?.roomCode);
         return p;
       }

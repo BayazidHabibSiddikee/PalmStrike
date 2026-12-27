@@ -328,6 +328,7 @@ function roomSummary(room) {
 function serializeRoom(room) {
   return {
     anonymous: !!room.anonymous,
+    botAt: room.botAt,
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -1010,7 +1011,7 @@ export class RoomHub extends DurableObject {
     if (!room.hostId) room.hostId = conn.id;
 
     if (room.anonymous && action === "create") {
-      this.ctx.waitUntil(new Promise(resolve => setTimeout(resolve, 15000)).then(() => this.fillEmptyDuel(room)));
+      room.botAt = Date.now() + 15000;
     }
     server.send(JSON.stringify({
       type: "joined",
@@ -1548,6 +1549,8 @@ export class RoomHub extends DurableObject {
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "ping") {
       conn.ws.send(JSON.stringify({ type: "pong", ts: msg.ts }));
+      if (this.room?.anonymous && this.room.phase === "lobby" && Date.now() >= this.room.botAt)
+        await this.fillEmptyDuel(this.room);
       return;
     }
     const room = this.room;
