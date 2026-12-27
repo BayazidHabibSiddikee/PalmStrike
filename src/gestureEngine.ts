@@ -1,3 +1,4 @@
+import { PalmSteering } from './input/palmSteering.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import {
   FilesetResolver,
@@ -102,6 +103,8 @@ export class GestureEngine {
     this.previousDetectionMs = this.previousIdentityMs = -Infinity;
     this.lastDisplayFrameMs = 0;
     this.leftArmed = this.rightArmed = true;
+    this.palmSteering.reset();
+    this.guardSince = null;
     this.specialHeld = false;
     this.holdLabel = '';
     this.holdLabelUntil = 0;
@@ -147,6 +150,8 @@ export class GestureEngine {
   }
 
   private lastPunchTime = -Infinity;
+  private readonly palmSteering = new PalmSteering();
+  private guardSince: number | null = null;
   private leftArmed = true;
   private rightArmed = true;
   private specialHeld = false;
@@ -461,6 +466,8 @@ export class GestureEngine {
     this.lastMarkerTime = -Infinity;
     this.lastPunchTime = -Infinity;
     this.leftArmed = this.rightArmed = true;
+    this.palmSteering.reset();
+    this.guardSince = null;
     this.specialHeld = false;
     this.displayLandmarks.clear();
     this.previousDetectionMs = this.previousIdentityMs = -Infinity;
@@ -881,25 +888,33 @@ export class GestureEngine {
     const palmCenterY = bothHandsTracked && leftHistory && rightHistory
       ? (leftHistory.y + rightHistory.y) * 0.5
       : 0.56;
-    const toMovementAxis = (offset: number): number => {
-      const deadzone = 0.1;
-      const magnitude = Math.abs(offset);
-      return magnitude <= deadzone
-        ? 0
-        : Math.sign(offset) * Math.min(1, (magnitude - deadzone) / 0.28);
-    };
-    // Keep footwork independent of raised fists, strikes and prop motion.
-    const moveX = bothPalms && !handsClose && !markerMode ? toMovementAxis(palmCenterX - 0.5) : 0;
-    const moveZ = bothPalms && !handsClose && !markerMode ? toMovementAxis(0.56 - palmCenterY) : 0;
+    // Use only confirmed anatomical tracks and the existing filtered positions.
+    const steer = bothPalms && !handsClose && !markerMode && !inferred &&
+      leftMeasured && rightMeasured && leftConfidence >= 0.65 && rightConfidence >= 0.65;
+    this.palmSteering.update(steer, palmCenterX - 0.5, 0.56 - palmCenterY);
+    const moveX = this.palmSteering.x, moveZ = this.palmSteering.z;
+    const confirmedClose = handsClose && !inferred && leftConfidence >= 0.65 && rightConfidence >= 0.65;
+    this.guardSince = confirmedClose ? (this.guardSince ?? now) : null;
+    const crossGuard = this.guardSince !== null && now - this.guardSince >= 65;
 
     // A single sweep can outlast the cooldown. Require a quieter sample
     // before that same hand can start another strike.
     if (leftMeasured && leftPower < 0.55) this.leftArmed = true;
     if (rightMeasured && rightPower < 0.55) this.rightArmed = true;
+    // A fast outward single palm commands a sidestep; two palms remain steering.
+    if (!bothPalms && !markerMode && !inferred && !handsClose) {
+      if (leftOpen && leftMeasured && leftConfidence >= 0.75 && leftVelocity.x < -1.35 &&
+          -leftVelocity.x > Math.abs(leftVelocity.y) * 1.5)
+        leftIntent = { action: MoveType.DODGE_LEFT, technique: 'Left slip', strike: true };
+      if (rightOpen && rightMeasured && rightConfidence >= 0.75 && rightVelocity.x > 1.35 &&
+          rightVelocity.x > Math.abs(rightVelocity.y) * 1.5)
+        rightIntent = { action: MoveType.DODGE_RIGHT, technique: 'Right slip', strike: true };
+    }
     const leftCanPunch = this.leftArmed && leftIntent.strike;
     const rightCanPunch = this.rightArmed && rightIntent.strike;
     if (leftCanPunch) this.leftArmed = false;
     if (rightCanPunch) this.rightArmed = false;
+
     const specialPose = bothHigh && leftFist && rightFist && handDist < 0.42;
     const newSpecial = !inferred && specialPose && !this.specialHeld;
     if (bothHandsTracked && !inferred) this.specialHeld = specialPose;
@@ -925,7 +940,7 @@ export class GestureEngine {
       move = MoveType.KICK;
       label = 'KICK!';
       isEdge = true;
-    } else if (handsClose && !specialPose) {
+    } else if (crossGuard && !specialPose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';
     } else if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {

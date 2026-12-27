@@ -19,7 +19,7 @@ export function readLandscape(): Landscape {
 
 // Batch repeated architecture by mesh and shading, including differently coloured instances.
 export function buildLandscape(id: keyof typeof landscapes, group: THREE.Group, radius: number,
-  geometries: THREE.BufferGeometry[], materials: THREE.Material[], random: () => number) {
+  geometries: THREE.BufferGeometry[], materials: THREE.Material[], random: () => number, rockBump?: THREE.Texture, rockRoughness?: THREE.Texture) {
   const palette = landscapes[id];
   const batches = new Map<string, { transforms: THREE.Matrix4[], colors: THREE.Color[] }>();
   const dummy = new THREE.Object3D();
@@ -38,7 +38,7 @@ export function buildLandscape(id: keyof typeof landscapes, group: THREE.Group, 
     batch.colors.push(new THREE.Color(color));
   }
   // Keep scenery outside the traversable ring and its three exit portals.
-  const ground = id === 'harbor' ? 0x295572 : id === 'city' ? 0x191d39 : 0xb96441;
+  const ground = id === 'harbor' ? 0x295572 : id === 'city' ? 0x191d39 : 0xbe9b70;
   piece('box', ground, 0, id === 'city' ? -7 : -0.45, 0, 110, 0.3, 110);
   for (let i=0; i<48; i++) {
     const a = i*Math.PI/24;
@@ -89,15 +89,37 @@ export function buildLandscape(id: keyof typeof landscapes, group: THREE.Group, 
           x,h*(j+0.5)/6-0.35,z,size,h/6+0.12,size*0.81,a);
       }
     }
+    // Small partly buried stones and shallow ripple rings outside the playable ring.
+    for(let i=0;i<18;i++) {
+      const a=random()*Math.PI*2, r=radius+2.4+random()*6;
+      const x=r*Math.cos(a), z=r*Math.sin(a), w=0.35+random()*0.65;
+      piece('rock',0x8c7361,x,-0.17,z,w,w*0.64,w*0.8,a);
+      piece('ripple',0xa48b68,x,-0.285,z,w*1.55,0.023,w*1.55,a);
+    }
     piece('lamp',0xffedb3, -12,10,-32,7,7,7);
   }
   const water: THREE.InstancedMesh[] = [];
+  let rippleMaterial: THREE.MeshStandardMaterial | undefined;
   for (const [kind,batch] of batches) {
-    const geo = kind==='rock' ? new THREE.CylinderGeometry(0.46,0.52,1,9) :
+    const geo = kind==='ripple' ? new THREE.TorusGeometry(0.5,0.024,4,22).rotateX(Math.PI/2) : kind==='rock' ? new THREE.CylinderGeometry(0.46,0.52,1,9) :
       kind==='roof' ? new THREE.ConeGeometry(0.5,1,4) :
       kind==='lamp' ? new THREE.SphereGeometry(0.5,12,8) : new THREE.BoxGeometry();
     const mat = ['lamp','light','glint'].includes(kind)
-      ? new THREE.MeshBasicMaterial({fog:kind!=='lamp'}) : new THREE.MeshStandardMaterial({roughness:0.82});
+      ? new THREE.MeshBasicMaterial({fog:kind!=='lamp'}) : new THREE.MeshStandardMaterial({roughness:kind==='rock' ? 0.92 : 0.82});
+    if (kind==='rock' && mat instanceof THREE.MeshStandardMaterial) {
+      mat.flatShading = true;
+      mat.bumpMap = rockBump ?? null;
+      mat.bumpScale = 0.06;
+      mat.roughnessMap = rockRoughness ?? null;
+      mat.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+          'float rim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0); outgoingLight += diffuseColor.rgb * rim * 0.12;\n#include <opaque_fragment>');
+      };
+      mat.customProgramCacheKey = () => 'strike-rock-rim-v1';
+    }
+    if (kind === "ripple" && mat instanceof THREE.MeshStandardMaterial) {
+      rippleMaterial = mat; mat.transparent = true; mat.opacity = 0.24; mat.depthWrite = false;
+    }
     geometries.push(geo);
     materials.push(mat);
     const mesh=new THREE.InstancedMesh(geo,mat,batch.transforms.length);
@@ -108,5 +130,6 @@ export function buildLandscape(id: keyof typeof landscapes, group: THREE.Group, 
   }
   return (time:number) => {
     for(const mesh of water) mesh.position.x=Math.sin(time*0.8)*0.22;
+    if (rippleMaterial) rippleMaterial.opacity = 0.19 + Math.sin(time*1.2)*0.055;
   };
 }

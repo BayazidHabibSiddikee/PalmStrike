@@ -33,9 +33,9 @@ export function createSandSurface(size = 512): { color: Uint8ClampedArray<ArrayB
     const groove = Math.cos((radius + broad * 0.008) * Math.PI * 2 * 42) * fade;
     const tone = broad * 15 + medium * 11 + fine * 13 + grain * 18 + groove * 2.5;
     const i = (y * size + x) * 4;
-    color[i] = 193 + tone;
-    color[i + 1] = 157 + tone * 0.87;
-    color[i + 2] = 111 + tone * 0.72;
+    color[i] = 199 + tone;
+    color[i + 1] = 171 + tone * 0.87;
+    color[i + 2] = 132 + tone * 0.72;
     color[i + 3] = 255;
     const elevation = 128 + medium * 15 + fine * 20 + grain * 25 + groove * 9;
     height[i] = height[i + 1] = height[i + 2] = elevation;

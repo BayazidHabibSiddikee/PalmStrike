@@ -581,6 +581,7 @@ export class GameHUD {
             <div><b>Kick</b><span>Hold ✌ for 0.35s</span><kbd>V</kbd></div>
             <div><b>Block</b><span>One open palm</span><kbd>L</kbd></div>
             <div><b>Guard</b><span>Hands together</span><kbd>G</kbd></div>
+            <div><b>Dodge</b><span>Sweep one palm outward</span><kbd>Q / E</kbd></div>
           </details>
           <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">Match options <span aria-hidden="true">↓</span></button>
         </section>

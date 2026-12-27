@@ -51,7 +51,7 @@ test('a learned combination permits a delayed reaction to the observed attack', 
   const early = ai.update(0.08, 2, 1, false, false, 1, 1, 0.1, 0.08, 3);
   assert.notEqual(early.state, AIState.DEFEND);
   assert.notEqual(early.state, AIState.DODGE);
-  const observed = ai.update(0.02, 2, 1, false, false, 1, 1, 0.2, 0.1, 3);
+  const observed = ai.update(0.04, 2, 1, false, false, 1, 1, 0.26, 0.12, 3);
   assert.ok(observed.state === AIState.DEFEND || observed.state === AIState.DODGE);
   assert.equal(observed.executeAttack, undefined);
 });

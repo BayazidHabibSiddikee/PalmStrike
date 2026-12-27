@@ -306,6 +306,8 @@ function resetFighter(fighter) {
   fighter.inputZ = 0;
   fighter.vx = 0;
   fighter.vz = 0;
+  fighter.walkX = fighter.walkZ = 0;
+  fighter.think = fighter.attackPause = 0;
 }
 function pushEvent(room, event) {
   room.events.push({ ...event, id: room.nextEventId++, ttl: 1.5 });
@@ -606,21 +608,23 @@ function driveBot(room, dt) {
   const bot = room.fighters.get("bot-hard");
   const human = room.fighters.get(room.hostId);
   if (!bot || !human || bot.ko || human.ko || !room.clients.has(human.id)) return;
+  bot.attackPause = Math.max(0, (bot.attackPause || 0) - dt);
   bot.think = (bot.think || 0) - dt;
   if (bot.think > 0) return;
-  bot.think = 0.13 + Math.random() * 0.08;
+  bot.think = 0.21 + Math.random() * 0.09;
   const gap = Math.hypot(bot.x-human.x, bot.z-human.z);
   const threat = human.move !== "none" && !human.hitDone && gap < 1.95;
   const tired = bot.exhausted || bot.stamina < 14;
-  const guard = !tired && threat && bot.move === "none" && Math.random() < 0.78;
+  const guard = !tired && threat && bot.move === "none" && Math.random() < 0.57;
   const punish = human.hitstunTimer > 0 || human.exhausted || human.hitDone && human.move !== "none";
   let action = "none";
-  if (!guard && !tired && gap < 1.72) {
+  if (!guard && !tired && gap < 1.72 && bot.move === "none" && bot.attackPause <= 0) {
     if (bot.chi >= 100 && gap < 1.5) action = "special";
     else if (gap > 1.44) action = "kick";
     else if ((human.blocking || punish) && bot.stamina >= 26) action = "heavy_strike";
     else action = Math.random() < 0.5 ? "left_punch" : "right_punch";
   }
+  if (action !== "none") bot.attackPause = 0.72 + Math.random() * 0.24;
   applyFighterInput(room,bot,{action,pressed:true,blocking:guard,
     moveZ:tired ? (gap < 2.35 ? -0.85 : 0) : gap > 1.34 ? 1 : 0,
     moveX:gap > 1.9 ? Math.sin(room.roundTimer*3)*0.32 : 0});
@@ -700,6 +704,7 @@ function stepRoom(room, dt) {
           fighter.hitstunTimer = 0;
           fighter.inputX = 0;
           fighter.inputZ = 0;
+          fighter.walkX = fighter.walkZ = 0;
           fighter.vx = 0;
           fighter.vz = 0;
         }
@@ -719,24 +724,26 @@ function stepRoom(room, dt) {
         nearest = other;
       }
     }
-    if (nearest) fighter.yaw = Math.atan2(nearest.x - fighter.x, nearest.z - fighter.z);
+    if (nearest) {
+      const aim = Math.atan2(nearest.x - fighter.x, nearest.z - fighter.z);
+      const delta = Math.atan2(Math.sin(aim - fighter.yaw), Math.cos(aim - fighter.yaw));
+      fighter.yaw += delta * -Math.expm1(-24 * dt);
+    }
     const speed = fighter.hitstunTimer > 0 ? 0 :
       fighter.move !== "none" || fighter.blocking || fighter.strongGuard ? 0.9 : 3.1 * pack.speed;
-    if (speed > 0 && (fighter.inputX !== 0 || fighter.inputZ !== 0)) {
-      // Normalize diagonal input so it cannot move faster than straight input.
-      let inputX = fighter.inputX;
-      let inputZ = fighter.inputZ;
-      const inputMagnitude = Math.hypot(inputX, inputZ);
-      if (inputMagnitude > 1) {
-        inputX /= inputMagnitude;
-        inputZ /= inputMagnitude;
-      }
-      const forwardX = Math.sin(fighter.yaw);
-      const forwardZ = Math.cos(fighter.yaw);
-      const rightX = -forwardZ;
-      const rightZ = forwardX;
-      fighter.x += (forwardX * inputZ + rightX * inputX) * speed * dt;
-      fighter.z += (forwardZ * inputZ + rightZ * inputX) * speed * dt;
+    const mag = Math.max(1, Math.hypot(fighter.inputX, fighter.inputZ));
+    const ix = fighter.inputX / mag, iz = fighter.inputZ / mag;
+    const fx = Math.sin(fighter.yaw), fz = Math.cos(fighter.yaw);
+    const tx = (fx * iz - fz * ix) * speed, tz = (fz * iz + fx * ix) * speed;
+    if (fighter.hitstunTimer > 0) {
+      fighter.walkX = fighter.walkZ = 0;
+    } else {
+      const vx = fighter.walkX || 0, vz = fighter.walkZ || 0;
+      const blend = -Math.expm1(-18 * dt), travel = blend / 18;
+      fighter.x += tx * dt + (vx - tx) * travel;
+      fighter.z += tz * dt + (vz - tz) * travel;
+      fighter.walkX = vx + (tx - vx) * blend;
+      fighter.walkZ = vz + (tz - vz) * blend;
     }
     clampToRing(fighter);
     if (fighter.move !== "none") {
@@ -1003,6 +1010,7 @@ export class RoomHub extends DurableObject {
       const fighter = room.fighters.get(conn.id);
       fighter.inputX = 0;
       fighter.inputZ = 0;
+      fighter.walkX = fighter.walkZ = 0;
       fighter.blocking = false;
       fighter.strongGuard = false;
       fighter.hitDone = true;
@@ -1445,6 +1453,7 @@ export class RoomHub extends DurableObject {
     endVideo(room);
     fighter.inputX = 0;
     fighter.inputZ = 0;
+      fighter.walkX = fighter.walkZ = 0;
     fighter.blocking = false;
     fighter.strongGuard = false;
     // Suppress pending hits without resetting recovery or attack cooldowns.

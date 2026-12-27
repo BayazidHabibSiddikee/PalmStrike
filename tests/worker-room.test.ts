@@ -378,9 +378,16 @@ test('empty anonymous duel gets a visible unranked hard bot that closes and deal
     assert.equal(player.hp,hp);
     assert.equal(bot.stamina,100);
   }
-  for(let i=0;i<80;i++) api.stepRoom(room,0.05);
+  let minimumStamina=100, attacks=0, lastMove='none';
+  for(let i=0;i<120;i++) {
+    api.stepRoom(room,0.05);
+    minimumStamina=Math.min(minimumStamina,bot.stamina);
+    if(bot.move!=='none' && lastMove==='none') attacks++;
+    lastMove=bot.move;
+  }
   assert.ok(player.hp<hp);
-  assert.ok(bot.stamina<100);
+  assert.ok(minimumStamina<100);
+  assert.ok(attacks>=1 && attacks<=8, 'bot leaves recovery windows');
   assert.equal(await hub.recordMatch(room),true);
 });
 
@@ -390,4 +397,23 @@ test('second player takes priority over bot timeout',async()=>{
   await hub.fillEmptyDuel(room);
   assert.equal(room.phase,'lobby');
   assert.equal(room.fighters.has('bot-hard'),false);
+});
+
+test('authoritative footwork accelerates, stops and stays inside the ring', () => {
+  const {room}=fixture();
+  room.phase='fighting';
+  const a=room.fighters.get('p0'), b=room.fighters.get('p1');
+  a.x=0; a.z=0; a.yaw=0; b.x=0; b.z=4;
+  a.inputZ=1;
+  api.stepRoom(room,0.05);
+  assert.ok(a.z>0 && a.z<3.1*0.05);
+  const first=a.z;
+  api.stepRoom(room,0.05);
+  assert.ok(a.z-first>first);
+  a.inputZ=0;
+  for(let i=0;i<20;i++) api.stepRoom(room,0.05);
+  assert.ok(Math.hypot(a.walkX,a.walkZ)<0.001);
+  a.inputZ=-1;
+  for(let i=0;i<100;i++) api.stepRoom(room,0.05);
+  assert.ok(Math.hypot(a.x,a.z)<=5.6+1e-6);
 });

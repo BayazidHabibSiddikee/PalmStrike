@@ -118,7 +118,7 @@ export class WebcamHandProvider implements InputProvider {
     const snap = this.gesture.getSnapshot();
     const age = nowMs - snap.timestamp;
     // A stopped or frozen camera cannot hold guard or deliver queued actions.
-    if (this.gesture.getStatus() !== 'active' || !Number.isFinite(age) || age < 0 || age > 300) {
+    if (this.gesture.getStatus() !== 'active' || snap.handsDetected === 0 || !Number.isFinite(age) || age < 0 || age > 300) {
       this.reset();
       return null;
     }

@@ -1,3 +1,4 @@
+import { advanceFootwork, turnTowards } from './game/footwork.ts';
 import { landscapes, readLandscape, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
@@ -389,6 +390,8 @@ class PalmStrikeScript extends xb.Script {
   // Scratch vectors (zero GC in update loop)
   private readonly _camTarget = new THREE.Vector3();
   private readonly _camLook = new THREE.Vector3();
+  private readonly playerFootwork = { x: 0, z: 0 };
+  private readonly enemyFootwork = { x: 0, z: 0 };
   private readonly fightForward = new THREE.Vector3();
   private readonly fightRight = new THREE.Vector3();
   private readonly _scratchA = new THREE.Vector3();
@@ -1087,7 +1090,7 @@ class PalmStrikeScript extends xb.Script {
       this.arena.dispose();
     }
     const theme = this.landscape === 'original' ? undefined : landscapes[this.landscape];
-    const cfg = { ...ARENAS[id], ...theme, fogDensity: theme ? 0.028 : ARENAS[id].fogDensity };
+    const cfg = { ...ARENAS[id], ...theme, fogDensity: this.landscape === "canyon" ? 0.042 : theme ? 0.028 : ARENAS[id].fogDensity };
     this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas, this.landscape);
     this.add(this.arena.group);
 
@@ -1544,6 +1547,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private resetPositions(): void {
+    this.playerFootwork.x = this.playerFootwork.z = this.enemyFootwork.x = this.enemyFootwork.z = 0;
     this.playerPos.set(0, 0, 1.35);
     this.enemyPos.set(0, 0, -1.05);
     this.playerRig.root.position.copy(this.playerPos);
@@ -3683,7 +3687,7 @@ class PalmStrikeScript extends xb.Script {
     this.shadowFraming.update(this.keyLight, this.sunOffset, this.shadowFighters);
     // Arena decoration is presentation-only. Update its instance matrices
     // once per rendered frame even when simulation needs catch-up steps.
-    this.arena?.update(this.simTime, steps.dt * steps.count);
+    this.arena?.update(this.simTime, steps.dt * steps.count, this.graphicsQuality === "low" || (this.graphicsQuality === "auto" && (this.graphicsLowPower || this.graphicsScale < 0.8)));
     if (this.arena) for (const portal of this.arena.portals) {
       if (portal.ringMesh.parent) portal.ringMesh.parent.visible = this.phase === GamePhase.EXPLORE;
     }
@@ -4026,8 +4030,9 @@ class PalmStrikeScript extends xb.Script {
       this.queuePlayerAttack(ev.action, ev.strikePath);
     }
 
-    const moveForward = inputState.moveZ;
-    const moveStrafe = inputState.moveX;
+    const inputLength = Math.max(1, Math.hypot(inputState.moveX, inputState.moveZ));
+    const moveForward = inputState.moveZ / inputLength;
+    const moveStrafe = inputState.moveX / inputLength;
 
     const toEnemy = this.fightForward.subVectors(this.enemyPos, this.playerPos).setY(0);
     const dist = Math.max(0.001, toEnemy.length());
@@ -4035,8 +4040,10 @@ class PalmStrikeScript extends xb.Script {
     const rightVec = this.fightRight.set(-toEnemy.z, 0, toEnemy.x);
 
     const playerMoveSpeed = this.playerMove !== MoveType.NONE || this.playerHeldBlock || this.playerHeldStrongGuard ? 0.6 : 2.9;
-    this.playerPos.addScaledVector(toEnemy, moveForward * playerMoveSpeed * dt);
-    this.playerPos.addScaledVector(rightVec, moveStrafe * playerMoveSpeed * 0.85 * dt);
+    advanceFootwork(this.playerFootwork, this.playerPos,
+      (toEnemy.x * moveForward + rightVec.x * moveStrafe * 0.85) * playerMoveSpeed,
+      (toEnemy.z * moveForward + rightVec.z * moveStrafe * 0.85) * playerMoveSpeed,
+      dt, this.playerHitstunTimer > 0);
 
     // Keep inside fighting ring
     const ringMax = ARENAS[this.arenaId].ringRadius - 0.55;
@@ -4094,12 +4101,14 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimState = 'block';
       this.p1AnimP = 1;
     } else {
-      const mag = Math.hypot(moveForward, moveStrafe);
+      const mag = Math.min(1, Math.hypot(this.playerFootwork.x, this.playerFootwork.z) / 2.9);
       this.p1AnimState = mag > 0.1 ? 'walk' : 'idle';
       this.p1AnimP = 0;
       this.p1MoveSpd = mag;
     }
-    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward, this.strikePath);
+    const gaitX = (this.playerFootwork.x * rightVec.x + this.playerFootwork.z * rightVec.z) / 2.9;
+    const gaitZ = (this.playerFootwork.x * toEnemy.x + this.playerFootwork.z * toEnemy.z) / 2.9;
+    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, gaitX, gaitZ, this.strikePath);
     if (this.playerSteps.update(dt, this.p1MoveSpd, this.p1AnimState === 'walk')) {
       this.sound.playFootstep(-0.25, this.p1MoveSpd);
     }
@@ -4233,8 +4242,10 @@ class PalmStrikeScript extends xb.Script {
       // AI footwork
       const enemySpeed = this.enemyHitstunTimer > 0 ? 0 : 2.15;
       const strafe = this.gamePack === 'hand_combat' || this.gamePack === 'wrestling_brawl' ? decision.desiredStrafe : 0;
-      this.enemyPos.addScaledVector(toEnemy, -decision.desiredAdvance * enemySpeed * dt);
-      this.enemyPos.addScaledVector(rightVec, strafe * enemySpeed * dt);
+      advanceFootwork(this.enemyFootwork, this.enemyPos,
+        (-toEnemy.x * decision.desiredAdvance + rightVec.x * strafe) * enemySpeed,
+        (-toEnemy.z * decision.desiredAdvance + rightVec.z * strafe) * enemySpeed,
+        dt, this.enemyHitstunTimer > 0);
       if (decision.state === AIState.DODGE && this.p2DodgeTimer > 0) {
         const side = decision.move === MoveType.DODGE_LEFT ? 1 : -1;
         this.enemyPos.addScaledVector(rightVec, side * 1.25 * dt);
@@ -4265,9 +4276,10 @@ class PalmStrikeScript extends xb.Script {
         }
         this.p2AnimState = anim;
         this.p2AnimP = p;
-        this.p2MoveSpd = Math.min(1, Math.hypot(decision.desiredAdvance, strafe));
-        this.p2MoveX = -strafe;
-        this.p2MoveZ = decision.desiredAdvance;
+        this.p2MoveSpd = Math.min(1, Math.hypot(this.enemyFootwork.x, this.enemyFootwork.z) / 2.15);
+        this.p2MoveX = -(this.enemyFootwork.x * rightVec.x + this.enemyFootwork.z * rightVec.z) / 2.15;
+        this.p2MoveZ = -(this.enemyFootwork.x * toEnemy.x + this.enemyFootwork.z * toEnemy.z) / 2.15;
+        if (this.p2AnimState === 'idle' && this.p2MoveSpd > 0.1) this.p2AnimState = 'walk';
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
       if (this.opponentSteps.update(dt, this.p2MoveSpd, this.p2AnimState === 'walk')) {
@@ -4291,8 +4303,8 @@ class PalmStrikeScript extends xb.Script {
     // Sync transforms facing each other
     this.playerRig.root.position.copy(this.playerPos);
     this.enemyRig.root.position.copy(this.enemyPos);
-    this.playerRig.root.rotation.set(0, duelYaw(this.playerPos, this.enemyPos), 0);
-    this.enemyRig.root.rotation.set(0, duelYaw(this.enemyPos, this.playerPos), 0);
+    this.playerRig.root.rotation.set(0, turnTowards(this.playerRig.root.rotation.y, duelYaw(this.playerPos, this.enemyPos), dt), 0);
+    this.enemyRig.root.rotation.set(0, turnTowards(this.enemyRig.root.rotation.y, duelYaw(this.enemyPos, this.playerPos), dt), 0);
 
     this.playerRig.setChiAura(this.playerChi / MAX_CHI);
 

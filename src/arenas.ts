@@ -1,3 +1,4 @@
+import { surfaceFinish } from './game/surfaceFinish.ts';
 import { buildLandscape, landscapes, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import * as THREE from 'three';
@@ -22,7 +23,7 @@ export interface BuiltArena {
   portals: ArenaPortal[];
   skyMesh: THREE.Mesh;
   ambientDrifter?: THREE.InstancedMesh;
-  update: (time: number, dt: number) => void;
+  update: (time: number, dt: number, lowDetail?: boolean) => void;
   dispose: () => void;
 }
 
@@ -164,6 +165,19 @@ export function buildArenaEnvironment(
 
   // Extended natural outdoor terrain (never a floating box)
   const terrainDetail = createTerrainDetail();
+  const finish = surfaceFinish();
+  const finishTexture = (pixels: Uint8Array) => {
+    const tex = new THREE.DataTexture(pixels, 256, 256);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const roughFinish = finishTexture(finish.rough);
+  const metalFinish = finishTexture(finish.metal);
+  const reliefFinish = finishTexture(finish.relief);
   const outerGroundMat = trackMat(
     new THREE.MeshStandardMaterial({
       color:
@@ -206,12 +220,21 @@ export function buildArenaEnvironment(
     new THREE.MeshStandardMaterial({
       color: theme?.floor ?? 0xffffff,
       map: ringMap,
-      bumpMap: ringBump,
+      bumpMap: landscape === "city" ? reliefFinish : ringBump,
+      roughnessMap: roughFinish,
+      metalnessMap: landscape === "city" ? metalFinish : null,
       bumpScale: arenaId === ArenaId.SKY_SHRINE ? 0.012 : 0.035,
       roughness: arenaId === ArenaId.SKY_SHRINE ? 0.58 : arenaId === ArenaId.DARK_ARENA ? 0.56 : 0.86,
-      metalness: arenaId === ArenaId.DARK_ARENA ? 0.25 : 0.06,
+      metalness: landscape === "city" ? 0.65 : arenaId === ArenaId.DARK_ARENA ? 0.25 : 0.06,
     }),
   );
+  if (landscape === 'city') {
+    ringTopMat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\n#ifdef USE_BUMPMAP\n diffuseColor.rgb *= mix(0.48, 1.0, smoothstep(0.16, 0.49, texture2D(bumpMap, vBumpMapUv).r));\n#endif');
+    };
+    ringTopMat.customProgramCacheKey = () => 'strike-painted-cracks-v1';
+  }
   const ringRimMat = trackMat(
     new THREE.MeshStandardMaterial({
       color:
@@ -256,15 +279,16 @@ export function buildArenaEnvironment(
   const vermilionMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xa63029,
-      roughness: 0.58,
-      metalness: 0.1,
+      roughness: 0.73, roughnessMap: roughFinish,
+      metalness: 0.58, metalnessMap: metalFinish,
+      bumpMap: reliefFinish, bumpScale: 0.012,
     }),
   );
   const stoneMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: arenaId === ArenaId.DARK_ARENA ? 0x2c262d : 0x72747d,
-      roughness: 0.86,
-      metalness: 0.1,
+      roughness: 0.96, roughnessMap: roughFinish, bumpMap: reliefFinish, bumpScale: 0.045,
+      metalness: 0.06,
     }),
   );
   const lanternGlowMat = trackMat(
@@ -275,7 +299,7 @@ export function buildArenaEnvironment(
 
   // Arena-specific architectural props & natural perimeters
   if (landscape !== 'original') {
-    updateLandscape = buildLandscape(landscape, group, cfg.ringRadius, geometries, materials, random);
+    updateLandscape = buildLandscape(landscape, group, cfg.ringRadius, geometries, materials, random, reliefFinish, roughFinish);
   } else if (arenaId === ArenaId.TRAINING_VILLAGE) {
     // Wooden fence posts around outer ring
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 1.1, 8));
@@ -786,6 +810,20 @@ export function buildArenaEnvironment(
     group.add(ambientDrifter);
   }
 
+  // Sparse sunlit dust in the outdoor village and desert. Standard lighting
+  // and scene fog shade the grains; one instanced draw and a lower count on weak GPUs.
+  const dusty = landscape === 'canyon' || (landscape === 'original' && arenaId === ArenaId.TRAINING_VILLAGE);
+  const dustCount = 96;
+  const dust = dusty ? new THREE.InstancedMesh(
+    trackGeo(new THREE.IcosahedronGeometry(0.025, 0)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xd4ad7b, roughness: 0.95,
+      transparent: true, opacity: 0.30, depthWrite: false })), dustCount) : undefined;
+  const dustSeeds = dust ? Array.from({length:dustCount}, () => ({
+    x: (random()-0.5)*28, y: random()*4.8+0.15, z: (random()-0.5)*28,
+    phase: random()*Math.PI*2, scale: 0.45+random()*0.85,
+  })) : [];
+  if (dust) { dust.frustumCulled = false; group.add(dust); }
+
   // Realm portal arches for exploration transitions
   const otherArenas = (Object.keys(ARENAS) as ArenaId[]).filter((id) => id !== arenaId);
   otherArenas.forEach((target, idx) => {
@@ -806,7 +844,21 @@ export function buildArenaEnvironment(
     portals.push({ targetArena: target, position: pos, ringMesh });
   });
 
-  const update = (time: number, dt: number) => {
+  const update = (time: number, dt: number, lowDetail = false) => {
+    if (dust) {
+      dust.count = lowDetail ? 24 : dustCount;
+      for (let i=0; i<dust.count; i++) {
+        const d = dustSeeds[i];
+        dummy.position.set(((d.x + time*0.32+14)%28+28)%28-14,
+          d.y + Math.sin(time*0.55+d.phase)*0.13,
+          d.z + Math.sin(time*0.28+d.phase)*0.45);
+        dummy.rotation.set(0,0,0);
+        dummy.scale.setScalar(d.scale);
+        dummy.updateMatrix();
+        dust.setMatrixAt(i,dummy.matrix);
+      }
+      dust.instanceMatrix.needsUpdate = true;
+    }
     updateLandscape?.(time);
     for (const p of portals) {
       p.ringMesh.rotation.z = time * 1.15;
@@ -858,6 +910,7 @@ export function buildArenaEnvironment(
       importedAssets.length = 0;
       clouds.dispose();
       terrainDetail.dispose();
+      roughFinish.dispose(); metalFinish.dispose(); reliefFinish.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },

@@ -160,3 +160,10 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [x] Add anonymous opening countdown and label Riven as AI.
 
 - [x] Make anonymous 1v1 the primary action and pair concurrent searches server-side.
+
+## December 28 gameplay and rendering polish
+- [x] Smooth local and authoritative footwork with time-based analytic acceleration and turning; retain separate knockback and collision.
+- [x] Give Riven longer decision intervals and attack recovery windows; slightly reduce local AI prediction and combo frequency.
+- [x] Add deterministic metallic flake, crack and roughness maps, warmer sand, detailed canyon rocks, ripple shimmer, and scalable lit dust.
+- [x] Add confirmed palm steering with hysteresis, outward palm dodge, cross-guard confirmation, and immediate camera-loss release.
+- [ ] Verify these visual changes on a WebGL-capable browser, measure sustained hardware FPS, and validate webcam gestures and two-device matches physically.

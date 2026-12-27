@@ -89,8 +89,9 @@ test('left and right hands maintain independent kick state and mirror-safe verti
 });
 
 test('webcam provider routes kick through the normalized action queue; keyboard V remains mapped', () => {
+  const timestamp = performance.now();
   const gesture = {
-    getSnapshot: () => ({ move: MoveType.NONE, timestamp: 1, handsDetected: 1 }),
+    getSnapshot: () => ({ move: MoveType.NONE, timestamp, handsDetected: 1 }),
     getStatus: () => 'active',
   } as any;
   const provider = new WebcamHandProvider(gesture);

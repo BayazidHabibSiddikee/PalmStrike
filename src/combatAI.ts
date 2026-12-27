@@ -285,11 +285,11 @@ export class CombatAI {
     this.parryRemaining = Math.max(0, this.parryRemaining - dt);
     if (playerAttackProgress <= 0) this.reactionSpent = false;
     const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5 || this.sequenceRead.isPredictable();
-    const delay = Math.max(0.09, (0.175 - tacticalLevel * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
+    const delay = Math.max(0.11, (0.19 - tacticalLevel * 0.02 - (predictable ? 0.018 : 0)) / speedMult);
     const free = this.state === AIState.IDLE || this.state === AIState.APPROACH || this.state === AIState.OBSERVE;
     if (!this.reactionSpent && playerAttackProgress > 0 && attackSeconds >= delay) {
       this.reactionSpent = true;
-      const chance = Math.min(0.82, (0.18 + tacticalLevel * 0.12 + (predictable ? 0.14 : 0))
+      const chance = Math.min(0.76, (0.18 + tacticalLevel * 0.11 + (predictable ? 0.10 : 0))
         * personality.defend * speedMult);
       if (free && !isTrainingMode && distance <= 2.65 && playerAttackProgress < 0.36 && this.random() < chance) {
         this.stateTimer = 0;
@@ -484,7 +484,7 @@ export class CombatAI {
               ? MoveType.STRONG_GUARD
               : MoveType.BLOCK;
           this.stateDuration = 0.55 + this.random() * 0.3;
-        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + tacticalLevel * 0.12) * aggressionMult * personality.attack)) {
+        } else if (this.random() < (isTrainingMode ? 0.28 : (0.42 + tacticalLevel * 0.11) * aggressionMult * personality.attack)) {
           // Telegraph an attack; use heavy guard-break if player turtles too long
           this.state = AIState.TELEGRAPH;
           const guardBreak =
@@ -499,7 +499,7 @@ export class CombatAI {
           } else {
             this.currentMove =
               this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
-            const comboChance = Math.min(0.62, 0.12 + tacticalLevel * 0.12) * personality.attack;
+            const comboChance = Math.min(0.55, 0.12 + tacticalLevel * 0.10) * personality.attack;
             this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 && this.random() < comboChance
               ? tacticalLevel >= 2.5 && this.random() < 0.38 ? 2 : 1
               : 0;

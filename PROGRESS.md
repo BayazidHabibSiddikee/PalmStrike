@@ -288,3 +288,13 @@ Anonymous fallback uses the server input rules. Focused Worker tests 16/16 passe
 Anonymous 1v1 now freezes inputs and the round clock during the server countdown. Worker room tests 16/16 passed locally.
 
 Anonymous 1v1 now uses the Cloudflare directory to pair simultaneous requests. The local Worker and Chromium checks cover two separate searches and automatic match start.
+
+## 2026-12-28 — Strike gameplay and environment polish
+
+Introduced an analytic velocity response for local fighters and both arena servers, with distinct control and knockback velocities and shortest-arc turning. Riven now makes decisions every 210–300 ms, has less reliable guarding, and leaves 720–960 ms between attack attempts. Local tactical AI reactions and combo frequency were modestly reduced.
+
+Preserved arena layouts and added deterministic roughness/flake/relief maps, dark painted rooftop fissures, desaturated sand, small partly buried canyon rocks with grazing-angle lighting and subtle ripple shimmer, and 96 lit instanced dust grains (24 in low graphics mode), with distance fog. Dust is a particle approximation of suspended dust; the ripple shimmer is local shading, not full scene refraction.
+
+Existing MediaPipe landmarks now use movement-axis hysteresis, confirmed tracking, brief cross-guard confirmation, single-palm outward dodge and immediate neutral input when hands disappear. Existing gesture actions and authoritative checks are reused.
+
+Focused Node tests: 61 passed, covering server ring boundaries, damage, AI reactions/recovery, constant-input acceleration/reversal/braking at 20/30/60/120 Hz, minimum-angle turning, texture-map variation, palm dead zones and loss, and kick routing. Worker syntax passed. Full CI, WebGL appearance, physical-camera reliability, and device performance remain pending.

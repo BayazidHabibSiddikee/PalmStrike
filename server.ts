@@ -73,6 +73,8 @@ interface ServerFighter {
   deaths: number;
   inputX: number;
   inputZ: number;
+  walkX?: number;
+  walkZ?: number;
   vx: number;
   vz: number;
 }
@@ -218,6 +220,8 @@ function resetFighterForFight(f: ServerFighter): void {
   f.deaths = 0;
   f.vx = 0;
   f.vz = 0;
+  f.walkX = f.walkZ = 0;
+  f.inputX = f.inputZ = 0;
 }
 
 function pushEvent(
@@ -352,6 +356,7 @@ function stepRoom(room: ArenaRoom, dt: number): void {
         f.respawnTimer -= dt;
         if (f.respawnTimer <= 0) {
           f.ko = false;
+          f.walkX = f.walkZ = 0;
           f.hp = f.maxHp;
           f.guard = 0;
           f.stamina = 100;
@@ -380,33 +385,26 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     }
 
     if (nearest) {
-      f.yaw = Math.atan2(nearest.x - f.x, nearest.z - f.z);
+      const aim = Math.atan2(nearest.x - f.x, nearest.z - f.z);
+      const delta = Math.atan2(Math.sin(aim - f.yaw), Math.cos(aim - f.yaw));
+      f.yaw += delta * -Math.expm1(-24 * dt);
     }
-
-    // Move along world-space or facing-relative axes
-    const spd =
-      f.hitstunTimer > 0
-        ? 0
-        : f.move !== 'none' || f.blocking || f.strongGuard
-          ? 0.9
-          : 3.1 * pack.speed;
-    if (spd > 0 && (f.inputX !== 0 || f.inputZ !== 0)) {
-      // Normalize movement so diagonal input cannot exceed straight-line speed.
-      let ix = f.inputX;
-      let iz = f.inputZ;
-      const inputMagnitude = Math.hypot(ix, iz);
-      if (inputMagnitude > 1) {
-        ix /= inputMagnitude;
-        iz /= inputMagnitude;
-      }
-      const fwdX = Math.sin(f.yaw);
-      const fwdZ = Math.cos(f.yaw);
-      const rightX = -fwdZ;
-      const rightZ = fwdX;
-      f.x += (fwdX * iz + rightX * ix) * spd * dt;
-      f.z += (fwdZ * iz + rightZ * ix) * spd * dt;
+    const speed = f.hitstunTimer > 0 ? 0 :
+      f.move !== 'none' || f.blocking || f.strongGuard ? 0.9 : 3.1 * pack.speed;
+    const mag = Math.max(1, Math.hypot(f.inputX, f.inputZ));
+    const ix = f.inputX / mag, iz = f.inputZ / mag;
+    const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    const tx = (fx * iz - fz * ix) * speed, tz = (fz * iz + fx * ix) * speed;
+    if (f.hitstunTimer > 0) {
+      f.walkX = f.walkZ = 0;
+    } else {
+      const vx = f.walkX || 0, vz = f.walkZ || 0;
+      const blend = -Math.expm1(-18 * dt), travel = blend / 18;
+      f.x += tx * dt + (vx - tx) * travel;
+      f.z += tz * dt + (vz - tz) * travel;
+      f.walkX = vx + (tx - vx) * blend;
+      f.walkZ = vz + (tz - vz) * blend;
     }
-
     clampToRing(f);
 
     if (f.move !== 'none') {
@@ -812,6 +810,7 @@ async function main(): Promise<void> {
     const fighter = room.fighters.get(conn.id)!;
     fighter.inputX = 0;
     fighter.inputZ = 0;
+    fighter.walkX = fighter.walkZ = 0;
     fighter.blocking = false;
     fighter.strongGuard = false;
     // Suppress pending hits without resetting recovery or attack cooldowns.
@@ -1161,6 +1160,7 @@ async function main(): Promise<void> {
         const fighter = room.fighters.get(conn.id)!;
         fighter.inputX = 0;
         fighter.inputZ = 0;
+        fighter.walkX = fighter.walkZ = 0;
         fighter.blocking = false;
         fighter.strongGuard = false;
         fighter.hitDone = true;
