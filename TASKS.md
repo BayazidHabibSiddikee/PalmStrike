@@ -173,3 +173,5 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [ ] Collect reports from two physical devices in the same anonymous duel; validate gestures, hand loss/recovery, spacing, sustained FPS and counterattack opportunities. Browser timing is not display-present FPS.
 - [x] Improve held-two-finger kick robustness, add duel fighter labels, and add consented voice-only relay for 1v1 where SFU secrets are unavailable.
 - [ ] Validate actual webcam kicks, both devices' identity labels, and bidirectional media on physical devices; measure Free-plan load before wider rollout.
+- [x] Simplify the Strike entry screen and anonymous search UI without removing advanced local and room modes.
+- [ ] Validate first-screen layout on physical phones and measure onboarding drop-off; verify camera/keyboard permission flow and matchmaking after the simplified landing change.

@@ -537,47 +537,35 @@ export class GameHUD {
     this.titleEl.className = 'ps-title-screen';
     this.titleEl.innerHTML = `
       <div class="ps-title-top">
-        <div class="ps-brand-lockup" aria-label="PalmStrike">
-          <span class="ps-brand-mark" aria-hidden="true">P</span>
+        <div class="ps-brand-lockup" aria-label="Strike">
+          <span class="ps-brand-mark" aria-hidden="true">S</span>
           <span class="ps-brand-type">
-            <strong>PALMSTRIKE</strong>
-            <small>THE GESTURE ARENA</small>
+            <strong>STRIKE</strong>
           </span>
         </div>
         <div class="ps-title-top-right">
-          <div class="ps-title-badge"><span class="ps-status-dot"></span> WEBCAM OR KEYBOARD</div>
-          <div class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</div>
           <button class="ps-btn-secondary ps-settings-shortcut" id="ps-open-settings" type="button">Settings</button>
         </div>
       </div>
 
       <main class="ps-title-center">
         <section class="ps-title-hero" aria-labelledby="ps-title-heading">
-          <div class="ps-hero-kicker">
-            <span class="ps-kicker-line"></span>
-            <span>ANONYMOUS 1V1</span>
-            <span class="ps-kicker-index">ONLINE DUEL</span>
-          </div>
-          <h1 class="ps-sr-only" id="ps-title-heading">PalmStrike: The Gesture Arena</h1>
-          ${LOGO_SVG}
-          <p class="ps-tagline">Face another player as a guest. If no one joins in 15 seconds, challenge Riven (AI) in an unranked duel.</p>
-
+          <h1 id="ps-title-heading" class="ps-simple-heading">Fight a stranger.</h1>
+          <p class="ps-tagline">Play a live 1v1 battle. No sign-up, just you and your rival.</p>
           <div class="ps-hero-cta-row">
-            <button class="ps-btn-primary ps-hero-play" id="ps-quick-duel" type="button">
-              <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
-              Find Anonymous 1v1
-            </button>
-            <button class="ps-btn-secondary" id="ps-start-duel" type="button">Solo vs AI</button>
+            <button class="ps-btn-primary ps-hero-play" id="ps-quick-duel" type="button">Find opponent</button>
           </div>
+          <p class="ps-match-note">Human first. An AI rival joins after 15 seconds if nobody is available.</p>
+
           <div class="ps-input-switch" role="group" aria-label="Fight controls">
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
 
           <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button></div>
-          <p class="ps-camera-note"><span class="ps-status-dot"></span><span id="ps-input-note">Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</span></p>
+          <p class="ps-camera-note"><span id="ps-input-note">Choose camera gestures or keyboard controls.</span></p>
           <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
           <details class="ps-control-card">
-            <summary>Control guide</summary>
+            <summary>How to play</summary>
             <div><b>Move</b><span>Shift two open palms</span><kbd>WASD</kbd></div>
             <div><b>Punch</b><span>Thrust a fist</span><kbd>J / K</kbd></div>
             <div><b>Kick</b><span>Hold ✌ for 0.35s</span><kbd>V</kbd></div>
@@ -585,16 +573,19 @@ export class GameHUD {
             <div><b>Guard</b><span>Hands together</span><kbd>G</kbd></div>
             <div><b>Dodge</b><span>Sweep one palm outward</span><kbd>Q / E</kbd></div>
           </details>
-          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">Match options <span aria-hidden="true">↓</span></button>
+          <div class="ps-simple-secondary">
+            <button class="ps-btn-secondary" id="ps-start-duel" type="button">Practice vs AI</button>
+            <button class="ps-btn-secondary" id="ps-quick-friend" type="button">Play with a friend</button>
+          </div>
+          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">More modes &amp; fighters</button>
         </section>
 
         <section class="ps-title-menu" id="ps-title-menu" aria-label="Main game menu">
           <div class="ps-menu-heading">
             <div>
-              <span class="ps-menu-eyebrow">YOUR NEXT MATCH</span>
-              <h2 id="ps-menu-heading" tabindex="-1">Choose your fight</h2>
+              <h2 id="ps-menu-heading" tabindex="-1">More ways to play</h2>
             </div>
-            <span class="ps-player-count"><span class="ps-status-dot"></span> 1&ndash;8 PLAYERS</span>
+            <span class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</span>
           </div>
 
           <div class="ps-title-summary" id="ps-title-summary">HAND COMBAT &middot; BOXING &middot; TRAINING VILLAGE</div>
@@ -612,10 +603,10 @@ export class GameHUD {
                 <span>SOLO &middot; LOCAL</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span class="ps-mode-icon" aria-hidden="true">01</span> <span id="ps-arcade-label">Arcade Ladder</span></button>
+                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span id="ps-arcade-label">Arcade Ladder</span></button>
                 <button class="ps-btn-secondary hidden" id="ps-new-arcade" type="button">New Arcade Run</button>
-                <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
-                  <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
+                <button class="ps-btn-secondary" id="ps-start-daily" type="button">Daily Trial</button>
+                  <button class="ps-btn-secondary" id="ps-start-training" type="button">Training Dojo</button>
               </div>
               <details class="ps-arcade-route" id="ps-arcade-route-panel">
                 <summary>Arcade route <span>${ARENA_ORDER.length} stages</span></summary>
@@ -663,14 +654,11 @@ export class GameHUD {
               <p class="ps-hub-note">Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.</p>
             </div>
           </div>
-          <button class="ps-mobile-jump" id="ps-mobile-start" type="button">Back to start <span aria-hidden="true">↑</span></button>
+          <button class="ps-mobile-jump" id="ps-mobile-start" type="button">Back to start</button>
         </section>
       </main>
 
-      <footer class="ps-title-footer">
-        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; BOTH FISTS RAISED · SPECIAL</p>
-        <span class="ps-footer-note">HAND GESTURES ONLY</span>
-      </footer>
+
     `;
     this.root.appendChild(this.titleEl);
 
@@ -768,10 +756,12 @@ export class GameHUD {
     this.startDailyBtn.addEventListener('click', () => {
       this.callbacks.onStartDailyTrial();
     });
-    this.titleEl.querySelector('#ps-open-online')!.addEventListener('click', () => {
+    const openFriendRoom = () => {
       this.onlineModal.show();
       if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
-    });
+    };
+    this.titleEl.querySelector('#ps-open-online')!.addEventListener('click', openFriendRoom);
+    this.titleEl.querySelector('#ps-quick-friend')!.addEventListener('click', openFriendRoom);
     this.openReplaysBtn.addEventListener('click', () => {
       this.replayModal.show(this.lastSnapCache);
     });
@@ -2511,8 +2501,8 @@ export class GameHUD {
     }
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
-      ? 'WASD/arrows move · J/K punch · V kick · L/G guard · Q/E dodge · H heavy · U special.'
-      : 'Lift two open palms to advance. Hold ✌ for 0.35s to kick.';
+      ? 'Keyboard ready. WASD to move, J/K to punch, V to kick.'
+      : 'Camera gestures: move both palms, thrust a fist, hold ✌ to kick.';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :

@@ -13,6 +13,13 @@ const assert = require('node:assert/strict');
       try {
         await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173');
         await page.locator('#ps-tab-battle').waitFor({ timeout: 90000 });
+        const cta = page.locator('#ps-quick-duel');
+        assert.equal((await cta.textContent()).trim(), 'Find opponent');
+        const start = await cta.boundingBox();
+        assert.ok(start && start.height >= 48 && start.y >= 0 && start.y + start.height <= viewport.height);
+        assert.ok(await page.locator('#ps-quick-friend').isVisible());
+        assert.ok(await page.locator('#ps-menu-heading').boundingBox().then(b => b && b.y >= viewport.height - 20),
+          'Advanced menu must stay below the primary landing screen');
         await page.locator('#ps-mobile-options').click();
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-menu-heading');
         await page.locator('#ps-mobile-start').click();

@@ -312,3 +312,9 @@ Focused Node tests: 61 passed, covering server ring boundaries, damage, AI react
 - Anonymous and custom 1v1 show local/opponent names, teams and in-world labels. The opponent remains visibly identified as AI if it is a bot.
 - The live Worker's secret-name list contains no Realtime SFU/TURN credentials. Added a separate, mutually accepted voice-only mode to the existing low-bandwidth duel media relay (no camera opening/forwarding, explicit mic enable, three-minute maximum). Kept video consent, improved JPEG size handling and simultaneous invite recovery. Kept SFU for other modes; it still needs configuration. Browser/device audio quality, cost under load and real webcam validation are not established.
 - Focused Worker and kick tests passed (27/27); updated two-client Chromium smoke to exercise voice-only mode too. Worker and smoke syntax passed. Full CI is required before deployment.
+
+### First-screen simplification
+
+- Replaced the dashboard-like start screen with one prominent Find opponent action, a short description, camera/keyboard choices and a compact how-to-play disclosure. Practice and friend rooms are secondary; arcade, fighters, advanced rooms and other features remain reachable in the lower menu.
+- Online room UI now defaults to 1v1, removes the obsolete architecture toggle from view and hides configuration/privacy details while actively searching (privacy information remains available before joining).
+- Added browser smoke assertions that the primary button is visible on first view at 320, 375 and 680 px and the advanced menu is below it. Explicitly select 4v4 in team smoke now that the default is 1v1. Local script syntax checks passed. No local Chromium binary or dependencies are available; production CI remains the browser validation gate.
