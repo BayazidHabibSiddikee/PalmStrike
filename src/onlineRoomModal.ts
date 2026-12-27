@@ -127,8 +127,8 @@ export class OnlineRoomModal {
         <!-- SERVER-AUTHORITATIVE MULTI-ROOM PANEL -->
         <div id="ps-srv-section">
           <details style="margin-bottom:10px">
-            <summary style="cursor:pointer">Room privacy · Your camera stays private</summary>
-            <p>Gesture tracking runs on your device. Joining a room or granting camera access for controls does not share video. Face reveal and video calls are unavailable. Payment cannot authorize access to someone else's camera.</p>
+            <summary style="cursor:pointer">Room privacy · Video is opt-in</summary>
+            <p>Gesture tracking runs on your device. Joining a room or granting camera access for controls does not share video. During 1v1 fights, both players must agree to share live video. Your opponent can see and record you even with a guest name. The server relays low-resolution images and optional audio without saving them. Video is not end-to-end encrypted. Mic starts off. Stop ends sharing for both players.</p>
             <p>Find Anonymous 1v1 assigns a temporary guest name and ID. Custom rooms use your fighter name. Room codes, game modes and player counts can appear publicly. The server processes gameplay and connection data and stores match results and leaderboard statistics. Guest play does not hide your network address from the service.</p>
             <p>Quick chat sends preset messages to your 1v1 opponent. Voice requires a separate microphone action where available. Other people can record what you share. Avoid sharing personal details.</p>
           </details>

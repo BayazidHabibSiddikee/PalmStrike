@@ -1,0 +1,77 @@
+// Two isolated Chromium clients against the actual local Durable Object.
+const { spawn } = require('node:child_process');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const ts = require('typescript');
+const { chromium } = require('playwright');
+module.exports = async function checkVideo() {
+  const source = ts.transpileModule(readFileSync('src/duelVideo.ts','utf8'), {
+    compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
+  }).outputText;
+  const server = spawn('npm',['--prefix','cloudflare','run','dev','--','--host','127.0.0.1','--port','4198'],{detached:true,stdio:'inherit'});
+  let browser;
+  try {
+    for(let i=0;i<60;i++) {
+      if(await fetch('http://127.0.0.1:4198/api/health').then(r=>r.ok).catch(()=>false)) break;
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    browser = await chromium.launch({args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
+    for(const anonymous of [true,false]) {
+      async function client(room) {
+        const p = await browser.newPage();
+        p.on('pageerror',e=>console.error(e.message));
+        await p.route('http://127.0.0.1:4198/test',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
+        await p.goto('http://127.0.0.1:4198/test');
+        await p.addScriptTag({content:'var exports={};'+source});
+        await p.evaluate(({room,anonymous})=>{
+          const url=new URL('ws://127.0.0.1:4198/ws/arena');
+          url.search=new URLSearchParams({action:room?'join':'create',mode:'1v1',gamePack:'hand_combat',name:'Tester',styleId:'boxing',room,anonymous:anonymous?'1':'0'});
+          const ws=window.sock=new WebSocket(url);
+          window.send=m=>ws.send(JSON.stringify(m));
+          window.framesSent=window.audioReceived=window.captures=0;
+          const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia=opts=>{window.captures++;return gum(opts)};
+          const ui=window.ui=new exports.DuelVideo(document.body,m=>{
+            if(m.op==='frame')window.framesSent++;
+            send({...m,type:'duel_video'});
+          },()=>undefined);
+          ws.onmessage=e=>{
+            const m=JSON.parse(e.data);
+            if(m.type==='room_state'){window.room=m;ui.enable(m.phase==='fighting')}
+            if(m.type==='duel_video'){if(m.op==='audio')window.audioReceived++;ui.receive(m)}
+          };
+        },{room,anonymous});
+        await p.waitForFunction(()=>window.room?.roomCode);
+        return p;
+      }
+      const a=await client('');
+      const b=await client(await a.evaluate(()=>room.roomCode));
+      await b.evaluate(()=>send({type:'ready',ready:true}));
+      await a.waitForFunction(()=>room.fighters.some(f=>f.ready && f.id!==room.hostId));
+      await a.evaluate(()=>send({type:'start_match'}));
+      const click=(p,name)=>p.getByRole('button',{name,exact:true}).click({timeout:15000});
+      await click(a,'Video call');
+      await click(a,'Invite & share');
+      await b.getByText('Accept & share',{exact:true}).waitFor();
+      for(const p of [a,b]) assert.equal(await p.evaluate(()=>captures),0);
+      await click(b,'Accept & share');
+      for(const p of [a,b]) {
+        await p.waitForFunction(()=>document.querySelector('img').naturalWidth===160 && framesSent>=2);
+        assert.equal(await p.evaluate(()=>captures),1);
+      }
+      await click(a,'Enable mic');
+      await b.waitForFunction(()=>audioReceived>=2);
+      await click(a,'Mute mic');
+      await click(b,'Stop video');
+      for(const p of [a,b]) {
+        await p.waitForFunction(()=>!document.querySelector('video').srcObject && !document.querySelector('img').hasAttribute('src'));
+        assert.equal(await p.evaluate(()=>ui.state),'idle');
+      }
+      await a.close();await b.close();
+      console.log('Two Chromium fighters passed consent, bidirectional camera, mic and remote stop:',anonymous?'anonymous':'custom');
+    }
+  } finally {
+    await browser?.close();
+    try { process.kill(-server.pid,'SIGTERM'); } catch {}
+  }
+};

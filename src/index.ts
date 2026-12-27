@@ -504,6 +504,7 @@ class PalmStrikeScript extends xb.Script {
       (srvSnap) => this.handleServerRoomSnapshot(srvSnap),
       (events) => this.handleServerEvents(events),
     );
+    this.authClient.onVideo = msg => this.hud.videoCall.receive(msg);
     this.authClient.onQuickChat = text => this.hud.showDuelMessage(text);
     this.voiceChat = new RoomVoiceChat(
       (action, payload, identity) => this.authClient.voiceRequest(action, payload, identity),
@@ -955,6 +956,8 @@ class PalmStrikeScript extends xb.Script {
         }
         this.pushHud();
       },
+      sendVideo: msg => this.authClient.sendVideo(msg),
+      cameraForCall: () => this.gesture?.cameraForCall(),
       onQuickChat: text => this.authClient.quickChat(text),
       onAnonymousDuel: (roomCode) => {
         this.sound.unlock();

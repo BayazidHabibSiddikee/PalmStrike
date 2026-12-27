@@ -378,7 +378,53 @@ function restoreRoom(data) {
     events: Array.isArray(data.events) ? data.events : [],
   };
 }
+// Never serialize calls, consent or media. Bind grants to the original sockets.
+function endVideo(room) {
+  const call = room?.videoCall;
+  if (!call) return;
+  delete room.videoCall;
+  for (const ws of call.sockets) {
+    try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"duel_video", op:"stop", id:call.id})); } catch {}
+  }
+}
+function videoMessage(room, conn, msg) {
+  const seats = [...room.clients.values()].filter(c => !c.spectator && room.fighters.has(c.id));
+  const other = seats.find(c => c.id !== conn.id);
+  if (room.mode !== "1v1" || room.phase !== "fighting" || seats.length !== 2 ||
+      !seats.some(c => c.ws === conn.ws && c.id === conn.id) || !other) return;
+  const now = Date.now();
+  const call = room.videoCall;
+  const send = (ws, fields) => ws.send(JSON.stringify({type:"duel_video", ...fields}));
+  if (msg.op === "request" && !call) {
+    if (now < (room.nextVideoInvite || 0)) return;
+    room.nextVideoInvite = now + 15000;
+    const id = crypto.randomUUID();
+    room.videoCall = {id, sockets:[conn.ws,other.ws], expires:now+20000, last:new Map()};
+    send(conn.ws,{op:"waiting",id});
+    send(other.ws,{op:"invite",id});
+    return;
+  }
+  if (!call || call.id !== msg.id || !call.sockets.includes(conn.ws)) return;
+  if (msg.op === "stop" || call.expires < now || !call.sockets.includes(other.ws)) return endVideo(room);
+  if (msg.op === "accept" && !call.live && conn.ws === call.sockets[1]) {
+    call.live = true;
+    call.expires = now + 180000;
+    for (const ws of call.sockets) send(ws,{op:"live",id:call.id});
+    return;
+  }
+  if (!call.live || typeof msg.data !== "string") return;
+  const audio = msg.op === "audio";
+  if (!audio && msg.op !== "frame") return;
+  const key = conn.id + msg.op;
+  if (now - (call.last.get(key) || 0) < (audio ? 50 : 110)) return;
+  if (msg.data.length > (audio ? 4096 : 14000) || !/^[a-zA-Z0-9+/]+={0,2}$/.test(msg.data) ||
+      (!audio && !msg.data.startsWith("/9j/"))) return;
+  call.last.set(key,now);
+  send(other.ws,{op:msg.op,id:call.id,data:msg.data});
+}
 function broadcastRoom(room) {
+  if (room.videoCall && (room.phase !== "fighting" || room.videoCall.expires < Date.now() ||
+      room.videoCall.sockets.some(ws => ws.readyState !== WebSocket.OPEN))) endVideo(room);
   let spectators = 0;
   for (const conn of room.clients.values()) if (conn.spectator) spectators++;
   const payload = JSON.stringify({
@@ -876,6 +922,7 @@ export class RoomHub extends DurableObject {
     const full = room.fighters.size >= maxFighters(room.mode);
     conn.spectator = !previous && (spectate || full || room.phase === "fighting");
     if (previous) {
+      endVideo(room);
       room.reservations.delete(conn.id);
       room.clients.delete(conn.id);
       if (active) {
@@ -929,7 +976,7 @@ export class RoomHub extends DurableObject {
       return;
     }
     const conn = attachment && this.room?.clients.get(attachment.id);
-    if (!conn) return;
+    if (!conn || conn.ws !== ws) return;
     const raw = typeof message === "string"
       ? message
       : message instanceof ArrayBuffer
@@ -1303,6 +1350,7 @@ export class RoomHub extends DurableObject {
       await this.detachClient(conn);
       return;
     }
+    endVideo(room);
     fighter.inputX = 0;
     fighter.inputZ = 0;
     fighter.blocking = false;
@@ -1334,6 +1382,7 @@ export class RoomHub extends DurableObject {
   async detachClient(conn) {
     const room = this.room;
     if (!room || (!room.clients.has(conn.id) && !room.reservations.has(conn.id))) return;
+    if (!conn.spectator) endVideo(room);
     this.ctx.waitUntil(this.discardVoiceSessions(conn));
     room.clients.delete(conn.id);
     room.reservations.delete(conn.id);
@@ -1432,6 +1481,7 @@ export class RoomHub extends DurableObject {
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
 
+    if (msg.type === "duel_video") return videoMessage(room, conn, msg);
     if (msg.type === "quick_chat") {
       if (room.phase !== "fighting" || room.mode !== "1v1" || conn.spectator ||
           !room.fighters.has(conn.id) || !["Nice hit!", "Good luck!", "Well played!", "Rematch?"].includes(msg.text)) return;

@@ -329,6 +329,7 @@ export class AuthoritativeRoomClient {
         if (typeof ev.data !== 'string') return;
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
+          if (msg.type === 'duel_video') { this.onVideo?.(msg); return; }
           if (msg.type === 'quick_chat' && typeof msg.text === 'string') {
             if (this.state.phase === 'fighting' && this.state.mode === '1v1') this.onQuickChat?.(msg.text);
             return;
@@ -510,6 +511,11 @@ export class AuthoritativeRoomClient {
     }, Math.min(delay, this.reconnectDeadline - Date.now()));
   }
 
+  public onVideo?: (msg: Record<string, unknown>) => void;
+  public sendVideo(msg: Record<string, unknown>): void {
+    if (!this.isConnected || !this.ws || (msg.data && this.ws.bufferedAmount > 32000)) return;
+    this.ws.send(JSON.stringify({...msg, type:'duel_video'}));
+  }
   public onQuickChat?: (text: string) => void;
   public quickChat(text: string): void {
     if (this.isConnected && this.state.phase === 'fighting' && this.state.mode === '1v1' && this.state.selfTeam !== 'spectator')

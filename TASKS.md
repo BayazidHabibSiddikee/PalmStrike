@@ -151,3 +151,6 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 
 - [x] Anonymous guest duel discovery and in-fight preset chat on Cloudflare.
 - [ ] Consent-only one-way reveal for anonymous and custom duels at USD 0.60 per viewer. Keep disabled pending provider eligibility, age checks, revocable consent, checkout verification and refund handling.
+
+- [x] Add opt-in opponent-only video for two fighters on Cloudflare and automated two-browser coverage.
+- [ ] Evaluate two physical devices under network loss. Standalone USD 0.60 is below the Paddle USD minimum. Do not enable payments.

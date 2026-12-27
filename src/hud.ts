@@ -1,3 +1,4 @@
+import { DuelVideo } from './duelVideo.ts';
 import { landscapes, parseLandscape, readLandscape, type Landscape } from './game/landscapes.ts';
 import { readCameraDevice, readCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
@@ -111,6 +112,8 @@ export interface HudCallbacks {
   onRotateOnlineChallenger: () => void;
   onDisconnectOnline: () => void;
   onAnonymousDuel: (roomCode?: string) => void;
+  sendVideo: (msg: Record<string, unknown>) => void;
+  cameraForCall: () => MediaStreamTrack | undefined;
   onQuickChat: (text: string) => void;
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
@@ -381,6 +384,7 @@ export class GameHUD {
   private dockMuteBtn!: HTMLButtonElement;
   private dockModeBtn!: HTMLButtonElement;
   private dockWeaponBtn!: HTMLButtonElement;
+  public videoCall!: DuelVideo;
   private duelChat!: HTMLDetailsElement;
   private duelMessage!: HTMLOutputElement;
   private nextChat = 0;
@@ -1064,6 +1068,7 @@ export class GameHUD {
     this.pipStatusEl = this.hudLayerEl.querySelector('#ps-pip-status')!;
     this.pipGestureEl = this.hudLayerEl.querySelector('#ps-pip-gesture')!;
     this.pipHandsEl = this.hudLayerEl.querySelector('#ps-pip-hands')!;
+    this.videoCall = new DuelVideo(this.hudLayerEl, this.callbacks.sendVideo, this.callbacks.cameraForCall);
     this.duelChat = document.createElement('details');
     this.duelChat.style.cssText = 'position:absolute;right:12px;top:32%;pointer-events:auto;background:#101729ed;color:white;padding:8px;border-radius:10px;z-index:20;cursor:pointer';
     this.duelChat.innerHTML = '<summary>Quick chat</summary>';
@@ -2492,6 +2497,7 @@ export class GameHUD {
     const voice = this.callbacks.getVoiceChatState();
     const duel = !isReplay && snap.mode === 'server_arena' && snap.serverRoom?.connected &&
       snap.serverRoom.mode === '1v1' && snap.serverRoom.phase === 'fighting' && snap.serverRoom.selfTeam !== 'spectator';
+    this.videoCall.enable(!!duel);
     this.duelChat.hidden = !duel;
     if (!duel) { this.duelChat.open = false; this.messageUntil = 0; }
     this.duelMessage.hidden = !duel || performance.now() >= this.messageUntil;
@@ -3337,6 +3343,7 @@ export class GameHUD {
   }
 
   public dispose(): void {
+    this.videoCall.dispose();
     this.replaySeekControl?.dispose();
     this.releaseSaveHealth?.();
     this.releaseSettingsFocus?.();

@@ -228,6 +228,10 @@ export class GestureEngine {
     return { ...this.calibration };
   }
 
+  public cameraForCall(): MediaStreamTrack | undefined {
+    return this.stream?.getVideoTracks().find(track => track.readyState === 'live');
+  }
+
   public getStatus(): CameraStatus {
     return this.status;
   }

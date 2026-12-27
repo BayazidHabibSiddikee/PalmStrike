@@ -278,3 +278,7 @@ Replaced local lookAt Euler extraction with explicit horizontal yaw. Five focuse
 ## Guest duels
 
 Added guest matchmaking via the public directory and rival-only quick chat. All 12 focused Worker room tests passed. Simultaneous searches can open separate rooms. No camera sharing or payments enabled.
+
+## Opt-in duel calls
+
+Added socket-bound consent, optional microphone, bounded server relay and teardown for 1v1. Calls are excluded from room persistence. Focused Worker tests passed 14/14. No checkout enabled. Browser tests use simulated hardware.

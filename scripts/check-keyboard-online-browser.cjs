@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const { WebSocket } = require('ws');
 
 async function main() {
+  await require('./check-duel-video.cjs')();
   const base = new URL(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4197/');
   assert.ok(['127.0.0.1', 'localhost'].includes(base.hostname));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH,

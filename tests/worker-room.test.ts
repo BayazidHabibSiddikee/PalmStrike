@@ -318,3 +318,39 @@ test('anonymous duel persists and only the rival receives rate-limited fighting 
   await send(0, 'quick_chat', { text: 'Well played!' });
   assert.deepEqual(snapshots, [{ type: 'quick_chat', text: 'Nice hit!' }]);
 });
+
+test('duel media requires two distinct fighter grants and ends on withdrawal', async () => {
+  const { room, send, snapshots } = fixture();
+  room.phase = 'fighting';
+  const signal = (i:number, op:string, id = '') => send(i,'duel_video',{op,id,data:'/9j/AAAA'});
+  await signal(2,'request');
+  assert.equal(snapshots.length,0);
+  await signal(0,'request');
+  const id = room.videoCall.id;
+  snapshots.length = 0;
+  await signal(0,'accept',id);
+  await signal(2,'accept',id);
+  await signal(0,'frame',id);
+  assert.equal(snapshots.length,0);
+  await signal(1,'accept',id);
+  assert.equal(snapshots.length,2);
+  assert.equal(api.serializeRoom(room).videoCall,undefined);
+  snapshots.length=0;
+  await signal(2,'frame',id);
+  await signal(1,'frame','old');
+  await signal(0,'frame',id);
+  assert.equal(snapshots.length,1);
+  await signal(1,'stop',id);
+  snapshots.length=0;
+  await signal(1,'audio',id);
+  assert.equal(snapshots.length,0);
+  assert.equal(room.videoCall,undefined);
+});
+
+test('declining a video invite clears the pending call', async () => {
+  const {room,send}=fixture();
+  room.phase='fighting';
+  await send(0,'duel_video',{op:'request'});
+  await send(1,'duel_video',{op:'stop',id:room.videoCall.id});
+  assert.equal(room.videoCall,undefined);
+});
