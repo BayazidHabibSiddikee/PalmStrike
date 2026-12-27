@@ -432,7 +432,11 @@ function resolveHit(room, attacker, pack) {
   if (!spec || spec.dmg <= 0) return;
   const upgraded = usesSoulsucker(room, attacker);
   const damageScale = upgraded ? 1.2 / 1.12 : 1;
-  const maxRange = spec.range * pack.range * (upgraded ? 1.35 / 1.28 : 1) + 0.35;
+  const packRange = spec.range * pack.range * (upgraded ? 1.35 / 1.28 : 1) + 0.35;
+  // Match the local handReach limits. Other packs keep their own weapon tuning.
+  const maxRange = room.gamePack === 'hand_combat' && attacker.move !== 'special'
+    ? Math.min(packRange, attacker.move === 'heavy_strike' ? 1.69 : 1.56)
+    : packRange;
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;
     if (room.mode !== "royale" && target.team === attacker.team) continue;

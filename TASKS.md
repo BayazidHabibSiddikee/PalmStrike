@@ -132,3 +132,7 @@ Latest verified milestones: calibrated square-marker poses drive local Sword Due
 
 - [x] Tune approach, wind-up steps and planting against stationary and moving simulated opponents.
 - [ ] Verify rendered contact with VRM and procedural rigs. Reconcile local stamina and gesture commits before release.
+
+- [x] Add optional local landscapes and align hand combat strike caps across browser, Node and Worker.
+- [x] Provide a single Workers Free package with reviewed static assets and SQLite rooms.
+- [ ] Verify the deployed HTTPS URL with two devices and monitor daily usage.

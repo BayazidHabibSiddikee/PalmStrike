@@ -122,6 +122,7 @@ const ARENA_BASE_URL = (() => {
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
       ?.VITE_ARENA_URL ?? (typeof location !== 'undefined' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
         ? location.origin : 'https://palmstrike-arena.palmstrike-bhs04.workers.dev');
+  if (configured === 'same-origin' && typeof location !== 'undefined') return location.origin;
   let normalized = configured;
   while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
   return normalized;

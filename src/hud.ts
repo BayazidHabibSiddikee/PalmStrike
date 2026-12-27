@@ -1,3 +1,4 @@
+import { landscapes, parseLandscape, readLandscape, type Landscape } from './game/landscapes.ts';
 import { readCameraDevice, readCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { MicrophoneTest } from './input/microphoneTest.ts';
@@ -71,6 +72,7 @@ export interface HudCallbacks {
   onCameraDeviceChange: (id: string) => void;
   onCameraMirroredChange: (mirrored: boolean) => void;
   onMicrophoneDeviceChange: (id: string) => void;
+  onLandscapeChange: (next: Landscape) => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onVisualComfortChange: (value: VisualComfort) => void;
   onUiTextSizeChange: (value: UiTextSize) => void;
@@ -1451,6 +1453,12 @@ export class GameHUD {
               <h3 id="ps-setting-performance-title">Renderer performance</h3>
               <p>Counts Three.js WebGL render submissions over one-second windows.</p></div></div>
             <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-landscape"><strong>Fight environment</strong><span>Changes scenery on this device. Your opponent and score stay the same.</span></label>
+              <select id="ps-landscape" class="ps-camera-device-select">
+                <option value="original">Arena default</option>
+              </select>
+            </div>
+            <div class="ps-setting-row">
               <label class="ps-setting-copy" for="ps-graphics-quality"><strong>Graphics quality</strong><span>Auto adjusts resolution during sustained load.</span></label>
               <select id="ps-graphics-quality" class="ps-camera-device-select">
                 <option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option>
@@ -1644,6 +1652,10 @@ export class GameHUD {
       const value = uiTextSize.value;
       if (value === 'standard' || value === 'large') this.callbacks.onUiTextSizeChange(value);
     });
+    const landscape = this.settingsEl.querySelector<HTMLSelectElement>('#ps-landscape')!;
+    for (const [key, theme] of Object.entries(landscapes)) landscape.add(new Option(theme.name, key));
+    landscape.value = readLandscape();
+    landscape.addEventListener('change', () => this.callbacks.onLandscapeChange(parseLandscape(landscape.value)));
     const graphicsQuality = this.settingsEl.querySelector<HTMLSelectElement>('#ps-graphics-quality')!;
     const visualComfort = this.settingsEl.querySelector<HTMLSelectElement>('#ps-visual-comfort')!;
     visualComfort.value = readVisualComfort();
@@ -1744,6 +1756,8 @@ export class GameHUD {
       this.callbacks.onSensitivityChange(1);
       this.callbacks.onSfxVolumeChange(0.85);
       this.callbacks.onAmbianceVolumeChange(0.45);
+      landscape.value = 'original';
+      this.callbacks.onLandscapeChange('original');
       graphicsQuality.value = 'auto';
       this.callbacks.onGraphicsQualityChange('auto');
       visualComfort.value = 'system';

@@ -516,7 +516,11 @@ function resolveAuthoritativeHit(
   const weaponDamage = room.gamePack === 'sword_duel'
     ? weaponStatAdjustment(attacker.weaponId, 'damageMultiplier')
     : 1;
-  const maxRange = spec.range * pack.range * weaponReach + 0.35;
+  const packRange = spec.range * pack.range * weaponReach + 0.35;
+  // Match the local handReach limits. Other packs keep their own weapon tuning.
+  const maxRange = room.gamePack === 'hand_combat' && attacker.move !== 'special'
+    ? Math.min(packRange, attacker.move === 'heavy_strike' ? 1.69 : 1.56)
+    : packRange;
 
   for (const target of room.fighters.values()) {
     if (target.id === attacker.id || target.ko) continue;

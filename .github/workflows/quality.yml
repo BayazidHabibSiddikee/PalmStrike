@@ -94,6 +94,11 @@ jobs:
       - name: Validate Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
 
+      - name: Package the Cloudflare Free site and validate Worker bindings
+        run: |
+          node scripts/build-free.mjs
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.free.jsonc --outdir "$RUNNER_TEMP/free-worker"
+
       - name: Build production assets
         run: bun run build
 

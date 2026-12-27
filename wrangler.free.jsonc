@@ -1,0 +1,18 @@
+{
+  "name": "palmstrike",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./.cloudflare/free/site",
+    "run_worker_first": ["/api/*", "/ws/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomHub"] }],
+  "ratelimits": [
+    { "name": "ARENA_CONNECTIONS", "namespace_id": "41701", "simple": { "limit": 60, "period": 60 } },
+    { "name": "ARENA_CREATES", "namespace_id": "41702", "simple": { "limit": 12, "period": 60 } }
+  ]
+}

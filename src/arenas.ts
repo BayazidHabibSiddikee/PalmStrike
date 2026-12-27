@@ -1,3 +1,4 @@
+import { buildLandscape, landscapes, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -125,8 +126,11 @@ export function buildArenaEnvironment(
   arenaId: ArenaId,
   textures: ProceduralTextureSet,
   unlockedArenas: ArenaId[],
+  landscape: Landscape = 'original',
 ): BuiltArena {
-  const cfg = ARENAS[arenaId];
+  const theme = landscape === 'original' ? undefined : landscapes[landscape];
+  const cfg = { ...ARENAS[arenaId], ...theme };
+  let updateLandscape: ((time: number) => void) | undefined;
   const random = createArenaRandom(arenaId);
   const group = new THREE.Group();
   let disposed = false;
@@ -182,7 +186,7 @@ export function buildArenaEnvironment(
   outerGround.position.y = -0.08;
   outerGround.receiveShadow = true;
   // The shrine sits above the clouds, with a finite terrace added below.
-  if (arenaId !== ArenaId.SKY_SHRINE) group.add(outerGround);
+  if (!theme && arenaId !== ArenaId.SKY_SHRINE) group.add(outerGround);
 
   // Main raised fighting ring slab with procedural PBR maps
   const ringMap =
@@ -200,6 +204,7 @@ export function buildArenaEnvironment(
 
   const ringTopMat = trackMat(
     new THREE.MeshStandardMaterial({
+      color: theme?.floor ?? 0xffffff,
       map: ringMap,
       bumpMap: ringBump,
       bumpScale: arenaId === ArenaId.SKY_SHRINE ? 0.012 : 0.035,
@@ -269,7 +274,9 @@ export function buildArenaEnvironment(
   );
 
   // Arena-specific architectural props & natural perimeters
-  if (arenaId === ArenaId.TRAINING_VILLAGE) {
+  if (landscape !== 'original') {
+    updateLandscape = buildLandscape(landscape, group, cfg.ringRadius, geometries, materials, random);
+  } else if (arenaId === ArenaId.TRAINING_VILLAGE) {
     // Wooden fence posts around outer ring
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 1.1, 8));
     const ropeMat = trackMat(
@@ -800,6 +807,7 @@ export function buildArenaEnvironment(
   });
 
   const update = (time: number, dt: number) => {
+    updateLandscape?.(time);
     for (const p of portals) {
       p.ringMesh.rotation.z = time * 1.15;
     }

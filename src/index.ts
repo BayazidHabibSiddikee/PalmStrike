@@ -1,3 +1,4 @@
+import { landscapes, readLandscape, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice, readCameraMirrored, saveCameraMirrored } from './input/cameraDevice.ts';
@@ -136,6 +137,7 @@ class PalmStrikeScript extends xb.Script {
   private handTrails!: HandFingertipTrails;
   private ai = new CombatAI();
 
+  private landscape: Landscape = readLandscape();
   private arena: BuiltArena | null = null;
   private playerRig!: FighterRig;
   private enemyRig!: FighterRig;
@@ -650,6 +652,12 @@ class PalmStrikeScript extends xb.Script {
         this.microphoneDeviceId = id;
         saveMicrophoneDevice(id);
       },
+      onLandscapeChange: (next) => {
+        if (next === this.landscape) return;
+        this.landscape = next;
+        try { localStorage.setItem('palmstrike_landscape', next); } catch { /* Session only. */ }
+        if (this.arena) this.refreshLandscape(this.arenaId);
+      },
       onGraphicsQualityChange: (quality) => {
         this.graphicsQuality = quality;
         saveGraphicsQuality(quality);
@@ -1053,28 +1061,14 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  // XR Pinch parity for desktop click or headset pinch
-  private loadArena(id: ArenaId): void {
+  private refreshLandscape(id: ArenaId): void {
     if (this.arena) {
       this.remove(this.arena.group);
       this.arena.dispose();
     }
-    if (this.enemyRig) {
-      if (this.p2CustomVrm) {
-        if (this.p2PinnedCustomVrm) {
-          this.enemyRig.detachVrm(false);
-        } else {
-          this.enemyRig.detachVrm(true);
-          this.p2CustomVrm = null;
-        }
-      }
-      this.remove(this.enemyRig.root);
-      this.enemyRig.dispose();
-    }
-
-    this.arenaId = id;
-    const cfg = ARENAS[id];
-    this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas);
+    const theme = this.landscape === 'original' ? undefined : landscapes[this.landscape];
+    const cfg = { ...ARENAS[id], ...theme, fogDensity: theme ? 0.028 : ARENAS[id].fogDensity };
+    this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas, this.landscape);
     this.add(this.arena.group);
 
     // Match fog, sky & lighting to arena mood
@@ -1090,7 +1084,26 @@ class PalmStrikeScript extends xb.Script {
     this.hemiLight.color.setHex(cfg.hemiSky);
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.hemiLight.intensity = cfg.hemiIntensity;
-    this.rimLight.color.setHex(id === ArenaId.DARK_ARENA ? 0xff6e3a : 0xaad0ff);
+    this.rimLight.color.setHex(theme?.accent ?? (id === ArenaId.DARK_ARENA ? 0xff6e3a : 0xaad0ff));
+  }
+
+  private loadArena(id: ArenaId): void {
+    if (this.enemyRig) {
+      if (this.p2CustomVrm) {
+        if (this.p2PinnedCustomVrm) {
+          this.enemyRig.detachVrm(false);
+        } else {
+          this.enemyRig.detachVrm(true);
+          this.p2CustomVrm = null;
+        }
+      }
+      this.remove(this.enemyRig.root);
+      this.enemyRig.dispose();
+    }
+
+    this.arenaId = id;
+    const cfg = ARENAS[id];
+    this.refreshLandscape(id);
 
     // Create opponent rig (Boss Vaelor is larger & armored!)
     const isBoss = id === ArenaId.DARK_ARENA;

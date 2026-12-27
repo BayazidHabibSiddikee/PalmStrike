@@ -9,10 +9,18 @@ const assert = require('node:assert/strict');
     const open = () => page.locator('#ps-open-settings').click();
     const profile = page.locator('#ps-graphics-profile');
     await open();
+    const scenery = page.locator('#ps-landscape');
+    for (const name of ['harbor','canyon','city']) {
+      await scenery.selectOption(name);
+      assert.equal(await scenery.inputValue(), name);
+      assert.equal(await page.evaluate(() => localStorage.getItem('palmstrike_landscape')), name);
+    }
     await page.locator('#ps-graphics-quality').selectOption('low');
     await page.waitForFunction(() => document.querySelector('#ps-graphics-profile')?.textContent?.includes('0.75 · 512px'), null, { polling: 500 });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await open();
+    assert.equal(await scenery.inputValue(), 'city');
+    await scenery.selectOption('original');
     assert.equal(await page.locator('#ps-graphics-quality').inputValue(), 'low');
     await page.locator('#ps-graphics-quality').selectOption('high');
     await page.waitForFunction(() => document.querySelector('#ps-graphics-profile')?.textContent?.includes('1.00 · 1024px'), null, { polling: 500 });
