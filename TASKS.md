@@ -148,3 +148,6 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [ ] Verify the deployed HTTPS URL with two devices and monitor daily usage.
 
 - [x] Preserve full duel facing angles and cover player damage in the staged browser smoke test.
+
+- [x] Anonymous guest duel discovery and in-fight preset chat on Cloudflare.
+- [ ] Consent-only one-way reveal for anonymous and custom duels at USD 0.60 per viewer. Keep disabled pending provider eligibility, age checks, revocable consent, checkout verification and refund handling.

@@ -504,6 +504,7 @@ class PalmStrikeScript extends xb.Script {
       (srvSnap) => this.handleServerRoomSnapshot(srvSnap),
       (events) => this.handleServerEvents(events),
     );
+    this.authClient.onQuickChat = text => this.hud.showDuelMessage(text);
     this.voiceChat = new RoomVoiceChat(
       (action, payload, identity) => this.authClient.voiceRequest(action, payload, identity),
       () => this.pushHud(),
@@ -953,6 +954,17 @@ class PalmStrikeScript extends xb.Script {
           this.sound.setAmbianceIntensity('calm');
         }
         this.pushHud();
+      },
+      onQuickChat: text => this.authClient.quickChat(text),
+      onAnonymousDuel: (roomCode) => {
+        this.sound.unlock();
+        this.requestCameraThen(() => {
+          this.setGamePack('hand_combat');
+          this.authClient.connectAndJoin({
+            action: roomCode ? 'join' : 'create', roomCode, anonymous: true,
+            mode: '1v1', gamePack: 'hand_combat', name: 'Guest', styleId: this.styleId,
+          });
+        });
       },
       onServerCreateRoom: (mode, gamePack) => {
         this.sound.unlock();

@@ -319,6 +319,7 @@ function roomSummary(room) {
     mode: room.mode,
     gamePack: room.gamePack,
     players: room.fighters.size,
+    anonymous: !!room.anonymous,
     maxPlayers: maxFighters(room.mode),
     spectators,
     phase: room.phase,
@@ -326,6 +327,7 @@ function roomSummary(room) {
 }
 function serializeRoom(room) {
   return {
+    anonymous: !!room.anonymous,
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -836,6 +838,7 @@ export class RoomHub extends DurableObject {
         return json({ error: "Room code collision. Please create the room again." }, 409);
       }
       this.room = makeRoom(code, mode, gamePack, "");
+      this.room.anonymous = mode === "1v1" && url.searchParams.get("anonymous") === "1";
     } else if (!this.room || this.room.code !== code) {
       return json({ error: "Room " + (code || "?") + " not found." }, 404);
     }
@@ -851,6 +854,8 @@ export class RoomHub extends DurableObject {
     const previous = reservation?.conn || active;
     if (resume && !previous) return json({ error: "Reconnect window expired." }, 403);
 
+    if (this.room.anonymous && !previous && (spectate || this.room.phase !== "lobby" || this.room.fighters.size >= 2))
+      return json({ error: "Duel unavailable. Search again." }, 409);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -858,8 +863,8 @@ export class RoomHub extends DurableObject {
       id: previous ? previous.id : "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       ws: server,
       spectator: false,
-      playerId: previous ? previous.playerId : playerId,
-      name: previous ? previous.name : name,
+      playerId: previous ? previous.playerId : this.room.anonymous ? crypto.randomUUID() : playerId,
+      name: previous ? previous.name : this.room.anonymous ? "Guest " + crypto.randomUUID().slice(0, 6) : name,
       styleId: previous ? previous.styleId : styleId,
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
@@ -1179,7 +1184,8 @@ export class RoomHub extends DurableObject {
     if (url.pathname === "/_directory/list" && request.method === "GET") {
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE updated_at < ?", Date.now() - 2 * 60 * 60 * 1000);
       const rows = this.ctx.storage.sql.exec("SELECT code, mode, game_pack AS gamePack, players, max_players AS maxPlayers, spectators, phase FROM room_directory ORDER BY updated_at DESC LIMIT 100").toArray();
-      return json({ rooms: rows });
+      return json({ rooms: rows.map(row => row.mode === "anonymous"
+        ? { ...row, mode: "1v1", anonymous: true } : row) });
     }
     if (url.pathname === "/_directory/leaderboard" && request.method === "GET") {
       const requested = Number(url.searchParams.get("limit") || 10);
@@ -1231,7 +1237,7 @@ export class RoomHub extends DurableObject {
       const summary = await request.json();
       this.ctx.storage.sql.exec(
         "INSERT INTO room_directory (code, mode, game_pack, players, max_players, spectators, phase, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET mode=excluded.mode, game_pack=excluded.game_pack, players=excluded.players, max_players=excluded.max_players, spectators=excluded.spectators, phase=excluded.phase, updated_at=excluded.updated_at",
-        summary.code, summary.mode, summary.gamePack, summary.players, summary.maxPlayers, summary.spectators, summary.phase, Date.now(),
+        summary.code, summary.anonymous ? "anonymous" : summary.mode, summary.gamePack, summary.players, summary.maxPlayers, summary.spectators, summary.phase, Date.now(),
       );
       return json({ ok: true });
     }
@@ -1426,7 +1432,19 @@ export class RoomHub extends DurableObject {
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
 
-    if (msg.type === "room_config" && conn.id === room.hostId && room.phase === "lobby") {
+    if (msg.type === "quick_chat") {
+      if (room.phase !== "fighting" || room.mode !== "1v1" || conn.spectator ||
+          !room.fighters.has(conn.id) || !["Nice hit!", "Good luck!", "Well played!", "Rematch?"].includes(msg.text)) return;
+      const now = Date.now();
+      if (now - (conn.lastChatAt ?? 0) < 2000) return;
+      conn.lastChatAt = now;
+      for (const other of room.clients.values()) {
+        if (other.id !== conn.id && !other.spectator && room.fighters.has(other.id) && other.ws.readyState === WebSocket.OPEN)
+          other.ws.send(JSON.stringify({ type: "quick_chat", text: msg.text }));
+      }
+      return;
+    }
+    if (msg.type === "room_config" && !room.anonymous && conn.id === room.hostId && room.phase === "lobby") {
       for (const fighter of room.fighters.values()) fighter.ready = false;
       if (validMode(msg.mode) && room.fighters.size <= maxFighters(msg.mode)) {
         room.mode = msg.mode;

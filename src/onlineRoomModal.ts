@@ -21,6 +21,7 @@ export interface OnlineRoomCallbacks {
   onRotateOnlineChallenger: () => void;
   onDisconnectOnline: () => void;
   // Authoritative Room Server callbacks (1v1, 4v4 Team Battle, Battle Royale, Spectators)
+  onAnonymousDuel: (roomCode?: string) => void;
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
@@ -125,6 +126,10 @@ export class OnlineRoomModal {
 
         <!-- SERVER-AUTHORITATIVE MULTI-ROOM PANEL -->
         <div id="ps-srv-section">
+          <div id="ps-duel-search">
+            <button type="button" class="ps-btn-primary" id="ps-find-duel">Find Anonymous 1v1</button>
+            <p class="ps-vrm-meta">Join a waiting guest or open a hand combat room. Guest names only. No spectators. Visitor selects Ready Up, host starts.</p>
+          </div>
           <div class="ps-srv-config-row">
             <div class="ps-srv-mode-group">
               <button class="ps-cal-preset-btn" data-srv-mode="1v1">1v1 Duel</button>
@@ -324,6 +329,16 @@ export class OnlineRoomModal {
     this.srvJoinCodeEl.addEventListener('input', () => {
       this.srvJoinCodeEl.value = normalizeRoomCode(this.srvJoinCodeEl.value);
     });
+    const find = this.el.querySelector<HTMLButtonElement>('#ps-find-duel')!;
+    find.onclick = async () => {
+      find.disabled = true;
+      try {
+        const rooms = await this.callbacks.onServerListRooms();
+        if (!this.open || this.archTab !== 'server' || this.srvActiveBoxEl.classList.contains('hidden') === false) return;
+        this.callbacks.onAnonymousDuel(rooms.find(r => r.anonymous && r.mode === '1v1' &&
+          r.gamePack === 'hand_combat' && r.phase === 'lobby' && r.players === 1)?.code);
+      } finally { find.disabled = false; }
+    };
     this.srvCreateBtn.addEventListener('click', () => {
       this.callbacks.onSetLocalName(this.nameInputEl.value);
       this.callbacks.onServerCreateRoom(this.selectedServerMode, this.selectedGamePack);
@@ -501,11 +516,12 @@ export class OnlineRoomModal {
   private renderRoomDirectory(): void {
     if (!this.open || this.archTab !== 'server') return;
     if (this.cachedRooms.length === 0) {
-      this.srvRoomDirEl.innerHTML = `<span class="ps-vrm-meta">No active rooms yet — click Create Independent Room to launch one.</span>`;
+      this.srvRoomDirEl.innerHTML = `<span class="ps-vrm-meta">No active rooms yet — click Create Room to launch one.</span>`;
       return;
     }
     this.srvRoomDirEl.innerHTML = '';
     for (const r of this.cachedRooms) {
+      if (r.anonymous && (r.phase !== 'lobby' || r.players !== 1)) continue;
       const row = document.createElement('div');
       row.className = 'ps-net-roster-row';
       row.innerHTML = `
@@ -520,8 +536,10 @@ export class OnlineRoomModal {
       `;
       row.querySelector('[data-join]')!.addEventListener('click', () => {
         this.callbacks.onSetLocalName(this.nameInputEl.value);
-        this.callbacks.onServerJoinRoom(r.code, false);
+        if (r.anonymous) this.callbacks.onAnonymousDuel(r.code);
+        else this.callbacks.onServerJoinRoom(r.code, false);
       });
+      if (r.anonymous) row.querySelector('[data-watch]')!.classList.add('hidden');
       row.querySelector('[data-watch]')!.addEventListener('click', () => {
         this.callbacks.onSetLocalName(this.nameInputEl.value);
         this.callbacks.onServerJoinRoom(r.code, true);
@@ -603,6 +621,7 @@ export class OnlineRoomModal {
         : (srv?.status || 'idle').toUpperCase();
       this.statusPillEl.className = `ps-net-pill${srvConnected ? ' connected' : srv?.status === 'error' ? ' error' : ''}`;
 
+      this.el.querySelector('#ps-duel-search')!.classList.toggle('hidden', srvConnected || srv?.status === 'connecting');
       this.srvActiveBoxEl.classList.toggle('hidden', !srvConnected);
       this.srvErrEl.textContent = srv?.error || '';
       this.srvErrEl.classList.toggle('hidden', !srv?.error);

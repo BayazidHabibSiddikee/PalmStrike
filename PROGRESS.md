@@ -274,3 +274,7 @@
 ## Duel facing and damage
 
 Replaced local lookAt Euler extraction with explicit horizontal yaw. Five focused combat tests passed locally. Added a staged Chromium check for a player punch reducing opponent HP.
+
+## Guest duels
+
+Added guest matchmaking via the public directory and rival-only quick chat. All 12 focused Worker room tests passed. Simultaneous searches can open separate rooms. No camera sharing or payments enabled.

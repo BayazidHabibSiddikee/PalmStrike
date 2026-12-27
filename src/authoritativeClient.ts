@@ -45,6 +45,7 @@ export interface AuthCombatEvent {
 }
 
 export interface AuthRoomSummary {
+  anonymous?: boolean;
   code: string;
   mode: ServerRoomMode;
   gamePack: GamePackId;
@@ -133,6 +134,7 @@ const ARENA_WS_URL = ARENA_BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/,
 const INITIAL_JOIN_TIMEOUT_MS = 10_000;
 
 interface RoomConnectionOptions {
+  anonymous?: boolean;
   action: 'create' | 'join';
   roomCode?: string;
   mode: ServerRoomMode;
@@ -270,7 +272,8 @@ export class AuthoritativeRoomClient {
     url.searchParams.set('gamePack', opts.gamePack);
     url.searchParams.set('name', opts.name || 'Fighter');
     url.searchParams.set('styleId', opts.styleId);
-    url.searchParams.set('playerId', PLAYER_ID);
+    if (opts.anonymous) url.searchParams.set('anonymous', '1');
+    else url.searchParams.set('playerId', PLAYER_ID);
     if (opts.action === 'join' && opts.roomCode) url.searchParams.set('room', opts.roomCode);
     if (opts.spectate) url.searchParams.set('spectate', '1');
     return url.toString();
@@ -326,6 +329,10 @@ export class AuthoritativeRoomClient {
         if (typeof ev.data !== 'string') return;
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
+          if (msg.type === 'quick_chat' && typeof msg.text === 'string') {
+            if (this.state.phase === 'fighting' && this.state.mode === '1v1') this.onQuickChat?.(msg.text);
+            return;
+          }
           if (msg.type === 'pong' && typeof msg.ts === 'number') {
             this.state = {
               ...this.state,
@@ -501,6 +508,12 @@ export class AuthoritativeRoomClient {
       if (Date.now() >= this.reconnectDeadline) this.scheduleReconnect(opts);
       else this.openSocket({ ...opts, action: 'join', roomCode: this.state.roomCode, spectate: false }, true);
     }, Math.min(delay, this.reconnectDeadline - Date.now()));
+  }
+
+  public onQuickChat?: (text: string) => void;
+  public quickChat(text: string): void {
+    if (this.isConnected && this.state.phase === 'fighting' && this.state.mode === '1v1' && this.state.selfTeam !== 'spectator')
+      this.ws!.send(JSON.stringify({ type: 'quick_chat', text }));
   }
 
   public setReady(ready: boolean): void {

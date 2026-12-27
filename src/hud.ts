@@ -110,6 +110,8 @@ export interface HudCallbacks {
   onStartOnlineMatch: () => void;
   onRotateOnlineChallenger: () => void;
   onDisconnectOnline: () => void;
+  onAnonymousDuel: (roomCode?: string) => void;
+  onQuickChat: (text: string) => void;
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
@@ -379,6 +381,14 @@ export class GameHUD {
   private dockMuteBtn!: HTMLButtonElement;
   private dockModeBtn!: HTMLButtonElement;
   private dockWeaponBtn!: HTMLButtonElement;
+  private duelChat!: HTMLDetailsElement;
+  private duelMessage!: HTMLOutputElement;
+  private nextChat = 0;
+  private messageUntil = 0;
+  public showDuelMessage(text: string): void {
+    this.duelMessage.textContent = 'Opponent · ' + text;
+    this.messageUntil = performance.now() + 3000;
+  }
   private voiceControlEl!: HTMLDivElement;
   private voiceMicBtn!: HTMLButtonElement;
   private voiceLeaveBtn!: HTMLButtonElement;
@@ -1054,6 +1064,28 @@ export class GameHUD {
     this.pipStatusEl = this.hudLayerEl.querySelector('#ps-pip-status')!;
     this.pipGestureEl = this.hudLayerEl.querySelector('#ps-pip-gesture')!;
     this.pipHandsEl = this.hudLayerEl.querySelector('#ps-pip-hands')!;
+    this.duelChat = document.createElement('details');
+    this.duelChat.style.cssText = 'position:absolute;right:12px;top:32%;pointer-events:auto;background:#101729ed;color:white;padding:8px;border-radius:10px;z-index:20;cursor:pointer';
+    this.duelChat.innerHTML = '<summary>Quick chat</summary>';
+    this.duelMessage = document.createElement('output');
+    this.duelMessage.style.cssText = 'position:absolute;right:12px;top:24%;background:#101729ed;color:white;padding:7px;border-radius:8px;pointer-events:none';
+    this.duelChat.hidden = this.duelMessage.hidden = true;
+    for (const text of ['Nice hit!', 'Good luck!', 'Well played!', 'Rematch?']) {
+      const button = document.createElement('button');
+      button.className = 'ps-cal-preset-btn';
+      button.style.display = 'block';
+      button.textContent = text;
+      button.onclick = () => {
+        this.duelChat.open = false;
+        if (performance.now() < this.nextChat) return;
+        this.nextChat = performance.now() + 2000;
+        this.callbacks.onQuickChat(text);
+        this.duelMessage.textContent = 'You · ' + text;
+        this.messageUntil = performance.now() + 1600;
+      };
+      this.duelChat.append(button);
+    }
+    this.hudLayerEl.append(this.duelChat, this.duelMessage);
     this.voiceControlEl = this.hudLayerEl.querySelector('#ps-voice-control')!;
     this.voiceMicBtn = this.hudLayerEl.querySelector('#ps-voice-mic')!;
     this.voiceLeaveBtn = this.hudLayerEl.querySelector('#ps-voice-leave')!;
@@ -1149,6 +1181,7 @@ export class GameHUD {
       onStartOnlineMatch: () => this.callbacks.onStartOnlineMatch(),
       onRotateOnlineChallenger: () => this.callbacks.onRotateOnlineChallenger(),
       onDisconnectOnline: () => this.callbacks.onDisconnectOnline(),
+      onAnonymousDuel: code => this.callbacks.onAnonymousDuel(code),
       onServerCreateRoom: (mode, gamePack) => this.callbacks.onServerCreateRoom(mode, gamePack),
       onServerJoinRoom: (roomCode, spectate) => this.callbacks.onServerJoinRoom(roomCode, spectate),
       onServerSwitchTeam: (team) => this.callbacks.onServerSwitchTeam(team),
@@ -2457,6 +2490,11 @@ export class GameHUD {
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();
+    const duel = !isReplay && snap.mode === 'server_arena' && snap.serverRoom?.connected &&
+      snap.serverRoom.mode === '1v1' && snap.serverRoom.phase === 'fighting' && snap.serverRoom.selfTeam !== 'spectator';
+    this.duelChat.hidden = !duel;
+    if (!duel) { this.duelChat.open = false; this.messageUntil = 0; }
+    this.duelMessage.hidden = !duel || performance.now() >= this.messageUntil;
     const canUseVoice =
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
@@ -3152,7 +3190,7 @@ export class GameHUD {
       });
       addBtn('Settings', false, () => this.openSettings());
       if (!isServer) addBtn('Restart', false, () => this.callbacks.onRematch());
-      addBtn('Title', false, () => {
+      addBtn('Main Menu', false, () => {
         if (isServer) this.callbacks.onServerLeaveRoom();
         this.callbacks.onReturnTitle();
       });
@@ -3177,20 +3215,20 @@ export class GameHUD {
       const nextId = ARENA_ORDER[idx + 1];
       if (isDaily) {
         addBtn('Play Trial Again', true, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else if (isArcade && !isFinalArcade && nextId) {
         addBtn(`Next Bout · ${ARENAS[nextId].name}`, true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else if (!isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
         addBtn('Next Arena', true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Rematch', false, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else {
         addBtn(isFinalArcade ? 'Play Arcade Again' : 'Rematch', true, () => this.callbacks.onRematch());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       }
       if (snap.lastReplayId) {
         addBtn(lastRep?.starred ? '★ Starred' : '☆ Star Replay', false, () =>
@@ -3201,7 +3239,7 @@ export class GameHUD {
       addBtn(isDaily ? 'Retry Trial' : isArcade ? 'Retry Stage' : 'Rematch', true, () => this.callbacks.onRematch());
       if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
       if (!isOnline) addBtn('Train Moves', false, () => this.callbacks.onStartTraining());
-      addBtn('Title', false, () => this.callbacks.onReturnTitle());
+      addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
     }
   }
 

@@ -304,3 +304,17 @@ test('team respawns avoid occupied slots and clear stale input and guard state',
   }
   assert.ok(Math.hypot(first.x - second.x, first.z - second.z) > 1.2);
 });
+
+test('anonymous duel persists and only the rival receives rate-limited fighting chat', async () => {
+  const { room, send, snapshots } = fixture();
+  room.anonymous = true;
+  assert.equal(api.restoreRoom(api.serializeRoom(room)).anonymous, true);
+  await send(0, 'quick_chat', { text: 'Nice hit!' });
+  assert.equal(snapshots.length, 0);
+  room.phase = 'fighting';
+  await send(2, 'quick_chat', { text: 'Nice hit!' });
+  await send(0, 'quick_chat', { text: '<script>' });
+  await send(0, 'quick_chat', { text: 'Nice hit!' });
+  await send(0, 'quick_chat', { text: 'Well played!' });
+  assert.deepEqual(snapshots, [{ type: 'quick_chat', text: 'Nice hit!' }]);
+});
