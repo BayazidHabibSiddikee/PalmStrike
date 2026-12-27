@@ -553,18 +553,19 @@ export class GameHUD {
         <section class="ps-title-hero" aria-labelledby="ps-title-heading">
           <div class="ps-hero-kicker">
             <span class="ps-kicker-line"></span>
-            <span>REAL-TIME GESTURE COMBAT</span>
-            <span class="ps-kicker-index">01 / ENTER THE ARENA</span>
+            <span>ANONYMOUS 1V1</span>
+            <span class="ps-kicker-index">ONLINE DUEL</span>
           </div>
           <h1 class="ps-sr-only" id="ps-title-heading">PalmStrike: The Gesture Arena</h1>
           ${LOGO_SVG}
-          <p class="ps-tagline">Choose your controls, then enter the arena.</p>
+          <p class="ps-tagline">Face another player as a guest. If no one joins in 15 seconds, challenge Riven (AI) in an unranked duel.</p>
 
           <div class="ps-hero-cta-row">
-            <button class="ps-btn-primary ps-hero-play" id="ps-start-duel" type="button">
+            <button class="ps-btn-primary ps-hero-play" id="ps-quick-duel" type="button">
               <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
-              Enter Arena
+              Find Anonymous 1v1
             </button>
+            <button class="ps-btn-secondary" id="ps-start-duel" type="button">Solo vs AI</button>
           </div>
           <div class="ps-input-switch" role="group" aria-label="Fight controls">
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
@@ -652,7 +653,7 @@ export class GameHUD {
                 <span>ROOMS &amp; COMMUNITY</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>Anonymous 1v1 / Teams / Royale</span></button>
+                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>Custom rooms / Teams / Royale</span></button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
                 <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
               </div>
@@ -739,6 +740,11 @@ export class GameHUD {
       this.packCards.set(pId, card);
     }
 
+    this.titleEl.querySelector('#ps-quick-duel')!.addEventListener('click', () => {
+      this.onlineModal.show();
+      if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
+      if (!this.lastSnapCache?.serverRoom?.connected) this.callbacks.onAnonymousDuel();
+    });
     this.titleEl.querySelector('#ps-start-duel')!.addEventListener('click', () => {
       this.callbacks.onStartDuel(this.currentSelectedArena());
     });
@@ -792,7 +798,7 @@ export class GameHUD {
     this.titleEl.querySelector('#ps-mobile-options')!.addEventListener('click', () =>
       jumpTo(this.titleEl.querySelector<HTMLElement>('#ps-menu-heading')!));
     this.titleEl.querySelector('#ps-mobile-start')!.addEventListener('click', () => {
-      this.titleEl.querySelector<HTMLElement>('#ps-start-duel')!.focus({ preventScroll: true });
+      this.titleEl.querySelector<HTMLElement>('#ps-quick-duel')!.focus({ preventScroll: true });
       this.titleEl.scrollTo({ top: 0, behavior: 'auto' });
     });
 

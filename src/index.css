@@ -5707,3 +5707,13 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
 #ps-duel-search p { margin:8px 0 0; color:#c2e2de; }
 #ps-srv-section .ps-srv-config-row { flex-wrap:wrap; gap:8px; }
 #ps-srv-section .ps-srv-mode-group { display:flex; flex-wrap:wrap; gap:6px; }
+
+.ps-title-hero .ps-hero-cta-row {display:flex; flex-wrap:wrap; gap:10px; width:100%}
+#ps-quick-duel {flex:1 1 240px; min-width:0; font-size:clamp(12px,1.2vw,15px); letter-spacing:.08em}
+#ps-start-duel {min-height:46px; flex:1 0 110px}
+#ps-search-status {padding:22px 18px; text-align:center; border:1px solid #dfae5655; border-radius:16px; background:#eca5330d}
+#ps-search-status strong {color:#ffce79; font-size:22px}
+#ps-search-status p {margin:10px auto 0; max-width:38ch; line-height:1.5}
+#ps-search-status:not(.hidden) + #ps-srv-active > :not(.ps-vrm-actions),
+#ps-search-status:not(.hidden) + #ps-srv-active #ps-srv-start {display:none}
+#ps-search-status:not(.hidden) + #ps-srv-active #ps-srv-leave {width:100%}

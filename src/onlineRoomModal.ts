@@ -136,6 +136,7 @@ export class OnlineRoomModal {
             <button type="button" class="ps-btn-primary" id="ps-find-duel">Find Anonymous 1v1</button>
             <p class="ps-vrm-meta">Human first. If nobody joins within 15 seconds, fight Riven, a hard AI rival. AI matches are unranked.</p>
           </div>
+          <div id="ps-custom-options">
           <div class="ps-srv-config-row">
             <div class="ps-srv-mode-group">
               <button class="ps-cal-preset-btn" data-srv-mode="1v1">1v1 Duel</button>
@@ -162,6 +163,11 @@ export class OnlineRoomModal {
             <span class="ps-vrm-meta">Finish a server match to appear here.</span>
           </div></details>
 
+          </div>
+          <div id="ps-search-status" class="hidden" role="status">
+            <strong>Finding a rival…</strong>
+            <p>You'll start automatically when another player joins. After 15 seconds, Riven (AI) steps in.</p>
+          </div>
           <div class="ps-net-roster-wrap hidden" id="ps-srv-active">
             <div class="ps-ros-label-row">
               <div>
@@ -336,15 +342,7 @@ export class OnlineRoomModal {
       this.srvJoinCodeEl.value = normalizeRoomCode(this.srvJoinCodeEl.value);
     });
     const find = this.el.querySelector<HTMLButtonElement>('#ps-find-duel')!;
-    find.onclick = async () => {
-      find.disabled = true;
-      try {
-        const rooms = await this.callbacks.onServerListRooms();
-        if (!this.open || this.archTab !== 'server' || this.srvActiveBoxEl.classList.contains('hidden') === false) return;
-        this.callbacks.onAnonymousDuel(rooms.find(r => r.anonymous && r.mode === '1v1' &&
-          r.gamePack === 'hand_combat' && r.phase === 'lobby' && r.players === 1)?.code);
-      } finally { find.disabled = false; }
-    };
+    find.onclick = () => this.callbacks.onAnonymousDuel();
     this.srvCreateBtn.addEventListener('click', () => {
       this.callbacks.onSetLocalName(this.nameInputEl.value);
       this.callbacks.onServerCreateRoom(this.selectedServerMode, this.selectedGamePack);
@@ -628,6 +626,10 @@ export class OnlineRoomModal {
       this.statusPillEl.className = `ps-net-pill${srvConnected ? ' connected' : srv?.status === 'error' ? ' error' : ''}`;
 
       this.el.querySelector('#ps-duel-search')!.classList.toggle('hidden', srvConnected || srv?.status === 'connecting');
+      const searching = !!srv?.anonymous && srvConnected && srv.phase === 'lobby';
+      this.el.querySelector('#ps-search-status')!.classList.toggle('hidden', !searching);
+      this.el.querySelector('#ps-custom-options')!.classList.toggle('hidden', searching || srv?.status === 'connecting');
+      this.el.querySelector('#ps-srv-leave')!.textContent = searching ? 'Cancel search' : 'Leave Room';
       this.srvActiveBoxEl.classList.toggle('hidden', !srvConnected);
       this.srvErrEl.textContent = srv?.error || '';
       this.srvErrEl.classList.toggle('hidden', !srv?.error);

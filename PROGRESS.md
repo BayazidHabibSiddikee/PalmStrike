@@ -286,3 +286,5 @@ Added socket-bound consent, optional microphone, bounded server relay and teardo
 Anonymous fallback uses the server input rules. Focused Worker tests 16/16 passed including human priority, damage, stamina and unranked fallback.
 
 Anonymous 1v1 now freezes inputs and the round clock during the server countdown. Worker room tests 16/16 passed locally.
+
+Anonymous 1v1 now uses the Cloudflare directory to pair simultaneous requests. The local Worker and Chromium checks cover two separate searches and automatic match start.

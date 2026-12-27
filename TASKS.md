@@ -158,3 +158,5 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [x] Clarify control guide and provide unranked hard bot after 15 seconds without a second anonymous fighter.
 
 - [x] Add anonymous opening countdown and label Riven as AI.
+
+- [x] Make anonymous 1v1 the primary action and pair concurrent searches server-side.

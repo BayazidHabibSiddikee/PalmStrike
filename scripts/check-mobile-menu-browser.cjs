@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
         await page.locator('#ps-mobile-options').click();
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-menu-heading');
         await page.locator('#ps-mobile-start').click();
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-start-duel');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'ps-quick-duel');
         assert.equal(await page.locator('.ps-title-screen').evaluate(el => el.scrollTop), 0);
         for (const id of ['ps-tab-battle', 'ps-tab-loadout', 'ps-tab-online', 'ps-tab-battle']) {
           const tab = page.locator('#' + id);

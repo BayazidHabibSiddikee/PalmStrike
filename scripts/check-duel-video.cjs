@@ -53,11 +53,18 @@ module.exports = async function checkVideo() {
         await p.waitForFunction(()=>window.room?.roomCode);
         return p;
       }
-      const a=await client('');
-      const b=await client(await a.evaluate(()=>room.roomCode));
-      await b.evaluate(()=>send({type:'ready',ready:true}));
-      await a.waitForFunction(()=>room.fighters.some(f=>f.ready && f.id!==room.hostId));
-      await a.evaluate(()=>send({type:'start_match'}));
+      let a,b;
+      if (anonymous) {
+        [a,b]=await Promise.all([client(''),client('')]);
+        await Promise.all([a,b].map(p=>p.waitForFunction(()=>room.phase==='fighting' && room.fighters.length===2)));
+        assert.equal(await a.evaluate(()=>room.roomCode),await b.evaluate(()=>room.roomCode));
+      } else {
+        a=await client('');
+        b=await client(await a.evaluate(()=>room.roomCode));
+        await b.evaluate(()=>send({type:'ready',ready:true}));
+        await a.waitForFunction(()=>room.fighters.some(f=>f.ready && f.id!==room.hostId));
+        await a.evaluate(()=>send({type:'start_match'}));
+      }
       const click=(p,name)=>p.getByRole('button',{name,exact:true}).click({timeout:15000});
       await click(a,'Video call');
       await click(a,'Invite & share');

@@ -431,6 +431,7 @@ function broadcastRoom(room) {
   for (const conn of room.clients.values()) if (conn.spectator) spectators++;
   const payload = JSON.stringify({
     type: "room_state",
+    anonymous: !!room.anonymous,
     countdown: Math.ceil(room.countdown || 0),
     roomCode: room.code,
     mode: room.mode,
@@ -843,6 +844,7 @@ export class RoomHub extends DurableObject {
     this.lastPersistAt = 0;
     this.ready = ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_state (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS duel_queue (slot INTEGER PRIMARY KEY, code TEXT, expires INTEGER)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_directory (code TEXT PRIMARY KEY, mode TEXT NOT NULL, game_pack TEXT NOT NULL, players INTEGER NOT NULL, max_players INTEGER NOT NULL, spectators INTEGER NOT NULL, phase TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS ps_match_history (match_id TEXT PRIMARY KEY, room_code TEXT NOT NULL, mode TEXT NOT NULL, game_pack TEXT NOT NULL, winner_team TEXT NOT NULL, duration_seconds INTEGER NOT NULL, ended_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS ps_player_stats (player_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, matches INTEGER NOT NULL DEFAULT 0, kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)");
@@ -922,7 +924,11 @@ export class RoomHub extends DurableObject {
     }
     await this.restoreLiveConnections();
 
-    const action = url.searchParams.get("action");
+    const intent = url.searchParams.get("action");
+    // Either socket can arrive first, even when the directory assigned them in order.
+    const action = intent === "pair" ? (this.room?.clients.size ? "join" : "create") : intent;
+    if (intent === "pair" && this.room?.clients.size && !this.room.anonymous)
+      return json({ error: "Room unavailable" }, 409);
     const requestedCode = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     const mode = validMode(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "4v4";
     const gamePack = validPack(url.searchParams.get("gamePack")) ? url.searchParams.get("gamePack") : "hand_combat";
@@ -1027,6 +1033,8 @@ export class RoomHub extends DurableObject {
       voiceToken: conn.voiceToken,
       resumeToken: conn.spectator ? "" : conn.resumeToken,
     }));
+    if (room.anonymous && room.phase === "lobby" && room.fighters.size === 2)
+      this.startRoomMatch(room);
     broadcastRoom(room);
     await this.persistRoom();
     await this.updateDirectory();
@@ -1296,6 +1304,19 @@ export class RoomHub extends DurableObject {
   }
 
   async directoryFetch(request, url) {
+    if (url.pathname === "/_directory/pair" && request.method === "POST") {
+      // Synchronous SQL in the singleton directory keeps concurrent searches atomic.
+      const sql = this.ctx.storage.sql;
+      const now = Date.now();
+      const waiting = sql.exec("SELECT code FROM duel_queue WHERE slot = 1 AND expires > ?", now).toArray()[0];
+      if (waiting) {
+        sql.exec("DELETE FROM duel_queue WHERE slot = 1");
+        return json({ code: waiting.code });
+      }
+      const code = makeCode();
+      sql.exec("INSERT OR REPLACE INTO duel_queue VALUES (1, ?, ?)", code, now + 15000);
+      return json({ code });
+    }
     if (url.pathname === "/_directory/list" && request.method === "GET") {
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE updated_at < ?", Date.now() - 2 * 60 * 60 * 1000);
       const rows = this.ctx.storage.sql.exec("SELECT code, mode, game_pack AS gamePack, players, max_players AS maxPlayers, spectators, phase FROM room_directory ORDER BY updated_at DESC LIMIT 100").toArray();
@@ -1350,6 +1371,8 @@ export class RoomHub extends DurableObject {
     }
     if (url.pathname === "/_directory/upsert" && request.method === "POST") {
       const summary = await request.json();
+      if (summary.players >= 2 || summary.phase !== "lobby")
+        this.ctx.storage.sql.exec("DELETE FROM duel_queue WHERE code = ?", summary.code);
       this.ctx.storage.sql.exec(
         "INSERT INTO room_directory (code, mode, game_pack, players, max_players, spectators, phase, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET mode=excluded.mode, game_pack=excluded.game_pack, players=excluded.players, max_players=excluded.max_players, spectators=excluded.spectators, phase=excluded.phase, updated_at=excluded.updated_at",
         summary.code, summary.anonymous ? "anonymous" : summary.mode, summary.gamePack, summary.players, summary.maxPlayers, summary.spectators, summary.phase, Date.now(),
@@ -1358,6 +1381,7 @@ export class RoomHub extends DurableObject {
     }
     if (url.pathname === "/_directory/delete" && request.method === "POST") {
       const body = await request.json();
+      this.ctx.storage.sql.exec("DELETE FROM duel_queue WHERE code = ?", String(body.code || ""));
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE code = ?", String(body.code || ""));
       return json({ ok: true });
     }
@@ -1863,6 +1887,19 @@ export default {
       if (action === "join" && !/^[A-Z0-9]{6}$/.test(code)) return json({ error: "Enter a valid six-character room code." }, 400);
       const rejection = await arenaAdmission(request, env, action === "create");
       if (rejection) return rejection;
+      if (action === "create" && url.searchParams.get("anonymous") === "1" &&
+          url.searchParams.get("mode") === "1v1" && url.searchParams.get("gamePack") === "hand_combat" &&
+          url.searchParams.get("spectate") !== "1") {
+        const directory = env.ROOMS.getByName("__directory__");
+        url.searchParams.set("action", "pair");
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const slot = await directory.fetch(new Request("https://internal/_directory/pair", { method: "POST" }));
+          const { code: assigned } = await slot.json();
+          url.searchParams.set("room", assigned);
+          const result = await env.ROOMS.getByName(assigned).fetch(new Request(url.toString(), request));
+          if (result.status !== 409 || attempt) return result;
+        }
+      }
       if (action === "create") code = makeCode();
       url.searchParams.set("room", code);
       const target = new Request(url.toString(), request);
