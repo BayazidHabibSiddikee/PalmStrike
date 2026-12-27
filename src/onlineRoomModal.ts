@@ -126,6 +126,12 @@ export class OnlineRoomModal {
 
         <!-- SERVER-AUTHORITATIVE MULTI-ROOM PANEL -->
         <div id="ps-srv-section">
+          <details style="margin-bottom:10px">
+            <summary style="cursor:pointer">Room privacy · Your camera stays private</summary>
+            <p>Gesture tracking runs on your device. Joining a room or granting camera access for controls does not share video. Face reveal and video calls are unavailable. Payment cannot authorize access to someone else's camera.</p>
+            <p>Find Anonymous 1v1 assigns a temporary guest name and ID. Custom rooms use your fighter name. Room codes, game modes and player counts can appear publicly. The server processes gameplay and connection data and stores match results and leaderboard statistics. Guest play does not hide your network address from the service.</p>
+            <p>Quick chat sends preset messages to your 1v1 opponent. Voice requires a separate microphone action where available. Other people can record what you share. Avoid sharing personal details.</p>
+          </details>
           <div id="ps-duel-search">
             <button type="button" class="ps-btn-primary" id="ps-find-duel">Find Anonymous 1v1</button>
             <p class="ps-vrm-meta">Join a waiting guest or open a hand combat room. Guest names only. No spectators. Visitor selects Ready Up, host starts.</p>
