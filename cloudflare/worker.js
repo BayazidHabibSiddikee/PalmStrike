@@ -603,6 +603,17 @@ function stepRoom(room, dt) {
       fighter.x += (forwardX * inputZ + rightX * inputX) * speed * dt;
       fighter.z += (forwardZ * inputZ + rightZ * inputX) * speed * dt;
     }
+    // Advance at most 0.30 units over wind-up. Resolve damage from the actual position.
+    if (nearest && room.gamePack === 'hand_combat' && !fighter.hitDone && fighter.hitstunTimer <= 0 &&
+        fighter.inputZ >= 0 && (fighter.move === 'left_punch' || fighter.move === 'right_punch' || fighter.move === 'heavy_strike')) {
+      const windup = fighter.moveDur * 0.36;
+      const gap = Math.hypot(nearest.x - fighter.x, nearest.z - fighter.z);
+      if (windup > fighter.moveTimer && gap > 1.38 && gap <= 2.1) {
+        const step = Math.min(gap - 1.38, 0.30 * Math.min(dt, windup - fighter.moveTimer) / windup);
+        fighter.x += Math.sin(fighter.yaw) * step;
+        fighter.z += Math.cos(fighter.yaw) * step;
+      }
+    }
     clampToRing(fighter);
     if (fighter.move !== "none") {
       fighter.moveTimer += dt;

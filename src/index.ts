@@ -2346,6 +2346,17 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private stepIntoPunch(from: THREE.Vector3, to: THREE.Vector3, move: MoveType,
+    elapsed: number, duration: number, dt: number, ringMax: number): void {
+    if (this.gamePack !== 'hand_combat' || !Number.isFinite(handReach(move))) return;
+    const gap = from.distanceTo(to);
+    const windup = duration * 0.36;
+    if (gap <= 1.38 || gap > 2.1 || elapsed >= windup) return;
+    const step = Math.min(gap - 1.38, 0.30 * Math.min(dt, windup - elapsed) / windup);
+    from.lerp(to, step / gap);
+    if (from.length() > ringMax) from.setLength(ringMax);
+  }
+
   private resolvePlayerHit(): void {
     if (this.mode === 'online' && this.net.role === 'guest') return;
     const move = this.playerMove;
@@ -3965,6 +3976,8 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimState = this.p1DodgeSide === 'left' ? 'dodge_left' : 'dodge_right';
       this.p1AnimP = 1 - this.p1DodgeTimer / DODGE_DURATION_SEC;
     } else if (this.playerMove !== MoveType.NONE) {
+      if (moveForward >= 0) this.stepIntoPunch(this.playerPos, this.enemyPos, this.playerMove,
+        this.playerMoveTimer, this.playerMoveDuration, dt, ringMax);
       this.playerMoveTimer += dt;
       const p = Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration));
       const isDodge =
@@ -4028,6 +4041,8 @@ class PalmStrikeScript extends xb.Script {
         this.p2AnimState = this.p2DodgeSide === 'left' ? 'dodge_left' : 'dodge_right';
         this.p2AnimP = 1 - this.p2DodgeTimer / DODGE_DURATION_SEC;
       } else if (this.enemyMove !== MoveType.NONE) {
+        this.stepIntoPunch(this.enemyPos, this.playerPos, this.enemyMove,
+          this.enemyMoveTimer, this.enemyMoveDuration, dt, ringMax);
         this.enemyMoveTimer += dt;
         const p = Math.min(1, this.enemyMoveTimer / Math.max(0.01, this.enemyMoveDuration));
         const isDodge =
