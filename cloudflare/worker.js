@@ -406,9 +406,10 @@ function videoMessage(room, conn, msg) {
     if (now < (room.nextVideoInvite || 0)) return;
     room.nextVideoInvite = now + 15000;
     const id = crypto.randomUUID();
-    room.videoCall = {id, sockets:[conn.ws,other.ws], expires:now+20000, last:new Map()};
-    send(conn.ws,{op:"waiting",id});
-    send(other.ws,{op:"invite",id});
+    const mode = msg.mode === "voice" ? "voice" : "video";
+    room.videoCall = {id, mode, sockets:[conn.ws,other.ws], expires:now+20000, last:new Map()};
+    send(conn.ws,{op:"waiting",id,mode});
+    send(other.ws,{op:"invite",id,mode});
     return;
   }
   if (!call || call.id !== msg.id || !call.sockets.includes(conn.ws)) return;
@@ -416,12 +417,12 @@ function videoMessage(room, conn, msg) {
   if (msg.op === "accept" && !call.live && conn.ws === call.sockets[1]) {
     call.live = true;
     call.expires = now + 180000;
-    for (const ws of call.sockets) send(ws,{op:"live",id:call.id});
+    for (const ws of call.sockets) send(ws,{op:"live",id:call.id,mode:call.mode});
     return;
   }
   if (!call.live || typeof msg.data !== "string") return;
   const audio = msg.op === "audio";
-  if (!audio && msg.op !== "frame") return;
+  if (!audio && (msg.op !== "frame" || call.mode === "voice")) return;
   const key = conn.id + msg.op;
   if (now - (call.last.get(key) || 0) < (audio ? 50 : 110)) return;
   if (msg.data.length > (audio ? 4096 : 14000) || !/^[a-zA-Z0-9+/]+={0,2}$/.test(msg.data) ||
@@ -1687,15 +1688,7 @@ export class RoomHub extends DurableObject {
       fighter.inputExpiresAt = Date.now() + 500;
       applyFighterInput(room, fighter, msg);
       try {
-        conn.ws.serializeAttachment({
-          id: conn.id,
-          playerId: conn.playerId,
-          name: conn.name,
-          styleId: conn.styleId,
-          spectator: conn.spectator,
-          messageWindowStartedAt: conn.messageWindowStartedAt,
-          messageCount: conn.messageCount,
-        });
+        conn.ws.serializeAttachment(serializeRoomClient(conn));
       } catch {
         // Socket may have closed while the input was being processed.
       }

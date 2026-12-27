@@ -83,8 +83,24 @@ module.exports = async function checkVideo() {
         await p.waitForFunction(()=>!document.querySelector('video').srcObject && !document.querySelector('img').hasAttribute('src'));
         assert.equal(await p.evaluate(()=>ui.state),'idle');
       }
+      // Wait for the existing invitation rate limit, then verify a separate
+      // voice-only call never opens or forwards either camera.
+      await new Promise(r=>setTimeout(r,15000));
+      const beforeFrames = await Promise.all([a,b].map(p=>p.evaluate(()=>framesSent)));
+      const beforeAudio = await b.evaluate(()=>audioReceived);
+      await click(a,'Voice call');
+      await click(a,'Invite voice');
+      await click(b,'Accept voice');
+      await click(a,'Enable mic');
+      await b.waitForFunction(count=>audioReceived>=count+2,beforeAudio);
+      for(const [index,p] of [a,b].entries()) {
+        assert.equal(await p.evaluate(()=>framesSent),beforeFrames[index]);
+        assert.equal(await p.evaluate(()=>document.querySelector('video').srcObject),null);
+      }
+      await click(b,'End voice');
+      for(const p of [a,b]) await p.waitForFunction(()=>ui.state==='idle');
       await a.close();await b.close();
-      console.log('Two Chromium fighters passed consent, bidirectional camera, mic and remote stop:',anonymous?'anonymous':'custom');
+      console.log('Two Chromium fighters passed consent, bidirectional camera, voice-only audio and remote stop:',anonymous?'anonymous':'custom');
     }
   } finally {
     await browser?.close();

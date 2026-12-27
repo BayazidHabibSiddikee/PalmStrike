@@ -36,7 +36,8 @@ const emptyState = (): HandState => ({
 });
 
 /**
- * A kick is commanded by a hand: hold two fingers extended below y=0.58 for
+ * A held two-finger pose anywhere in view also fires once after 350 ms.
+ * The alternate kick is commanded by a hand: hold two fingers extended below y=0.58 for
  * 120 ms, then close to a fist and sweep upward at least 0.16 normalized y
  * (0.18 total distance) within 360 ms, at 1.15 normalized units/second or
  * faster and with no more than 0.12 horizontal drift. Camera y grows downward.
@@ -74,13 +75,14 @@ export class KickGestureDetector {
     const state = this.states.get(sample.side)!;
     const hold = this.holds.get(sample.side);
     if (!sample.valid || !Number.isFinite(sample.timestamp) || !Number.isFinite(sample.confidence) ||
-        !Number.isFinite(sample.x) || !Number.isFinite(sample.y) || sample.confidence < 0.72) {
-      if (!hold?.fired) this.holds.delete(sample.side);
+        !Number.isFinite(sample.x) || !Number.isFinite(sample.y) || sample.confidence < 0.55) {
+      // Brief uncertain frames must not reset a confirmed two-finger hold.
+      if (hold && sample.timestamp - hold.last > 500 && !hold.fired) this.holds.delete(sample.side);
     } else if (sample.pose !== 'two_fingers') {
       this.holds.delete(sample.side);
     } else if (hold?.fired) {
       return false;
-    } else if (!hold || sample.timestamp <= hold.last || sample.timestamp - hold.last > 250) {
+    } else if (!hold || sample.timestamp <= hold.last || sample.timestamp - hold.last > 500) {
       this.holds.set(sample.side, { start: sample.timestamp, last: sample.timestamp, fired: false });
     } else {
       hold.last = sample.timestamp;

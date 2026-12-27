@@ -171,3 +171,5 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [x] Expire stale authoritative movement/guard input after 500 ms and neutralize online input while settings are open or the page is hidden.
 - [x] Provide an opt-in, three-minute local device diagnostic report covering update cadence, WebGL submissions, hand detection, input actions, and authoritative duel outcomes.
 - [ ] Collect reports from two physical devices in the same anonymous duel; validate gestures, hand loss/recovery, spacing, sustained FPS and counterattack opportunities. Browser timing is not display-present FPS.
+- [x] Improve held-two-finger kick robustness, add duel fighter labels, and add consented voice-only relay for 1v1 where SFU secrets are unavailable.
+- [ ] Validate actual webcam kicks, both devices' identity labels, and bidirectional media on physical devices; measure Free-plan load before wider rollout.

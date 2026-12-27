@@ -932,13 +932,13 @@ export class GestureEngine {
           label = marker.side === 'left' ? 'Right guard' : 'Left guard';
         }
       } else label = 'Find marker';
+    } else if (kickTriggered) {
+      move = MoveType.KICK;
+      label = 'KICK!';
+      isEdge = true;
     } else if (cooldownOk && newSpecial) {
       move = MoveType.SPECIAL;
       label = 'SPECIAL';
-      isEdge = true;
-    } else if (cooldownOk && kickTriggered) {
-      move = MoveType.KICK;
-      label = 'KICK!';
       isEdge = true;
     } else if (crossGuard && !specialPose) {
       move = MoveType.STRONG_GUARD;

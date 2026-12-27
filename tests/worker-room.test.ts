@@ -439,3 +439,19 @@ test('Worker expires held human movement and guard after 500ms without input', a
   assert.equal(restored.inputZ, 0);
   assert.equal(restored.strongGuard, false);
 });
+
+test('voice-only consent grants audio but never camera frames', async () => {
+  const {room,send,snapshots}=fixture();
+  room.phase='fighting';
+  await send(0,'duel_video',{op:'request',mode:'voice'});
+  const id=room.videoCall.id;
+  assert.equal(snapshots.at(-1).mode,'voice');
+  await send(1,'duel_video',{op:'accept',id,mode:'video'});
+  assert.equal(snapshots.at(-1).mode,'voice');
+  snapshots.length=0;
+  await send(0,'duel_video',{op:'frame',id,data:'/9j/AAAA'});
+  assert.equal(snapshots.length,0);
+  await send(0,'duel_video',{op:'audio',id,data:'AAAA'});
+  assert.equal(snapshots.length,1);
+  assert.equal(snapshots[0].op,'audio');
+});

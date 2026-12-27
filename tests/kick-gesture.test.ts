@@ -99,3 +99,14 @@ test('webcam provider routes kick through the normalized action queue; keyboard 
   const frame = provider.poll(0, performance.now() + 2);
   assert.equal(frame?.actions[0]?.action, MoveType.KICK);
 });
+
+test('two fingers held anywhere at slow webcam cadence fire once even with a brief uncertain frame', () => {
+  const detector = new KickGestureDetector();
+  for (const timestamp of [0, 160]) assert.equal(detector.update(sample({ timestamp, y: 0.35, confidence: .60 })), false);
+  assert.equal(detector.update(sample({ timestamp: 250, y: 0.35, confidence: .40 })), false);
+  assert.equal(detector.update(sample({ timestamp: 400, y: 0.35, confidence: .60 })), true);
+  assert.equal(detector.update(sample({ timestamp: 1200, y: 0.35, confidence: .60 })), false);
+  detector.update(sample({ timestamp: 1400, pose: 'palm' }));
+  detector.update(sample({ timestamp: 1550, y: .35, confidence: .60 }));
+  assert.equal(detector.update(sample({ timestamp: 1950, y: .35, confidence: .60 })), true);
+});

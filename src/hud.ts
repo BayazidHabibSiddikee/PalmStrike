@@ -2530,7 +2530,8 @@ export class GameHUD {
     this.duelChat.hidden = !duel;
     if (!duel) { this.duelChat.open = false; this.messageUntil = 0; }
     this.duelMessage.hidden = !duel || performance.now() >= this.messageUntil;
-    const canUseVoice = !botDuel &&
+    // 1v1 uses consented voice-only media over the existing room socket, without SFU credentials.
+    const canUseVoice = !duel && !botDuel &&
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
       !!snap.serverRoom.voiceToken &&
@@ -2791,7 +2792,9 @@ export class GameHUD {
         this.eNameEl.textContent = `SURVIVORS ${aliveCount}/${srv.fighters.length}`;
       } else {
         const opp = srv.fighters.find((f) => f.id !== srv.selfId);
-        this.eNameEl.textContent = opp ? `${opp.name.toUpperCase()}${opp.id === 'bot-hard' ? ' · AI' : ''}` : 'AWAITING RIVAL';
+        const self = srv.fighters.find((f) => f.id === srv.selfId);
+        this.pNameEl.textContent = self ? `YOU · ${self.name.toUpperCase()} · ${self.team.toUpperCase()}` : 'SPECTATOR';
+        this.eNameEl.textContent = opp ? `RIVAL · ${opp.name.toUpperCase()} · ${opp.team.toUpperCase()}${opp.id === 'bot-hard' ? ' · AI' : ''}` : 'AWAITING RIVAL';
       }
     } else {
       this.eNameEl.textContent =

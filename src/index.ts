@@ -3257,6 +3257,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private clearRemoteRigs(): void {
+    this.playerRig?.setIdentityLabel('', '');
     for (const rig of this.remoteRigs.values()) {
       this.remove(rig.root);
       rig.dispose();
@@ -3579,6 +3580,7 @@ class PalmStrikeScript extends xb.Script {
                 ? 'block'
                 : speed > 0.12 ? 'walk' : 'idle';
       rig.setMoveState(anim, motion.ko ? koProgress : motion.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
+      if (srv.mode === '1v1') rig.setIdentityLabel((f.id === 'bot-hard' ? 'AI · ' : 'RIVAL · ') + f.name, f.team);
       rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
@@ -3603,6 +3605,7 @@ class PalmStrikeScript extends xb.Script {
     this.onlineKnockouts.retain(activeIds, srv.selfId);
 
     if (selfFighter) {
+      this.playerRig.setIdentityLabel(srv.mode === '1v1' ? 'YOU · ' + selfFighter.name : '', selfFighter.team);
       this.playerRig.setWeapon(selfFighter.weaponId);
       this._scratchA.set(selfFighter.x, 0, selfFighter.z);
       const respawned = this.onlineKnockouts.isDown(selfFighter.id) && !selfFighter.ko;

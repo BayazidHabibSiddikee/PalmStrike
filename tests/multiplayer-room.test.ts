@@ -319,7 +319,7 @@ test('team battle damage ignores teammates and still hits an opposing fighter', 
   assert.ok((fighters.find((fighter) => fighter.id === enemy.id)?.hp ?? 100) < 100);
 });
 
-test('4v4 awards team points for a knockout and respawns the defeated fighter', async () => {
+test('4v4 awards team points for a knockout and respawns the defeated fighter', async (t) => {
   await startServer();
   const players = await Promise.all(Array.from({ length: 8 }, () => openSocket()));
   const created = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
@@ -342,10 +342,15 @@ test('4v4 awards team points for a knockout and respawns the defeated fighter', 
   assert.ok(firstTarget);
   const targetSocket = players[(current.fighters as Array<{ id: string }>).findIndex((fighter) => fighter.id === firstTarget.id)];
   assert.ok(targetSocket);
-  targetSocket.send(JSON.stringify({
+  const advance = () => targetSocket.send(JSON.stringify({
     type: 'input', moveX: 0, moveZ: 1, action: 'none', pressed: false,
     blocking: false, strongGuard: false,
   }));
+  advance();
+  // The live clients renew their held movement every 50 ms. Simulate that,
+  // rather than relying on a single packet to move indefinitely.
+  const advanceTimer = setInterval(advance, 100);
+  t.after(() => clearInterval(advanceTimer));
 
   let targetHp = firstTarget.hp;
   for (let strike = 0; strike < 9; strike++) {
@@ -370,6 +375,7 @@ test('4v4 awards team points for a knockout and respawns the defeated fighter', 
     if (target.ko) break;
   }
 
+  clearInterval(advanceTimer);
   const knockedOut = (current.fighters as Array<{ id: string; hp: number; ko: boolean; deaths: number }>).find((fighter) => fighter.id === firstTarget.id);
   const striker = (current.fighters as Array<{ id: string; kills: number }>).find((fighter) => fighter.id === hostId);
   assert.ok(knockedOut?.ko && knockedOut.deaths === 1, 'the opposing fighter should be knocked out once');

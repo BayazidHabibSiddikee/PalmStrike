@@ -2,6 +2,8 @@
 export class DuelVideo {
   private panel = document.createElement('section');
   private action = document.createElement('button');
+  private voice = document.createElement('button');
+  private mode: 'video' | 'voice' = 'video';
   private stop = document.createElement('button');
   private mic = document.createElement('button');
   private remote = document.createElement('img');
@@ -31,12 +33,14 @@ export class DuelVideo {
     this.local.muted = this.local.playsInline = true;
     this.status.setAttribute('role','status');
     this.panel.append(this.status,this.remote,this.local);
-    for (const button of [this.action,this.stop,this.mic]) {
+    for (const button of [this.action,this.voice,this.stop,this.mic]) {
       button.type = 'button';
       button.className = 'ps-cal-preset-btn';
       this.panel.append(button);
     }
     this.action.onclick = () => this.choose();
+    this.voice.textContent = 'Voice call';
+    this.voice.onclick = () => { this.mode = 'voice'; this.state = 'confirm'; this.render(); };
     this.stop.onclick = () => this.end();
     this.mic.onclick = () => void this.toggleMic();
     document.addEventListener('visibilitychange',this.hide);
@@ -54,34 +58,40 @@ export class DuelVideo {
     const live = this.state === 'live';
     const invite = this.state === 'invite';
     const prompt = invite || this.state === 'confirm';
-    this.remote.hidden = this.local.hidden = this.mic.hidden = !live;
+    this.remote.hidden = this.local.hidden = !live || this.mode !== 'video';
+    this.mic.hidden = !live;
+    this.voice.hidden = this.state !== 'idle';
     this.action.hidden = live || this.state === 'waiting';
     this.stop.hidden = this.state === 'idle';
-    this.stop.textContent = live ? 'Stop video' : invite ? 'Decline' : 'Cancel';
+    this.stop.textContent = live ? (this.mode === 'voice' ? 'End voice' : 'Stop video') : invite ? 'Decline' : 'Cancel';
     this.mic.textContent = this.input ? 'Mute mic' : 'Enable mic';
-    this.action.textContent = invite ? 'Accept & share' : prompt ? 'Invite & share' : 'Video call';
+    this.action.textContent = this.mode === 'voice' && prompt ? (invite ? 'Accept voice' : 'Invite voice') : invite ? 'Accept & share' : prompt ? 'Invite & share' : 'Video call';
     this.status.textContent = note || (prompt ? (invite ? 'Video invitation. ' : '') +
-      'Both cameras will be shared through the server if accepted. Your opponent can record you. Mic off. Adults only.'
-      : live ? 'Live video · opponent only' : this.state === 'waiting' ? 'Waiting for consent…' : '');
+      (this.mode === 'voice' ? 'Voice only; camera stays private. Mic off until enabled. Your opponent can record audio.' : 'Both cameras will be shared through the server if accepted. Your opponent can record you. Mic off. Adults only.')
+      : live ? (this.mode === 'voice' ? 'Voice connected · enable mic to speak' : 'Live video · opponent only') : this.state === 'waiting' ? 'Waiting for consent…' : '');
   }
   private choose() {
     if (!this.enabled || document.hidden) return;
-    if (this.state === 'idle') { this.state = 'confirm'; this.render(); return; }
+    if (this.state === 'idle') { this.mode = 'video'; this.state = 'confirm'; this.render(); return; }
     if (!['confirm','invite'].includes(this.state)) return;
     const accept = this.state === 'invite';
     this.state = 'waiting';
     this.render();
-    this.audio = new AudioContext();
-    void this.audio.resume().catch(() => {});
-    this.send({op:accept ? 'accept' : 'request', id:this.id});
+    try {
+      this.audio ??= new AudioContext();
+      void this.audio.resume().catch(() => {});
+    } catch { /* Video can still work without audio support. */ }
+    this.send({op:accept ? 'accept' : 'request', id:this.id, mode:this.mode});
     clearTimeout(this.timeout);
     this.timeout = window.setTimeout(() => this.end(true,'No answer. Try again.'),21000);
   }
   receive(msg: Record<string, unknown>) {
     if (msg.op === 'waiting' && this.state !== 'waiting') { this.send({op:'stop',id:msg.id}); return; }
     if (!this.enabled || typeof msg.id !== 'string' || document.hidden) return;
-    if (msg.op === 'invite' && this.state === 'idle') {
+    if (msg.op === 'invite' && (this.state === 'idle' || this.state === 'confirm' || (this.state === 'waiting' && !this.id))) {
+      clearTimeout(this.timeout);
       this.id = msg.id;
+      this.mode = msg.mode === 'voice' ? 'voice' : 'video';
       this.state = 'invite';
       this.render();
       this.timeout = window.setTimeout(() => this.end(),20000);
@@ -94,12 +104,12 @@ export class DuelVideo {
       clearTimeout(this.timeout);
       this.timeout = window.setTimeout(() => this.end(),180000);
       this.state = 'live';
-      this.render('Opening camera…');
-      void this.start(this.generation);
+      if (this.mode === 'video') { this.render('Opening camera…'); void this.start(this.generation); }
+      else this.render();
       return;
     }
     if (this.state !== 'live' || typeof msg.data !== 'string') return;
-    if (msg.op === 'frame') this.remote.src = 'data:image/jpeg;base64,' + msg.data;
+    if (msg.op === 'frame' && this.mode === 'video') this.remote.src = 'data:image/jpeg;base64,' + msg.data;
     if (msg.op === 'audio' && this.audio) {
       const ctx = this.audio;
       const bytes = atob(msg.data);
@@ -133,12 +143,14 @@ export class DuelVideo {
       this.timer = window.setInterval(() => {
         if (epoch !== this.generation || document.hidden || this.local.readyState < 2) return;
         ctx.drawImage(this.local,0,0,160,120);
-        const data = canvas.toDataURL('image/jpeg',0.5).split(',')[1];
+        let data = canvas.toDataURL('image/jpeg',0.5).split(',')[1];
+        if (data.length > 14000) data = canvas.toDataURL('image/jpeg',0.25).split(',')[1];
         if (data.length <= 14000) this.send({op:'frame',id:this.id,data});
       },150);
     } catch { if (epoch === this.generation) this.end(true,'Camera unavailable'); }
   }
   private async toggleMic() {
+    if (!this.audio) { try { this.audio = new AudioContext(); } catch { this.render('Audio unavailable'); return; } }
     const ctx = this.audio;
     if (!ctx || this.state !== 'live') return;
     if (this.input) { this.mute(); this.render(); return; }
@@ -184,6 +196,7 @@ export class DuelVideo {
     const id = this.id;
     this.id = '';
     this.state = 'idle';
+    this.mode = 'video';
     this.render(note);
     if (notify && id) this.send({op:'stop',id});
   }

@@ -304,3 +304,11 @@ Focused Node tests: 61 passed, covering server ring boundaries, damage, AI react
 - Added a renewable 500 ms human movement/guard lease in both authoritative simulators; old Worker room restores clear held input rather than replaying it. Opening settings clears held input and suppresses online command dispatch; hidden tabs send neutral commands.
 - Added local opt-in test reports (Settings > graphics/performance). Aggregate data only; no uploaded media, identities or room codes. The report distinguishes update cadence, WebGL submission rate, detected hand samples, recognized input actions and server-observed moves, damage and opponent type.
 - Focused Node tests: 20/20 passed (Worker room and device report); Worker syntax passed. No physical webcam or GPU is available in the execution environment. Real-device user observations and reports remain required.
+
+### Duel usability and free-tier media follow-up
+
+- CI exposed a 4v4 fixture that depended on stale movement persisting forever. The fixture now renews the input like a live client, preserving the 500 ms safety lease.
+- Hold two fingers anywhere in the frame for 350 ms to kick, with lower classification threshold and tolerance for brief uncertain frames; kick takes precedence over the generic punch cooldown. Physical camera verification remains open.
+- Anonymous and custom 1v1 show local/opponent names, teams and in-world labels. The opponent remains visibly identified as AI if it is a bot.
+- The live Worker's secret-name list contains no Realtime SFU/TURN credentials. Added a separate, mutually accepted voice-only mode to the existing low-bandwidth duel media relay (no camera opening/forwarding, explicit mic enable, three-minute maximum). Kept video consent, improved JPEG size handling and simultaneous invite recovery. Kept SFU for other modes; it still needs configuration. Browser/device audio quality, cost under load and real webcam validation are not established.
+- Focused Worker and kick tests passed (27/27); updated two-client Chromium smoke to exercise voice-only mode too. Worker and smoke syntax passed. Full CI is required before deployment.
