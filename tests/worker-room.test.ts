@@ -354,3 +354,30 @@ test('declining a video invite clears the pending call', async () => {
   await send(1,'duel_video',{op:'stop',id:room.videoCall.id});
   assert.equal(room.videoCall,undefined);
 });
+
+test('empty anonymous duel gets a visible unranked hard bot that closes and deals damage', async () => {
+  const {room,hub}=fixture('1v1',1);
+  room.clients.delete('p1');
+  room.gamePack='hand_combat';
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.fighters.size,1);
+  room.anonymous=true;
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.phase,'fighting');
+  const player=room.fighters.get('p0');
+  const hp=player.hp;
+  const bot=room.fighters.get('bot-hard');
+  assert.equal(bot.name,'Hard Bot');
+  for(let i=0;i<80;i++) api.stepRoom(room,0.05);
+  assert.ok(player.hp<hp);
+  assert.ok(bot.stamina<100);
+  assert.equal(await hub.recordMatch(room),true);
+});
+
+test('second player takes priority over bot timeout',async()=>{
+  const {room,hub}=fixture();
+  room.anonymous=true;
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.phase,'lobby');
+  assert.equal(room.fighters.has('bot-hard'),false);
+});

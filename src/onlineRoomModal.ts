@@ -108,7 +108,7 @@ export class OnlineRoomModal {
       <div class="ps-studio-card" role="dialog" aria-modal="true" aria-label="Online Arena Rooms">
         <div class="ps-studio-head">
           <div>
-            <h2 class="ps-studio-title">Multiplayer Arena &middot; 8 Fighters at Once</h2>
+            <h2 class="ps-studio-title">Online arena</h2>
             <p class="ps-studio-sub">Server rooms support up to 8 active fighters. Create 4v4 for group play, or choose 1v1 / Battle Royale. Join before a match starts to fight; late arrivals spectate.</p>
           </div>
           <button class="ps-tut-close" id="ps-net-close">Close</button>
@@ -134,7 +134,7 @@ export class OnlineRoomModal {
           </details>
           <div id="ps-duel-search">
             <button type="button" class="ps-btn-primary" id="ps-find-duel">Find Anonymous 1v1</button>
-            <p class="ps-vrm-meta">Join a waiting guest or open a hand combat room. Guest names only. No spectators. Visitor selects Ready Up, host starts.</p>
+            <p class="ps-vrm-meta">Human first. If nobody joins within 15 seconds, face a Hard Bot. Bot matches are unranked.</p>
           </div>
           <div class="ps-srv-config-row">
             <div class="ps-srv-mode-group">
@@ -157,10 +157,10 @@ export class OnlineRoomModal {
           </div>
 
           <div class="ps-srv-dir" id="ps-srv-dir"></div>
-          <div class="ps-panel-label-row" style="margin-top:12px;"><span>COMMUNITY LEADERBOARD</span></div>
+          <details class="ps-control-card"><summary>Leaderboard</summary>
           <div class="ps-srv-dir" id="ps-srv-leaderboard">
             <span class="ps-vrm-meta">Finish a server match to appear here.</span>
-          </div>
+          </div></details>
 
           <div class="ps-net-roster-wrap hidden" id="ps-srv-active">
             <div class="ps-ros-label-row">

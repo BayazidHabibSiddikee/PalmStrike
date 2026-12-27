@@ -564,6 +564,63 @@ function resolveHit(room, attacker, pack) {
     }
   }
 }
+function applyFighterInput(room, fighter, msg) {
+      const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
+      const moveZ = typeof msg.moveZ === "number" && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
+      fighter.inputX = Math.max(-1, Math.min(1, moveX));
+      fighter.inputZ = Math.max(-1, Math.min(1, moveZ));
+      const nextBlock = msg.blocking === true;
+      const nextGuard = msg.strongGuard === true;
+      if ((nextBlock || nextGuard) && (fighter.stamina <= 0 || fighter.exhausted)) { fighter.blocking = false; fighter.strongGuard = false; }
+      else {
+        if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
+        fighter.blocking = nextBlock;
+        fighter.strongGuard = nextGuard;
+      }
+      const action = typeof msg.action === "string" ? msg.action : "none";
+      if (msg.pressed === true && action !== "none" && action !== "block" &&
+        action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
+        const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
+        if (!spec) return;
+        if (action === "special" && fighter.chi < 100) return;
+        const staminaCost = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 }[action] || 0;
+        if (fighter.exhausted || fighter.stamina < staminaCost) return;
+        fighter.stamina = Math.max(0, fighter.stamina - staminaCost);
+        if (fighter.stamina <= 0) fighter.exhausted = true;
+        if (action === "special") fighter.chi = 0;
+        const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
+        fighter.move = action;
+        fighter.moveTimer = 0;
+        fighter.moveDur = spec.dur / (pack.speed * (usesSoulsucker(room, fighter) ? 0.9 / 0.96 : 1));
+        fighter.hitDone = false;
+        if (action === "dodge_left" || action === "dodge_right") fighter.dodgeTimer = 0.34;
+      }
+}
+
+// The bot sees current actions and distance, and obeys the same recovery and stamina rules.
+function driveBot(room, dt) {
+  const bot = room.fighters.get("bot-hard");
+  const human = room.fighters.get(room.hostId);
+  if (!bot || !human || bot.ko || human.ko || !room.clients.has(human.id)) return;
+  bot.think = (bot.think || 0) - dt;
+  if (bot.think > 0) return;
+  bot.think = 0.13 + Math.random() * 0.08;
+  const gap = Math.hypot(bot.x-human.x, bot.z-human.z);
+  const threat = human.move !== "none" && !human.hitDone && gap < 1.95;
+  const tired = bot.exhausted || bot.stamina < 14;
+  const guard = !tired && threat && bot.move === "none" && Math.random() < 0.78;
+  const punish = human.hitstunTimer > 0 || human.exhausted || human.hitDone && human.move !== "none";
+  let action = "none";
+  if (!guard && !tired && gap < 1.72) {
+    if (bot.chi >= 100 && gap < 1.5) action = "special";
+    else if (gap > 1.44) action = "kick";
+    else if ((human.blocking || punish) && bot.stamina >= 26) action = "heavy_strike";
+    else action = Math.random() < 0.5 ? "left_punch" : "right_punch";
+  }
+  applyFighterInput(room,bot,{action,pressed:true,blocking:guard,
+    moveZ:tired ? (gap < 2.35 ? -0.85 : 0) : gap > 1.34 ? 1 : 0,
+    moveX:gap > 1.9 ? Math.sin(room.roundTimer*3)*0.32 : 0});
+}
 function stepRoom(room, dt) {
   for (let index = room.events.length - 1; index >= 0; index--) {
     room.events[index].ttl -= dt;
@@ -594,6 +651,7 @@ function stepRoom(room, dt) {
     return;
   }
   room.roundTimer = Math.max(0, room.roundTimer - dt);
+  driveBot(room, dt);
   const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
   const fighters = Array.from(room.fighters.values());
   for (const fighter of fighters) {
@@ -819,7 +877,7 @@ export class RoomHub extends DurableObject {
     }
 
     for (const id of this.room.fighters.keys()) {
-      if (!live.has(id) && !this.room.reservations.has(id)) {
+      if (id !== "bot-hard" && !live.has(id) && !this.room.reservations.has(id)) {
         this.room.fighters.delete(id);
         this.room.rematchVotes.delete(id);
       }
@@ -951,6 +1009,9 @@ export class RoomHub extends DurableObject {
     }
     if (!room.hostId) room.hostId = conn.id;
 
+    if (room.anonymous && action === "create") {
+      this.ctx.waitUntil(new Promise(resolve => setTimeout(resolve, 15000)).then(() => this.fillEmptyDuel(room)));
+    }
     server.send(JSON.stringify({
       type: "joined",
       selfId: conn.id,
@@ -1430,6 +1491,17 @@ export class RoomHub extends DurableObject {
     }
   }
 
+  async fillEmptyDuel(room) {
+    if (this.room !== room || !room.anonymous || room.mode !== "1v1" || room.phase !== "lobby" ||
+        room.fighters.size !== 1 || !room.clients.has(room.hostId) || !room.fighters.has(room.hostId)) return;
+    const bot = makeFighter({id:"bot-hard",name:"Hard Bot",playerId:crypto.randomUUID(),styleId:"boxing"},pickTeam(room));
+    room.fighters.set(bot.id,bot);
+    this.startRoomMatch(room);
+    broadcastRoom(room);
+    await this.persistRoom();
+    await this.updateDirectory();
+  }
+
   startRoomMatch(room) {
     if (room.mode === "4v4") {
       const red = [...room.fighters.values()].filter(f => f.team === "red").length;
@@ -1528,6 +1600,7 @@ export class RoomHub extends DurableObject {
       return;
     }
     if (msg.type === "rematch" && room.phase === "ended" && !conn.spectator && room.fighters.has(conn.id)) {
+      if (room.fighters.has("bot-hard")) room.rematchVotes.add("bot-hard");
       room.rematchVotes.add(conn.id);
       if (room.fighters.size >= 2 && room.rematchVotes.size === room.fighters.size) this.startRoomMatch(room);
       broadcastRoom(room);
@@ -1559,36 +1632,7 @@ export class RoomHub extends DurableObject {
     if (msg.type === "input" && !conn.spectator && room.phase === "fighting") {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
-      const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
-      const moveZ = typeof msg.moveZ === "number" && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
-      fighter.inputX = Math.max(-1, Math.min(1, moveX));
-      fighter.inputZ = Math.max(-1, Math.min(1, moveZ));
-      const nextBlock = msg.blocking === true;
-      const nextGuard = msg.strongGuard === true;
-      if ((nextBlock || nextGuard) && (fighter.stamina <= 0 || fighter.exhausted)) { fighter.blocking = false; fighter.strongGuard = false; }
-      else {
-        if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
-        fighter.blocking = nextBlock;
-        fighter.strongGuard = nextGuard;
-      }
-      const action = typeof msg.action === "string" ? msg.action : "none";
-      if (msg.pressed === true && action !== "none" && action !== "block" &&
-        action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
-        const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
-        if (!spec) return;
-        if (action === "special" && fighter.chi < 100) return;
-        const staminaCost = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 }[action] || 0;
-        if (fighter.exhausted || fighter.stamina < staminaCost) return;
-        fighter.stamina = Math.max(0, fighter.stamina - staminaCost);
-        if (fighter.stamina <= 0) fighter.exhausted = true;
-        if (action === "special") fighter.chi = 0;
-        const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
-        fighter.move = action;
-        fighter.moveTimer = 0;
-        fighter.moveDur = spec.dur / (pack.speed * (usesSoulsucker(room, fighter) ? 0.9 / 0.96 : 1));
-        fighter.hitDone = false;
-        if (action === "dodge_left" || action === "dodge_right") fighter.dodgeTimer = 0.34;
-      }
+      applyFighterInput(room, fighter, msg);
       try {
         conn.ws.serializeAttachment({
           id: conn.id,
@@ -1613,6 +1657,7 @@ export class RoomHub extends DurableObject {
   }
 
   async recordMatch(room) {
+    if (room.fighters.has("bot-hard")) return true;
     const fighters = Array.from(room.fighters.values());
     if (fighters.length < 2) return false;
     let winnerTeam = "draw";

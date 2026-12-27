@@ -154,3 +154,5 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 
 - [x] Add opt-in opponent-only video for two fighters on Cloudflare and automated two-browser coverage.
 - [ ] Evaluate two physical devices under network loss. Standalone USD 0.60 is below the Paddle USD minimum. Do not enable payments.
+
+- [x] Clarify control guide and provide unranked hard bot after 15 seconds without a second anonymous fighter.

@@ -282,3 +282,5 @@ Added guest matchmaking via the public directory and rival-only quick chat. All 
 ## Opt-in duel calls
 
 Added socket-bound consent, optional microphone, bounded server relay and teardown for 1v1. Calls are excluded from room persistence. Focused Worker tests passed 14/14. No checkout enabled. Browser tests use simulated hardware.
+
+Anonymous fallback uses the server input rules. Focused Worker tests 16/16 passed including human priority, damage, stamina and unranked fallback.

@@ -2,12 +2,11 @@
 const { spawn } = require('node:child_process');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
-const ts = require('typescript');
+const { stripTypeScriptTypes } = require('node:module');
 const { chromium } = require('playwright');
 module.exports = async function checkVideo() {
-  const source = ts.transpileModule(readFileSync('src/duelVideo.ts','utf8'), {
-    compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
-  }).outputText;
+  const source = stripTypeScriptTypes(readFileSync('src/duelVideo.ts','utf8'), {mode:'transform'})
+    .replace('export class DuelVideo', 'exports.DuelVideo = class DuelVideo');
   const server = spawn('npm',['--prefix','cloudflare','run','dev','--','--host','127.0.0.1','--port','4198'],{detached:true,stdio:'inherit'});
   let browser;
   try {

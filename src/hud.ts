@@ -558,25 +558,29 @@ export class GameHUD {
           </div>
           <h1 class="ps-sr-only" id="ps-title-heading">PalmStrike: The Gesture Arena</h1>
           ${LOGO_SVG}
-          <p class="ps-tagline">Your hands are the controller. Read your opponent, master your timing, and fight your way to the top.</p>
+          <p class="ps-tagline">Choose your controls, then enter the arena.</p>
 
           <div class="ps-hero-cta-row">
             <button class="ps-btn-primary ps-hero-play" id="ps-start-duel" type="button">
               <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
               Enter Arena
             </button>
-            <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
           </div>
+          <div class="ps-input-switch" role="group" aria-label="Fight controls">
+            <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
 
-          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button>
+          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button></div>
           <p class="ps-camera-note"><span class="ps-status-dot"></span><span id="ps-input-note">Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</span></p>
           <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
-          <div class="ps-title-features" aria-label="Game features">
-            <span>WEBCAM GESTURES</span>
-            <span>ADAPTIVE AI</span>
-            <span>ONLINE ROOMS</span>
-          </div>
+          <details class="ps-control-card">
+            <summary>Control guide</summary>
+            <div><b>Move</b><span>Shift two open palms</span><kbd>WASD</kbd></div>
+            <div><b>Punch</b><span>Thrust a fist</span><kbd>J / K</kbd></div>
+            <div><b>Kick</b><span>Hold ✌ for 0.35s</span><kbd>V</kbd></div>
+            <div><b>Block</b><span>One open palm</span><kbd>L</kbd></div>
+            <div><b>Guard</b><span>Hands together</span><kbd>G</kbd></div>
+          </details>
           <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">Match options <span aria-hidden="true">↓</span></button>
         </section>
 
@@ -648,7 +652,7 @@ export class GameHUD {
                 <span>ROOMS &amp; COMMUNITY</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>4v4 / 8-player Royale</span></button>
+                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>Anonymous 1v1 / Teams / Royale</span></button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
                 <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
               </div>
@@ -1284,7 +1288,6 @@ export class GameHUD {
             </label>
 
             <button class="ps-btn-secondary ps-tut-cam-toggle" id="ps-tut-cam-toggle">Enable Camera</button>
-          </div>
 
           <div class="ps-tut-info-col">
             <div id="ps-tut-step-body" style="display:flex;flex-direction:column;gap:14px;flex:1;justify-content:space-between;">
@@ -2484,7 +2487,7 @@ export class GameHUD {
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
       ? 'WASD/arrows move · J/K punch · V kick · L/G guard · Q/E dodge · H heavy · U special.'
-      : 'Spread both open palms and lift them to advance. Kick command: hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up.';
+      : 'Lift two open palms to advance. Hold ✌ for 0.35s to kick.';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
@@ -2495,13 +2498,14 @@ export class GameHUD {
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();
-    const duel = !isReplay && snap.mode === 'server_arena' && snap.serverRoom?.connected &&
+    const botDuel = snap.serverRoom?.fighters.some(f => f.id === 'bot-hard');
+    const duel = !botDuel && !isReplay && snap.mode === 'server_arena' && snap.serverRoom?.connected &&
       snap.serverRoom.mode === '1v1' && snap.serverRoom.phase === 'fighting' && snap.serverRoom.selfTeam !== 'spectator';
     this.videoCall.enable(!!duel);
     this.duelChat.hidden = !duel;
     if (!duel) { this.duelChat.open = false; this.messageUntil = 0; }
     this.duelMessage.hidden = !duel || performance.now() >= this.messageUntil;
-    const canUseVoice =
+    const canUseVoice = !botDuel &&
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
       !!snap.serverRoom.voiceToken &&

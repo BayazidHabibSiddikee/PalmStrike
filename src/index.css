@@ -5681,3 +5681,29 @@ html[data-visual-comfort="reduced"] .ps-damage-vignette.low-hp {
     color: #f2e8d7;
   }
 }
+
+/* Shared controls for the start screen and online lobby. */
+.ps-input-switch {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+  width:100%; max-width:460px;
+}
+.ps-title-screen .ps-input-switch .ps-hero-camera {
+  width:100%; min-width:0; min-height:44px; padding:8px; font-size:12px; white-space:normal;
+}
+.ps-input-switch [aria-pressed=true] { border-color:#61ebc1; background:#123830; color:#afffe5; }
+.ps-control-card, #ps-duel-search {
+  box-sizing:border-box; width:100%; padding:10px 14px; margin:8px 0;
+  background:#101b2ae8; color:#eff7ff; border:1px solid #32465e; border-radius:12px;
+  font:500 13px/1.45 system-ui; text-align:left;
+}
+.ps-control-card summary { cursor:pointer; color:#a5e4ff; font-weight:700; padding:3px; }
+.ps-control-card > div:not(.ps-srv-dir) {
+  display:grid; grid-template-columns:52px 1fr auto; gap:8px; align-items:center;
+  border-top:1px solid #26384b; padding:6px 0;
+}
+.ps-control-card kbd { color:#92f9d8; background:#183933; padding:2px 6px; border-radius:5px; }
+#ps-duel-search { border-color:#327765; background:linear-gradient(115deg,#123732,#101e30); }
+#ps-find-duel { width:100%; min-height:44px; }
+#ps-duel-search p { margin:8px 0 0; color:#c2e2de; }
+#ps-srv-section .ps-srv-config-row { flex-wrap:wrap; gap:8px; }
+#ps-srv-section .ps-srv-mode-group { display:flex; flex-wrap:wrap; gap:6px; }
