@@ -204,3 +204,25 @@ test('ended webcam track clears tracking state and reports camera recovery statu
   engine['handleVideoTrackEnded'](stream, 7);
   assert.equal(stopped, 2, 'stale ended event is ignored');
 });
+
+
+test('two open palms steer on confirmed frames and tracking loss immediately releases movement', () => {
+  const { frame } = gestures(FighterStyleId.BOXING);
+  frame(0, ['Left',0.25,0.56,4], ['Right',0.65,0.56,4]);
+  for (let t=50;t<=300;t+=50) frame(t, ['Left',0.45,0.36,4], ['Right',0.85,0.36,4]);
+  const active = frame(350, ['Left',0.45,0.36,4], ['Right',0.85,0.36,4]);
+  assert.ok(active.moveX>0 && active.moveZ>0);
+  assert.equal(active.move,MoveType.NONE);
+  const loss=frame(400);
+  assert.equal(loss.moveX,0);
+  assert.equal(loss.moveZ,0);
+});
+
+test('a single outward open palm commands a dodge without repeating continuously', () => {
+  const {frame,edges}=gestures(FighterStyleId.BOXING);
+  frame(0,['Left',0.42,0.55,4]);
+  const moved=frame(45,['Left',0.32,0.55,4]);
+  assert.equal(moved.move,MoveType.DODGE_LEFT);
+  frame(90,['Left',0.22,0.55,4]);
+  assert.deepEqual(edges,[MoveType.DODGE_LEFT]);
+});

@@ -40,7 +40,7 @@ test('a stalled tracker releases camera resources and clears held input', async 
       stopStreamOnly() { events.push('stream'); },
       closeLandmarker() { events.push('model'); },
       prevHands: { clear() {} }, handMotion: { reset() {} }, handDepth: { reset() {} }, displayLandmarks: { clear() {} },
-      kickGesture: { reset() {} },
+      kickGesture: { reset() {} }, palmSteering: { reset() {} },
       leftMarkerTracker: { reset() {} }, rightMarkerTracker: { reset() {} }, calibratedMarkerTracker: { reset() {} },
       setStatus(status: string) { events.push(status); },
     });
@@ -69,7 +69,7 @@ test('disconnect clears held gestures and detector history before a camera resta
     stopPolling() { events.push('poll'); },
     stopStreamOnly() { events.push('stream'); },
     prevHands: { clear() {} }, handMotion: { reset() {} }, handDepth: { reset() {} }, displayLandmarks: { clear() {} },
-    kickGesture: { reset() {} },
+    kickGesture: { reset() {} }, palmSteering: { reset() {} },
     leftMarkerTracker: { reset() { events.push('left'); } }, rightMarkerTracker: { reset() {} },
     calibratedMarkerTracker: { reset() {} },
     setStatus(status: string) { events.push(status); },
