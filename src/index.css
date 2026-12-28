@@ -5287,3 +5287,11 @@ canvas {
   .ps-practice-pad button { font-size:10px; padding:3px; min-height:42px; }
   .ps-practice-pad button small { font-size:8px; }
 }
+
+.ps-optional-practice {
+  margin-top: .8rem;
+  font-size: .78rem;
+  color: #a6a9b3;
+}
+.ps-optional-practice summary { cursor: pointer; }
+.ps-optional-practice button { margin-top: .5rem; }

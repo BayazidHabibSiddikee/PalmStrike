@@ -84,6 +84,7 @@ import {
 } from './dailyTrial.ts';
 import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
 import { InputHub } from './input/inputHub.ts';
+import { PendingCameraCapture } from './input/cameraCapture.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
@@ -191,11 +192,19 @@ class PalmStrikeScript extends xb.Script {
   private manualPractice = false;
   private readonly practiceInput = new LocalPracticeInput();
   private onKeyUpBound = (e: KeyboardEvent) => this.practiceInput.release('key:'+e.code);
-  private onVisibilityBound = () => { if (document.hidden) this.practiceInput.clear(); };
+  private onVisibilityBound = () => {
+    if (!document.hidden) return;
+    this.releaseNetworkInput();
+    // A hidden page must not keep a live or pending camera stream.
+    if (this.cameraStatus === 'active' || this.cameraStatus === 'loading') this.cancelCamera();
+  };
+  private onPageHideBound = () => this.cancelCamera();
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
+  private cameraCapture: PendingCameraCapture | null = null;
+  private cameraDisposed = false;
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
   private vrmStore = new VrmPersistenceStore();
@@ -500,10 +509,7 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         this.pendingCameraAction = null;
         this.cameraPausePhase = null;
-        this.cameraRequestGeneration++;
-        this.gesture?.stop();
-        this.cameraStatus = 'off';
-        this.gestureLabel = 'Camera Off';
+        this.cancelCamera();
         this.mode = 'solo';
         this.loadArena(ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING, true);
@@ -961,6 +967,7 @@ class PalmStrikeScript extends xb.Script {
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     document.addEventListener('visibilitychange', this.onVisibilityBound);
+    window.addEventListener('pagehide', this.onPageHideBound);
     window.addEventListener('blur', this.onBlurBound);
     window.addEventListener('pointerdown', this.onPointerDownBound, { passive: true });
 
@@ -1076,6 +1083,7 @@ class PalmStrikeScript extends xb.Script {
 
     const loading = import('./gestureEngine.ts')
       .then(({ GestureEngine: GestureEngineClass }) => {
+        if (this.cameraDisposed) throw new Error('Game disposed');
         const engine = new GestureEngineClass(
           (move, isEdge) => {
             if (this.settingsOpen) return;
@@ -1089,10 +1097,15 @@ class PalmStrikeScript extends xb.Script {
             this.webcamProvider?.pushGestureEdge(move, isEdge);
           },
           (status, label) => {
+            if (this.cameraDisposed) return;
             this.cameraStatus = status;
             this.gestureLabel = label;
-            if (status !== 'active') this.handTrails?.clear();
+            if (status !== 'active') {
+              this.handTrails?.clear();
+              this.webcamProvider?.clear();
+            }
             if (status === 'active') {
+              if (document.hidden) { this.cancelCamera(); return; }
               if (this.pendingCameraAction) {
                 const pending = this.pendingCameraAction;
                 this.pendingCameraAction = null;
@@ -1178,67 +1191,59 @@ class PalmStrikeScript extends xb.Script {
     if (this.cameraStatus !== 'loading') void this.toggleCamera();
   }
 
+  private cancelCamera(): void {
+    this.cameraRequestGeneration++;
+    this.pendingCameraAction = null;
+    this.cameraCapture?.cancel();
+    this.cameraCapture = null;
+    this.webcamProvider?.clear();
+    this.gesture?.stop();
+    this.cameraStatus = 'off';
+    this.gestureLabel = 'Camera Off';
+    if (!this.cameraDisposed) this.pushHud();
+  }
+
   private async toggleCamera(): Promise<void> {
-    if (this.manualPractice) return;
-    if (this.cameraStatus === 'loading') {
-      // A browser permission prompt cannot be dismissed by the page, but the
-      // user can cancel the pending start. If permission is granted later, the
-      // returned stream is stopped immediately instead of silently activating.
-      this.cameraRequestGeneration++;
-      this.pendingCameraAction = null;
-      this.gesture?.stop();
-      this.cameraStatus = 'off';
-      this.gestureLabel = 'Camera Off';
-      this.pushHud();
-      return;
-    }
-    if (this.cameraStatus === 'active') {
-      this.cameraRequestGeneration++;
-      this.pendingCameraAction = null;
-      this.gesture?.stop();
+    if (this.manualPractice || this.cameraDisposed) return;
+    if (this.cameraStatus === 'loading' || this.cameraStatus === 'active') {
+      this.cancelCamera();
       return;
     }
 
     const requestGeneration = ++this.cameraRequestGeneration;
-
-    // Start getUserMedia synchronously in the click's activation window. Loading
-    // MediaPipe first can outlive that window and suppress the browser permission prompt.
-    let cameraRequest: Promise<MediaStream> | null = null;
+    // Request permission synchronously, before the lazy model import.
+    let capture: PendingCameraCapture | null = null;
     if (navigator.mediaDevices?.getUserMedia) {
+      let request: Promise<MediaStream>;
       try {
-        cameraRequest = navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 320 },
-            height: { ideal: 240 },
-            facingMode: 'user',
-          },
+        request = navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
           audio: false,
         });
-        // A rejection can arrive while the hand-tracking module is still loading.
-        // Attach a handler immediately; the original promise is still awaited below.
-        void cameraRequest.catch(() => undefined);
       } catch (error) {
-        cameraRequest = Promise.reject(error);
-        void cameraRequest.catch(() => undefined);
+        request = Promise.reject(error);
       }
+      capture = new PendingCameraCapture(request);
+      this.cameraCapture = capture;
     }
 
     this.cameraStatus = 'loading';
-    this.gestureLabel = cameraRequest ? 'Requesting camera permission' : 'Loading hand AI';
+    this.gestureLabel = capture ? 'Requesting camera permission' : 'Loading hand AI';
     this.pushHud();
-
     try {
       const engine = await this.ensureGestureEngine();
-      if (cameraRequest) {
-        const stream = await cameraRequest;
-        if (requestGeneration !== this.cameraRequestGeneration) {
-          stream.getTracks().forEach((track) => track.stop());
+      if (capture) {
+        const stream = await capture.take();
+        if (!stream) return;
+        if (requestGeneration !== this.cameraRequestGeneration || document.hidden) {
+          stream.getTracks().forEach(track => track.stop());
+          if (requestGeneration === this.cameraRequestGeneration) this.cancelCamera();
           return;
         }
         await engine.start(stream);
       } else {
         if (requestGeneration !== this.cameraRequestGeneration) return;
-        await engine.toggle();
+        await engine.start();
       }
     } catch (error) {
       if (requestGeneration !== this.cameraRequestGeneration) return;
@@ -1264,6 +1269,9 @@ class PalmStrikeScript extends xb.Script {
             : 'HAND TRACKING FAILED TO LOAD',
       );
       this.pushHud();
+    } finally {
+      capture?.cancel();
+      if (this.cameraCapture === capture) this.cameraCapture = null;
     }
   }
 
@@ -1706,6 +1714,9 @@ class PalmStrikeScript extends xb.Script {
 
   private releaseNetworkInput(): void {
     this.practiceInput.clear();
+    this.webcamProvider?.clear();
+    this.bufferedMove = MoveType.NONE;
+    this.bufferedTimer = 0;
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     if (this.mode === 'server_arena' && this.authClient?.isConnected) {
@@ -4949,6 +4960,9 @@ class PalmStrikeScript extends xb.Script {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     document.removeEventListener('visibilitychange', this.onVisibilityBound);
+    window.removeEventListener('pagehide', this.onPageHideBound);
+    this.cameraDisposed = true;
+    this.cancelCamera();
     this.practiceInput.clear();
     window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);

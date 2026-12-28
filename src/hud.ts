@@ -474,7 +474,7 @@ export class GameHUD {
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
           </div>
 
-          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera required. Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</p>
+          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.</p>
 
           <div class="ps-title-features" aria-label="Game features">
             <span>WEBCAM GESTURES</span>
@@ -510,7 +510,7 @@ export class GameHUD {
                 <button class="ps-btn-secondary" id="ps-start-arcade" type="button" aria-label="Arcade Ladder, random combat style each stage" title="Random combat style each stage"><span class="ps-mode-icon" aria-hidden="true">01</span> Arcade Ladder · Random Loadout</button>
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
                   <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Gesture Training</button>
-                <button class="ps-btn-secondary" id="ps-start-practice" type="button"><span class="ps-mode-icon" aria-hidden="true">05</span> Try without camera</button>
+
               </div>
               <div class="ps-title-diff-row" id="ps-diff-row">
                 <span class="ps-diff-lbl">DIFFICULTY</span>
@@ -520,6 +520,7 @@ export class GameHUD {
                 <span>UNLOCK MORE AS YOU WIN</span>
               </div>
               <div class="ps-arena-strip" id="ps-arena-strip"></div>
+              <details class="ps-optional-practice"><summary>Optional local controls</summary><button class="ps-btn-secondary" id="ps-start-practice" type="button">Practice without camera (unscored)</button></details>
             </div>
 
             <div class="ps-hub-pane hidden" data-hub-pane="loadout" id="ps-pane-loadout" role="tabpanel" aria-labelledby="ps-tab-loadout" aria-hidden="true">
@@ -1307,14 +1308,14 @@ export class GameHUD {
               <div>
                 <span class="ps-setting-eyebrow">CONTROLS</span>
                 <h3 id="ps-setting-camera-title">Camera &amp; hand tracking</h3>
-                <p>A camera is required for gesture training and matches. Local practice can use buttons.</p>
+                <p>Hand tracking runs locally. The live match preview shows only hand landmarks; raw video is visible only in calibration.</p>
               </div>
               <span class="ps-setting-status" id="ps-settings-camera-status">Camera off</span>
             </div>
             <div class="ps-setting-row">
               <div class="ps-setting-copy">
                 <strong>Hand tracking</strong>
-                <span>Enable or disable the camera gesture controls.</span>
+                <span>Enable or disable the camera gesture controls. Microphone is not requested.</span>
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-cam-toggle" type="button">Enable Camera</button>
             </div>

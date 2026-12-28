@@ -37,6 +37,8 @@ const MODEL_CDN =
 const WASM_CDN =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
 
+import { CAMERA_FRAME_MAX_AGE_MS } from './input/cameraCapture.ts';
+
 export class GestureEngine {
   private video: HTMLVideoElement;
   private pipCanvas: HTMLCanvasElement | null = null;
@@ -54,6 +56,9 @@ export class GestureEngine {
   private lastLumaSampleMs = 0;
   private frameLuma = 0.5;
   private startGeneration = 0;
+  private streamEnded: (() => void) | null = null;
+  private lastGoodFrameMs = 0;
+  private disposed = false;
 
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
@@ -122,6 +127,7 @@ export class GestureEngine {
 
   public setCalibrationOverlay(enabled: boolean): void {
     this.calibrationOverlay = enabled;
+    if (!enabled) this.pipCtx?.clearRect(0, 0, this.pipCanvas?.width ?? 0, this.pipCanvas?.height ?? 0);
   }
 
   public setSensitivity(sens: number): void {
@@ -153,8 +159,14 @@ export class GestureEngine {
   }
 
   public async start(providedStream?: MediaStream): Promise<void> {
-    if (this.status === 'active' || this.status === 'loading') return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (this.disposed || this.status === 'active' || this.status === 'loading') {
+      // start takes ownership of a supplied stream, including a rejected start.
+      if (providedStream && providedStream !== this.stream) {
+        providedStream.getTracks().forEach(t => t.stop());
+      }
+      return;
+    }
+    if (!providedStream && !navigator.mediaDevices?.getUserMedia) {
       this.setStatus('unavailable', 'No Camera API');
       return;
     }
@@ -162,83 +174,81 @@ export class GestureEngine {
     const gen = ++this.startGeneration;
     this.setStatus('loading', 'Starting Camera...');
     try {
-      const stream =
-        providedStream ??
-        (await navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 320 },
-            height: { ideal: 240 },
-            facingMode: 'user',
-          },
-          audio: false,
-        }));
+      const stream = providedStream ?? await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+        audio: false,
+      });
       if (gen !== this.startGeneration) {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach(t => t.stop());
         return;
       }
       this.stream = stream;
-      this.video.srcObject = this.stream;
-      await this.video.play();
-      if (gen !== this.startGeneration) {
-        this.stopStreamOnly();
-        return;
+      const videoTracks = stream.getVideoTracks();
+      if (!videoTracks.some(t => t.readyState === 'live')) {
+        throw new Error('Camera stream has no live video');
       }
+      // Do not leave an accidentally supplied audio track running.
+      stream.getAudioTracks().forEach(t => t.stop());
+      this.streamEnded = () => {
+        if (gen !== this.startGeneration || stream !== this.stream) return;
+        if (!videoTracks.some(t => t.readyState === 'live')) {
+          this.failCamera('error', 'Camera disconnected');
+        }
+      };
+      videoTracks.forEach(t => t.addEventListener('ended', this.streamEnded!));
+      this.video.srcObject = stream;
+      await this.video.play();
+      if (gen !== this.startGeneration) return;
 
       if (!this.landmarker) {
         this.setStatus('loading', 'Loading Hand AI...');
         const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
-        if (gen !== this.startGeneration) {
-          this.stopStreamOnly();
-          return;
-        }
+        if (gen !== this.startGeneration) return;
+        const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: MODEL_CDN, delegate },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.55,
+          minHandPresenceConfidence: 0.55,
+          minTrackingConfidence: 0.5,
+        });
+        let detector: HandLandmarker;
         try {
-          this.landmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: MODEL_CDN,
-              delegate: 'GPU',
-            },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.55,
-            minHandPresenceConfidence: 0.55,
-            minTrackingConfidence: 0.5,
-          });
-        } catch {
-          this.landmarker = await HandLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath: MODEL_CDN,
-              delegate: 'CPU',
-            },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.55,
-            minHandPresenceConfidence: 0.55,
-            minTrackingConfidence: 0.5,
-          });
+          detector = await create('GPU');
+        } catch (error) {
+          // A cancelled GPU load must not launch a CPU load.
+          if (gen !== this.startGeneration) return;
+          detector = await create('CPU');
         }
         if (gen !== this.startGeneration) {
-          this.stopStreamOnly();
+          detector.close();
           return;
         }
+        this.landmarker = detector;
       }
-
+      this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');
-      this.startPolling();
+      if (gen === this.startGeneration) this.startPolling();
     } catch (err) {
-      if (gen !== this.startGeneration) {
-        this.stopStreamOnly();
-        return;
-      }
+      // Only the current request can change current camera state.
+      if (gen !== this.startGeneration) return;
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        this.setStatus('denied', 'Camera Denied');
+        this.failCamera('denied', 'Camera Denied');
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        this.setStatus('unavailable', 'No Camera Found');
+        this.failCamera('unavailable', 'No Camera Found');
       } else {
-        this.setStatus('error', 'Tracking Offline');
+        this.failCamera('error', 'Tracking Offline');
       }
-      this.stopStreamOnly();
     }
+  }
+
+  private failCamera(status: CameraStatus, label: string): void {
+    this.startGeneration++;
+    this.stopPolling();
+    this.stopStreamOnly();
+    this.resetTracking(label);
+    this.setStatus(status, label);
   }
 
   private setStatus(status: CameraStatus, label: string): void {
@@ -266,9 +276,11 @@ export class GestureEngine {
 
   private stopStreamOnly(): void {
     if (this.stream) {
+      if (this.streamEnded) this.stream.getVideoTracks().forEach(t => t.removeEventListener('ended', this.streamEnded!));
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
+    this.streamEnded = null;
     this.video.srcObject = null;
   }
 
@@ -276,15 +288,24 @@ export class GestureEngine {
     this.startGeneration++;
     this.stopPolling();
     this.stopStreamOnly();
+    this.resetTracking('Camera Off');
+    this.setStatus('off', 'Camera Off');
+  }
+
+  private resetTracking(label: string): void {
     this.prevHands.clear();
     this.displayLandmarks.clear();
     this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
     this.holdLabel = '';
     this.holdLabelUntil = 0;
+    this.lastPunchTime = performance.now();
+    this.lastLumaSampleMs = 0;
+    this.frameLuma = 0.5;
+    this.lastGoodFrameMs = 0;
     this.lastSnapshot = {
       move: MoveType.NONE,
-      label: 'Camera Off',
+      label,
       moveX: 0,
       moveZ: 0,
       leftSpeed: 0,
@@ -302,7 +323,10 @@ export class GestureEngine {
       confidence: 0,
       timestamp: performance.now(),
     };
-    this.setStatus('off', 'Camera Off');
+    this.pipCtx?.clearRect(0, 0, this.pipCanvas?.width ?? 0, this.pipCanvas?.height ?? 0);
+    this.lumaCtx?.clearRect(0, 0, this.lumaCanvas.width, this.lumaCanvas.height);
+    this.onFingertips?.(null, null, MoveType.NONE);
+    this.onTelemetry?.(this.lastSnapshot);
   }
 
   /**
@@ -375,6 +399,14 @@ export class GestureEngine {
   }
 
   private processFrame(): void {
+    const now = performance.now();
+    if (this.status !== 'active') return;
+    // Frozen frames or repeated inference errors must never hold a gesture.
+    if (this.lastGoodFrameMs > 0 && now - this.lastGoodFrameMs > CAMERA_FRAME_MAX_AGE_MS) {
+      const priorTime = this.lastVideoTime;
+      this.resetTracking('Waiting for camera frames');
+      this.lastVideoTime = priorTime; // do not process a frozen frame as new
+    }
     if (
       this.status !== 'active' ||
       !this.landmarker ||
@@ -384,8 +416,7 @@ export class GestureEngine {
       return;
     }
 
-    const now = performance.now();
-    if (this.lastVideoTime > 0 && this.video.currentTime === this.lastVideoTime) return;
+    if (this.lastVideoTime >= 0 && this.video.currentTime === this.lastVideoTime) return;
     this.lastVideoTime = this.video.currentTime;
     this.sampleFrameLuma(now);
 
@@ -396,6 +427,7 @@ export class GestureEngine {
       return;
     }
 
+    this.lastGoodFrameMs = now;
     const hands = result.landmarks ?? [];
     const handedness = result.handedness ?? [];
 
@@ -517,10 +549,8 @@ export class GestureEngine {
     // Prune stale histories for hands no longer visible
     for (const side of ['Left', 'Right'] as const) {
       if (!seenSides.has(side)) {
-        const prev = this.prevHands.get(side);
-        if (prev && now - prev.time > 600) {
-          this.prevHands.delete(side);
-        }
+        this.prevHands.delete(side);
+        this.displayLandmarks.delete(side);
       }
     }
 
@@ -718,8 +748,11 @@ export class GestureEngine {
     ctx.save();
     ctx.clearRect(0, 0, w, h);
 
-    // Mirrored webcam feed
-    if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
+    // Show raw pixels only in the local, explicitly opened calibration view.
+    // In matches the preview is a skeleton, never a face or room image.
+    ctx.fillStyle = '#10131c';
+    ctx.fillRect(0, 0, w, h);
+    if (this.calibrationOverlay && this.video.readyState >= 2 && this.video.videoWidth > 0) {
       ctx.translate(w, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(this.video, 0, 0, w, h);
@@ -830,6 +863,7 @@ export class GestureEngine {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.stop();
     if (this.landmarker) {
       this.landmarker.close();

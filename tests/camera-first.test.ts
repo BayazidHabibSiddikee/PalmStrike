@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { GestureEngine } from '../src/gestureEngine.ts';
+import { PendingCameraCapture, CAMERA_FRAME_MAX_AGE_MS } from '../src/input/cameraCapture.ts';
+import { WebcamHandProvider } from '../src/input/webcamProvider.ts';
+import { MoveType } from '../src/types.ts';
+import { AuthoritativeRoomClient } from '../src/authoritativeClient.ts';
+
+function deferred<T>() {
+  let resolve!: (v:T)=>void, reject!: (err:unknown)=>void;
+  const promise = new Promise<T>((r,j)=>{resolve=r;reject=j;});
+  return {promise,resolve,reject};
+}
+class FakeTrack extends EventTarget {
+  readyState = 'live';
+  stopped = 0;
+  stop() { this.stopped++; this.readyState='ended'; }
+  end() { this.readyState='ended'; this.dispatchEvent(new Event('ended')); }
+}
+function fakeStream(withAudio=false) {
+  const video = new FakeTrack(), audio = new FakeTrack();
+  const stream = {
+    getTracks: () => withAudio ? [video,audio] : [video],
+    getVideoTracks:()=>[video],
+    getAudioTracks:()=>withAudio ? [audio] : [],
+  } as unknown as MediaStream;
+  return {stream,video,audio};
+}
+const flush = async()=>{for(let i=0;i<8;i++) await Promise.resolve();};
+let clock=1000, video:any, draws:any[], intervals:Set<number>, nextTimer=0;
+let engine:GestureEngine;
+const originals = {document:globalThis.document,window:globalThis.window,
+  resolver:FilesetResolver.forVisionTasks,create:HandLandmarker.createFromOptions,
+  now:performance.now};
+let detector:any;
+beforeEach(()=>{
+  clock=1000; draws=[]; intervals=new Set(); nextTimer=0;
+  video={srcObject:null,readyState:2,videoWidth:320,currentTime:0,play:()=>Promise.resolve()};
+  const ctx:any=new Proxy({drawImage:(...args:any[])=>draws.push(args[0]),getImageData:()=>({data:new Uint8Array(4)}),
+    clearRect:()=>{},fillRect:()=>{}},{get:(o,k)=>k in o?o[k]:()=>{}});
+  Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:{createElement:(type:string)=>type==='video'?video:{width:24,height:18,getContext:()=>ctx}}});
+  Object.defineProperty(globalThis,'window',{configurable:true,writable:true,value:{setInterval:()=>{intervals.add(++nextTimer);return nextTimer;},clearInterval:(id:number)=>intervals.delete(id)}});
+  Object.defineProperty(performance,'now',{configurable:true,value:()=>clock});
+  FilesetResolver.forVisionTasks=async()=>({} as any);
+  detector={close:()=>{},detectForVideo:()=>({landmarks:[],handedness:[]})};
+  HandLandmarker.createFromOptions=async()=>detector;
+  engine=new GestureEngine(()=>{},()=>{});
+});
+afterEach(()=>{
+  engine?.dispose();
+  FilesetResolver.forVisionTasks=originals.resolver;
+  HandLandmarker.createFromOptions=originals.create;
+  Object.defineProperty(performance,'now',{configurable:true,value:originals.now});
+  Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:originals.document});
+  Object.defineProperty(globalThis,'window',{configurable:true,writable:true,value:originals.window});
+});
+
+test('cancelled permission stream is stopped even before a slow model import can finish', async ()=>{
+  const d=deferred<MediaStream>(), c=new PendingCameraCapture(d.promise), a=fakeStream();
+  c.cancel();d.resolve(a.stream);
+  expect(await c.take()).toBeNull();expect(a.video.stopped).toBe(1);
+  const b=fakeStream(), c2=new PendingCameraCapture(Promise.resolve(b.stream));
+  await flush();c2.cancel();expect(b.video.stopped).toBe(1);expect(await c2.take()).toBeNull();
+  const c3=new PendingCameraCapture(Promise.resolve(a.stream));
+  expect(await c3.take()).toBe(a.stream);c3.cancel();expect(a.video.stopped).toBe(1);
+});
+
+test('old video.play completion cannot stop a newer live camera; extra stream is closed',async()=>{
+  const d=deferred<void>(), a=fakeStream(),b=fakeStream(true);
+  video.play=()=>d.promise;
+  const first=engine.start(a.stream); await flush();
+  engine.stop(); video.play=()=>Promise.resolve();
+  await engine.start(b.stream); expect(engine.getStatus()).toBe('active');
+  d.resolve(); await first;
+  expect(a.video.stopped).toBe(1);expect(b.video.stopped).toBe(0);
+  expect(b.audio.stopped).toBe(1);expect(video.srcObject).toBe(b.stream);expect(intervals.size).toBe(1);
+  const extra=fakeStream();await engine.start(extra.stream);expect(extra.video.stopped).toBe(1);
+});
+
+test('late GPU detector is disposed without replacing the current detector',async()=>{
+  const d=deferred<any>(),a=fakeStream(),b=fakeStream();
+  let firstClosed=0,currentClosed=0, n=0;
+  const newer={close:()=>currentClosed++,detectForVideo:()=>({landmarks:[]})};
+  HandLandmarker.createFromOptions=async()=>++n===1?d.promise:newer as any;
+  const first=engine.start(a.stream);await flush();expect(n).toBe(1);
+  engine.stop();await engine.start(b.stream);
+  d.resolve({close:()=>firstClosed++});await first;
+  expect(firstClosed).toBe(1);expect(currentClosed).toBe(0);expect(b.video.stopped).toBe(0);
+  expect((engine as any).landmarker).toBe(newer);
+});
+
+test('GPU failure falls back to CPU only for the current generation',async()=>{
+  const delegates:string[]=[];
+  HandLandmarker.createFromOptions=async(_vision,options)=>{
+    const delegate=options.baseOptions?.delegate??'';delegates.push(delegate);
+    if(delegate==='GPU')throw Error('unsupported');
+    return detector;
+  };
+  await engine.start(fakeStream().stream);
+  expect(delegates).toEqual(['GPU','CPU']);expect(engine.getStatus()).toBe('active');
+  engine.dispose(); engine=new GestureEngine(()=>{},()=>{});
+  const d=deferred<any>(); delegates.length=0;
+  HandLandmarker.createFromOptions=async(_vision,options)=>{delegates.push(options.baseOptions?.delegate??'');return d.promise;};
+  const a=fakeStream(),first=engine.start(a.stream);await flush();
+  engine.stop();d.reject(Error('cancelled'));await first;
+  expect(delegates).toEqual(['GPU']);expect(a.video.stopped).toBe(1);
+  expect(engine.getStatus()).toBe('off');
+});
+
+test('hardware camera removal closes capture and clears gestures',async()=>{
+  const a=fakeStream();await engine.start(a.stream);
+  Object.assign((engine as any).lastSnapshot,{moveX:1,moveZ:-1,handsDetected:2});
+  a.video.end();
+  expect(engine.getStatus()).toBe('error');expect(engine.getSnapshot().moveX).toBe(0);
+  expect(engine.getSnapshot().handsDetected).toBe(0);expect(video.srcObject).toBeNull();expect(intervals.size).toBe(0);
+});
+
+test('frozen frames reset all gesture history; recovery requires a genuinely new video timestamp',async()=>{
+  const a=fakeStream();await engine.start(a.stream);
+  let n=0;detector.detectForVideo=()=>{n++;return {landmarks:[],handedness:[]};};
+  const e=engine as any;
+  e.processFrame();expect(n).toBe(1);
+  Object.assign(e.lastSnapshot,{moveX:1,moveZ:-1,handsDetected:2});
+  e.prevHands.set('Left',{time:clock}); clock+=CAMERA_FRAME_MAX_AGE_MS+1;
+  e.processFrame();expect(n).toBe(1);expect(e.prevHands.size).toBe(0);
+  expect(engine.getSnapshot().moveX).toBe(0);
+  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
+  video.currentTime=1;e.processFrame();expect(n).toBe(2);
+  expect(engine.getSnapshot().label).toBe('Show Hands');
+});
+
+test('live preview draws only skeleton; calibration can show local video and stopping blanks it',async()=>{
+  const a=fakeStream();await engine.start(a.stream);
+  const ctx:any=new Proxy({drawImage:(v:any)=>draws.push(v),clearRect:()=>{}},{get:(o,k)=>k in o?o[k]:()=>{}});
+  engine.attachCanvas({width:320,height:240,getContext:()=>ctx} as any);
+  const e=engine as any;
+  draws=[]; e.drawPip([],'Show Hands',0,0,'none','none');expect(draws).toEqual([]);
+  engine.setCalibrationOverlay(true);
+  e.drawPip([],'Show Hands',0,0,'none','none');expect(draws).toEqual([video]);
+  engine.setCalibrationOverlay(false);draws=[];
+  e.drawPip([],'Show Hands',0,0,'none','none');expect(draws).toEqual([]);
+  engine.stop();expect(video.srcObject).toBeNull();
+});
+
+test('provider clears attacks, movement and guard when tracking is stale or inactive',async()=>{
+  await engine.start(fakeStream().stream);
+  const provider=new WebcamHandProvider(engine), e=engine as any;
+  Object.assign(e.lastSnapshot,{handsDetected:2,moveX:0.7,moveZ:0.3,leftPower:1,timestamp:clock});
+  provider.pushGestureEdge(MoveType.BLOCK,false);
+  provider.pushGestureEdge(MoveType.LEFT_PUNCH,true);
+  expect(provider.poll(0,clock)?.guardHeld).toBe(true);
+  provider.pushGestureEdge(MoveType.LEFT_PUNCH,true);
+  clock+=CAMERA_FRAME_MAX_AGE_MS+1;
+  expect(provider.poll(0,clock)).toBeNull();
+  Object.assign(e.lastSnapshot,{timestamp:clock,handsDetected:2});
+  const fresh=provider.poll(0,clock)!;expect(fresh.actions).toEqual([]);expect(fresh.guardHeld).toBe(false);
+  provider.pushGestureEdge(MoveType.LEFT_PUNCH,true);
+  Object.assign(e.lastSnapshot,{handsDetected:0});
+  expect(provider.poll(0,clock)).toBeNull();
+  engine.stop();expect(provider.poll(0,clock)).toBeNull();
+});
+
+test('source connection keeps camera data local and permission only from explicit enable path',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const hud=await Bun.file(new URL('../src/hud.ts',import.meta.url)).text();
+  expect(source).toContain('audio: false');
+  expect(source).toContain('this.cameraCapture?.cancel()');
+  expect(source).toContain("window.addEventListener('pagehide', this.onPageHideBound)");
+  expect(hud).toContain('<summary>Optional local controls</summary>');
+  expect(hud).toContain('opponents see your fighter, not your video');
+});
+
+test('actual multiplayer input serializer never sends extra video, landmarks or microphone fields',()=>{
+  const client=new AuthoritativeRoomClient(()=>{},undefined,'https://example.invalid');
+  const packets:any[]=[];
+  (client as any).ws={readyState:WebSocket.OPEN,send:(value:string)=>packets.push(JSON.parse(value))};
+  (client as any).state.connected=true;
+  client.sendInput({moveX:0.12345,moveZ:-0.5,action:MoveType.LEFT_PUNCH,pressed:true,
+    blocking:false,strongGuard:false,video:'private image',landmarks:[{x:1}],audio:'private audio'} as any);
+  expect(packets).toHaveLength(1);
+  expect(Object.keys(packets[0]).sort()).toEqual(['action','blocking','moveX','moveZ','pressed','seq','strongGuard','type']);
+  expect(packets[0].moveX).toBe(0.123);
+});
