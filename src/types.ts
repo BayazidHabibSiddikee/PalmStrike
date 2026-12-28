@@ -9,6 +9,8 @@ export enum ArenaId {
   MOUNTAIN_DOJO = 'mountain_dojo',
   SKY_SHRINE = 'sky_shrine',
   DARK_ARENA = 'dark_arena',
+  AMBER_AQUEDUCT = 'amber_aqueduct',
+  FROSTBELL_MONASTERY = 'frostbell_monastery',
 }
 
 export enum FighterStyleId {

@@ -1,6 +1,6 @@
 import { normalizeGraphicsProfile } from './game/graphicsProfile.ts';
 import {
-  ARENA_ORDER,
+  ARENA_ORDER, BONUS_ARENAS, SELECTABLE_ARENAS,
   ARENAS,
   DEFAULT_FIGHTER_PROFILE,
   DIFFICULTY_ORDER,
@@ -191,7 +191,7 @@ export function getDefaultSave(): SaveData {
     totalHits: 0,
     bestCombo: 0,
     highScore: 0,
-    unlockedArenas: [ArenaId.TRAINING_VILLAGE],
+    unlockedArenas: [ArenaId.TRAINING_VILLAGE, ...BONUS_ARENAS],
     unlockedStyles: [FighterStyleId.BOXING, FighterStyleId.KARATE],
     selectedStyle: FighterStyleId.BOXING,
     selectedArena: ArenaId.TRAINING_VILLAGE,
@@ -242,7 +242,7 @@ export function loadSave(): SaveData {
           ? Math.max(0, parsed.highScore)
           : defaults.highScore,
       unlockedArenas: Array.isArray(parsed.unlockedArenas)
-        ? parsed.unlockedArenas.filter((a) => ARENA_ORDER.includes(a))
+        ? parsed.unlockedArenas.filter((a) => SELECTABLE_ARENAS.includes(a))
         : defaults.unlockedArenas,
       unlockedStyles: Array.isArray(parsed.unlockedStyles)
         ? parsed.unlockedStyles.filter((s) => STYLE_ORDER.includes(s))
@@ -252,7 +252,7 @@ export function loadSave(): SaveData {
           ? parsed.selectedStyle
           : defaults.selectedStyle,
       selectedArena:
-        parsed.selectedArena && ARENA_ORDER.includes(parsed.selectedArena)
+        parsed.selectedArena && SELECTABLE_ARENAS.includes(parsed.selectedArena)
           ? parsed.selectedArena
           : defaults.selectedArena,
       sensitivity:
@@ -310,6 +310,7 @@ export function loadSave(): SaveData {
     if (!merged.unlockedArenas.includes(ArenaId.TRAINING_VILLAGE)) {
       merged.unlockedArenas.push(ArenaId.TRAINING_VILLAGE);
     }
+    for (const id of BONUS_ARENAS) if (!merged.unlockedArenas.includes(id)) merged.unlockedArenas.push(id);
     if (!merged.unlockedStyles.includes(FighterStyleId.BOXING)) {
       merged.unlockedStyles.push(FighterStyleId.BOXING);
     }

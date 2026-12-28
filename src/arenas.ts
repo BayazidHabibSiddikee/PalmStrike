@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
 import { buildCourtyardDetail, installCourtyardSurfaces, type CourtyardDetail } from './game/arenaDetail.ts';
 import { ArenaFirelight } from './game/arenaFirelight.ts';
-import { ARENAS } from './constants.ts';
+import { ARENAS, PORTAL_ANGLES } from './constants.ts';
+import { buildHeritageScenery } from './game/heritageScenery.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
 
@@ -539,6 +540,43 @@ export function buildArenaEnvironment(
       });
     }
     group.add(ambientDrifter);
+  } else if (arenaId === ArenaId.AMBER_AQUEDUCT || arenaId === ArenaId.FROSTBELL_MONASTERY) {
+    const amber = arenaId === ArenaId.AMBER_AQUEDUCT;
+    const scenery = buildHeritageScenery(amber ? 'aqueduct' : 'monastery', textures, geometries, materials);
+    group.add(scenery.group);
+    courtyardDetail = buildCourtyardDetail(cfg.ringRadius, textures.outerTerrainMap, textures.outerTerrainBump);
+    group.add(courtyardDetail.group);
+    firelight = new ArenaFirelight(cfg.ringRadius);
+    group.add(firelight.group);
+    outerGroundMat.color.setHex(amber ? 0x977052 : 0x617681);
+    // Only use the bundled courtyard as a PBR material source. Its architecture
+    // stays out of the scene. Late arrivals are released on arena changes.
+    void new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(({scene}) => {
+      if (disposed) { disposeDecorativeAsset(scene); return; }
+      importedAssets.push(scene);
+      scenery.useStone(scene);
+      courtyardDetail?.useCourtyardMaterial(scene);
+      if (installCourtyardSurfaces(scene, outerGround, ringBase)) {
+        outerGroundMat.color.setHex(amber ? 0xcda578 : 0x9aabbb);
+        ringRimMat.color.setHex(amber ? 0xdfbc88 : 0x8c9fb1);
+      }
+    }, () => { /* Keep local terrain and wood materials. */ });
+    const loader = new THREE.TextureLoader();
+    void installObsidianFloor(url => loader.loadAsync(url), ringTopMat, () => disposed,
+      maps => {
+        importedTextures.push(...maps);
+        ringTopMat.color.setHex(amber ? 0xeac892 : 0xa5bcd0);
+        ringTopMat.roughness = amber ? .95 : .71;
+      }, textures.darkFloorMap.anisotropy);
+    const count = amber ? 48 : 84;
+    ambientDrifter = new THREE.InstancedMesh(trackGeo(new THREE.OctahedronGeometry(amber ? .012 : .023, 0)),
+      trackMat(new THREE.MeshBasicMaterial({color:amber ? 0xffdb90 : 0xe7f5ff})), count);
+    ambientDrifter.frustumCulled = false;
+    for (let i=0;i<count;i++) drifterData.push({
+      x: Math.sin(i*33.71)*10, y: (i*.753)%7, z: Math.cos(i*7.91)*10,
+      spd:(amber ? .11 : .45)+.22*(i%7)/7, phase:i*2.4,
+    });
+    group.add(ambientDrifter);
   } else {
     // Dark Arena: procedural monolith fallback, authored courtyard and braziers
     const monoCount = 18;
@@ -608,8 +646,7 @@ export function buildArenaEnvironment(
   const otherArenas = (Object.keys(ARENAS) as ArenaId[]).filter((id) => id !== arenaId);
   otherArenas.forEach((target, idx) => {
     const unlocked = unlockedArenas.includes(target);
-    const angles = [-Math.PI * 0.78, -Math.PI * 0.5, -Math.PI * 0.22];
-    const angle = angles[idx % angles.length];
+    const angle = PORTAL_ANGLES[idx];
     const dist = cfg.ringRadius + 2.6;
     const pos = new THREE.Vector3(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
     const ringMesh = addPortalArch(
@@ -641,7 +678,7 @@ export function buildArenaEnvironment(
     if (ambientDrifter) {
       for (let i = 0; i < drifterData.length; i++) {
         const d = drifterData[i];
-        if (arenaId === ArenaId.MOUNTAIN_DOJO) {
+        if (arenaId === ArenaId.MOUNTAIN_DOJO || arenaId === ArenaId.FROSTBELL_MONASTERY) {
           d.y -= d.spd * dt;
           d.x += Math.sin(time + d.phase) * dt * 0.6;
           if (d.y < 0.05) d.y = 7.8;

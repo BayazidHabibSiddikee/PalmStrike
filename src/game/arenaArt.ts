@@ -137,6 +137,7 @@ export class ArenaSkyLifecycle {
     load: () => Promise<THREE.Texture>,
     makeReflection: (texture: THREE.Texture) => THREE.WebGLRenderTarget,
     sky: THREE.Object3D,
+    backgroundIntensity = .12,
   ): Promise<boolean> {
     this.clear();
     const generation = this.generation;
@@ -159,7 +160,7 @@ export class ArenaSkyLifecycle {
     // The sunset photo provides natural sky detail and subtle reflections,
     // while the existing arena key/fill and emissive props remain the lighting.
     this.scene.background = texture;
-    this.scene.backgroundIntensity = .12;
+    this.scene.backgroundIntensity = backgroundIntensity;
     this.scene.environment = reflection.texture;
     this.scene.environmentIntensity = .20;
     sky.visible = false;

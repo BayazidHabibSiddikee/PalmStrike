@@ -7,7 +7,7 @@ import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
 import { SoundEngine } from './audio.ts';
 import { CombatAI } from './combatAI.ts';
 import {
-  ARENA_ORDER,
+  ARENA_ORDER, BONUS_ARENAS,
   ARENAS,
   COMBO_WINDOW_SEC,
   DIFFICULTIES,
@@ -714,7 +714,7 @@ class PalmStrikeScript extends xb.Script {
       onNextArena: () => {
         this.sound.unlock();
         const idx = ARENA_ORDER.indexOf(this.arenaId);
-        const next = ARENA_ORDER[idx + 1];
+        const next = idx >= 0 ? ARENA_ORDER[idx + 1] : undefined;
         if (!next) return;
         if (this.mode === 'arcade') {
           const prevScore = this.score;
@@ -1019,7 +1019,7 @@ class PalmStrikeScript extends xb.Script {
     xb.scene.background = new THREE.Color(cfg.fogColor);
     xb.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
     const renderer = xb.core.renderer;
-    if (id === ArenaId.DARK_ARENA && this.arenaSky && renderer instanceof THREE.WebGLRenderer) {
+    if ((id === ArenaId.DARK_ARENA || id === ArenaId.AMBER_AQUEDUCT) && this.arenaSky && renderer instanceof THREE.WebGLRenderer) {
       void this.arenaSky.install(
         () => new HDRLoader().loadAsync(OBSIDIAN_SKY),
         texture => {
@@ -1028,9 +1028,10 @@ class PalmStrikeScript extends xb.Script {
           finally { pmrem.dispose(); }
         },
         this.arena.skyMesh,
+        id === ArenaId.AMBER_AQUEDUCT ? .64 : .12,
       );
     }
-    configureArenaShadowFrustum(this.keyLight, id === ArenaId.DARK_ARENA);
+    configureArenaShadowFrustum(this.keyLight, id === ArenaId.DARK_ARENA || BONUS_ARENAS.includes(id));
     this.keyLight.color.setHex(cfg.keyColor);
     this.keyLight.intensity = cfg.keyIntensity;
     this.hemiLight.color.setHex(cfg.hemiSky);
@@ -1056,9 +1057,9 @@ class PalmStrikeScript extends xb.Script {
     const baseHp =
       id === ArenaId.TRAINING_VILLAGE
         ? 90
-        : id === ArenaId.MOUNTAIN_DOJO
+        : id === ArenaId.MOUNTAIN_DOJO || id === ArenaId.AMBER_AQUEDUCT
           ? 115
-          : id === ArenaId.SKY_SHRINE
+          : id === ArenaId.SKY_SHRINE || id === ArenaId.FROSTBELL_MONASTERY
             ? 125
             : 150;
     this.enemyMaxHp =
@@ -1515,9 +1516,9 @@ class PalmStrikeScript extends xb.Script {
         : Math.round(
             (this.arenaId === ArenaId.TRAINING_VILLAGE
               ? 90
-              : this.arenaId === ArenaId.MOUNTAIN_DOJO
+              : this.arenaId === ArenaId.MOUNTAIN_DOJO || this.arenaId === ArenaId.AMBER_AQUEDUCT
                 ? 115
-                : this.arenaId === ArenaId.SKY_SHRINE
+                : this.arenaId === ArenaId.SKY_SHRINE || this.arenaId === ArenaId.FROSTBELL_MONASTERY
                   ? 125
                   : 150) * DIFFICULTIES[this.difficulty].enemyHpMult,
           );

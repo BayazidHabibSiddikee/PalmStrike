@@ -32,6 +32,11 @@ jobs:
       - name: Type-check browser and server code
         run: bun run lint
 
+      - name: Test map layouts and Three.js arena lifecycle
+        run: |
+          node --experimental-strip-types --test tests/heritage-layout.test.ts
+          bun test tests/heritage-arenas.test.ts tests/arena-detail.test.ts tests/arena-firelight.test.ts tests/arena-art.test.ts
+
       - name: Validate Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
 

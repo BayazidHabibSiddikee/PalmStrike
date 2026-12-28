@@ -3,7 +3,7 @@ import type { PracticeControl } from './input/localPractice.ts';
 import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
-  ARENA_ORDER,
+  ARENA_ORDER, SELECTABLE_ARENAS,
   ARENAS,
   DIFFICULTIES,
   DIFFICULTY_ORDER,
@@ -1033,7 +1033,7 @@ export class GameHUD {
       dockBar.appendChild(s);
     };
 
-    for (const aId of ARENA_ORDER) {
+    for (const aId of SELECTABLE_ARENAS) {
       const cfg = ARENAS[aId];
       const b = makeBtn(cfg.name.split(' ')[0], () => this.callbacks.onSelectArena(aId));
       this.dockArenaBtns.set(aId, b);
@@ -2664,7 +2664,7 @@ export class GameHUD {
 
   private renderTitleArenaStrip(snap: CombatSnapshot): void {
     this.arenaStripEl.innerHTML = '';
-    for (const id of ARENA_ORDER) {
+    for (const id of SELECTABLE_ARENAS) {
       const cfg = ARENAS[id];
       const unlocked = snap.save.unlockedArenas.includes(id);
       const btn = document.createElement('button');
@@ -2803,7 +2803,7 @@ export class GameHUD {
       });
     } else if (snap.phase === GamePhase.VICTORY) {
       const idx = ARENA_ORDER.indexOf(snap.arenaId);
-      const nextId = ARENA_ORDER[idx + 1];
+      const nextId = idx >= 0 ? ARENA_ORDER[idx + 1] : undefined;
       if (isDaily) {
         addBtn('Play Trial Again', true, () => this.callbacks.onRematch());
         addBtn('Title', false, () => this.callbacks.onReturnTitle());
