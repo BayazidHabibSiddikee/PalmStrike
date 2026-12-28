@@ -38,6 +38,7 @@ test('both actual scenery batches are deterministic, bounded and leave the fight
           point.fromBufferAttribute(pos,j).applyMatrix4(matrix);
           expect(Number.isFinite(point.x+point.y+point.z)).toBe(true);
           expect(Math.hypot(point.x,point.z)).toBeGreaterThan(5.01);
+          if(point.y>.06)for(const angle of PORTAL_ANGLES)expect(Math.hypot(point.x-Math.cos(angle)*7.6,point.z-Math.sin(angle)*7.6)).toBeGreaterThan(1.1);
           expect(mesh.boundingSphere!.containsPoint(point)).toBe(true);
         }
       }
@@ -59,6 +60,7 @@ test('ridge forms have irregular levels and stable triangle counts',()=>{
 import {buildArenaEnvironment} from '../src/arenas.ts';
 import type {ProceduralTextureSet} from '../src/textures.ts';
 import {ArenaId} from '../src/types.ts';
+import {PORTAL_ANGLES} from '../src/constants.ts';
 test('the actual game arena builder uses the new floor and keeps portal ownership and disposal intact',()=>{
   const t=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);
   const textures={outerTerrainMap:t,outerTerrainBump:t,villageFloorMap:t,villageFloorBump:t,dojoFloorMap:t,
@@ -71,7 +73,7 @@ test('the actual game arena builder uses the new floor and keeps portal ownershi
     const floor=a.group.children.find(o=>(o as THREE.Mesh).geometry?.type==='CircleGeometry'&&(o as THREE.Mesh).material instanceof THREE.MeshStandardMaterial&&
       ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).name.includes('pav')) as THREE.Mesh<THREE.CircleGeometry,THREE.MeshStandardMaterial>;
     expect(floor).toBeTruthy();expect(floor.material.normalMap).toBeTruthy();
-    expect(a.portals.length).toBe(3);for(const p of a.portals)expect(p.position.length()).toBeCloseTo(7.6);
+    expect(a.portals.length).toBe(5);for(const p of a.portals)expect(p.position.length()).toBeCloseTo(7.6);
     a.update(1,1/60);
     let disposed=0;const meshes=landscape.children as THREE.InstancedMesh[];
     for(const m of meshes)m.addEventListener('dispose',()=>disposed++);

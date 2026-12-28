@@ -185,7 +185,7 @@ export function buildArenaLandscape(kind:LandscapeKind,ringRadius:number):Landsc
     };
   }
   // Near lamps arranged away from the three southern portal approaches.
-  for(const angle of [0,.59,1.57,2.55,Math.PI]){
+  for(const angle of [0,1.0,Math.PI/2,2.14,Math.PI]){
     const r=ringRadius+1.65,x=Math.cos(angle)*r,z=Math.sin(angle)*r,turn=-angle+Math.PI/2;
     const b=frame(x,z,turn);
     b(trim,0,.13,0,.72,.26,.72);b(stone,0,.38,0,.47,.22,.47);

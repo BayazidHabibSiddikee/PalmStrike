@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PORTAL_ANGLES } from '../constants.ts';
 
 /** Stable, bounded placement; the render layer never changes collision or game state. */
 export interface RubblePlacement {
@@ -21,7 +22,7 @@ function rng(seed: number): () => number {
 
 export function courtyardRubble(ringRadius: number, seed = 0x0b51d1a): RubblePlacement[] {
   const random = rng(seed);
-  const portals = [-Math.PI * .78, -Math.PI * .5, -Math.PI * .22]
+  const portals = PORTAL_ANGLES
     .map(a => [Math.cos(a) * (ringRadius + 2.6), Math.sin(a) * (ringRadius + 2.6)]);
   const braziers = Array.from({length: 6}, (_, i) => {
     const a = i * TAU / 6;

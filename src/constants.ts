@@ -180,6 +180,13 @@ export const ARENA_ORDER: ArenaId[] = [
   ArenaId.DARK_ARENA,
 ];
 
+// Bonus locations are selectable immediately without changing arcade or seeded daily routes.
+export const BONUS_ARENAS = [ArenaId.AMBER_AQUEDUCT, ArenaId.FROSTBELL_MONASTERY];
+export const SELECTABLE_ARENAS = [...ARENA_ORDER, ...BONUS_ARENAS];
+/** Five combat arenas plus the separate Training Village. */
+export const FIGHT_ARENAS: ArenaId[] = SELECTABLE_ARENAS.filter(id=>id!==ArenaId.TRAINING_VILLAGE);
+export const PORTAL_ANGLES = [-.78, -.5, -.22, .18, .82].map(n => n * Math.PI);
+
 export const ARENAS: Record<ArenaId, ArenaConfig> = {
   [ArenaId.TRAINING_VILLAGE]: {
     id: ArenaId.TRAINING_VILLAGE,
@@ -324,6 +331,44 @@ export const ARENAS: Record<ArenaId, ArenaConfig> = {
       'Return when your spirit stops trembling.',
       'You survived the ember—now face the flame!',
     ],
+  },
+  [ArenaId.AMBER_AQUEDUCT]: {
+    id: ArenaId.AMBER_AQUEDUCT, name: 'Amber Aqueduct', subtitle: 'The Last Span',
+    opponentName: 'Idris', opponentTitle: 'Keeper of the Span', difficulty: 2, unlockWins: 0,
+    skyTop: 0x638499, skyHorizon: 0xffcd8b, fogColor: 0xd5ab80, fogDensity: .027,
+    keyColor: 0xffda9b, keyIntensity: 3.2, hemiSky: 0xc7dcff, hemiGround: 0xb8794d,
+    hemiIntensity: 1.1, accentColor: 0xe2a947, ringRadius: 5.2,
+    opponentPalette: {
+      skin: 0xcfa07e,
+      gi: 0x273247,
+      trim: 0xd89946,
+      belt: 0x181c24,
+      gloves: 0x8c2323,
+      boots: 0x1a1c22,
+      hair: 0x17181c,
+      eyeGlow: 0x70d0ff,
+      accent: 0xe2a947,
+    },
+    taunts: ['Watch the gaps.', 'You read the opening.', 'Meet me under the arches.'],
+  },
+  [ArenaId.FROSTBELL_MONASTERY]: {
+    id: ArenaId.FROSTBELL_MONASTERY, name: 'Frostbell Monastery', subtitle: 'Blue Hour',
+    opponentName: 'Mei', opponentTitle: 'Bell Warden', difficulty: 2.5, unlockWins: 0,
+    skyTop: 0x142e52, skyHorizon: 0x9ab7cf, fogColor: 0x819bb2, fogDensity: .032,
+    keyColor: 0xb3d6ff, keyIntensity: 2.4, hemiSky: 0xa3cdf4, hemiGround: 0x45536c,
+    hemiIntensity: 1.16, accentColor: 0x89c8f5, ringRadius: 5.2,
+    opponentPalette: {
+      skin: 0xdcb494,
+      gi: 0x294c75,
+      trim: 0xe6f2ee,
+      belt: 0xd9b664,
+      gloves: 0x38c29a,
+      boots: 0x1d343d,
+      hair: 0xdce8ee,
+      eyeGlow: 0x7cf5ff,
+      accent: 0x89c8f5,
+    },
+    taunts: ['Keep your footing.', 'A quick recovery.', 'Listen for the bell.'],
   },
 };
 

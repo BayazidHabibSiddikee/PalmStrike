@@ -32,6 +32,11 @@ jobs:
       - name: Type-check browser and server code
         run: bun run lint
 
+      - name: Test map layouts and Three.js arena lifecycle
+        run: |
+          node --experimental-strip-types --test tests/heritage-layout.test.ts
+          bun test tests/heritage-arenas.test.ts tests/arena-detail.test.ts tests/arena-firelight.test.ts tests/arena-art.test.ts
+
       - name: Validate Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
 
@@ -40,6 +45,11 @@ jobs:
 
       - name: Enforce bundle budgets
         run: bun run check:bundle
+
+      - name: Install isolated browser for arena checks
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.66.0
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
 
       - name: Smoke-test production server
         run: |
@@ -51,6 +61,7 @@ jobs:
             if curl --fail --silent http://127.0.0.1:4173/api/health > /tmp/palmstrike-health.json; then
               cat /tmp/palmstrike-health.json
               curl --fail --silent http://127.0.0.1:4173/ | grep -q "PalmStrike"
+              NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-heritage-browser.cjs
               exit 0
             fi
 
@@ -65,3 +76,12 @@ jobs:
           cat /tmp/palmstrike-server.log
           echo "Production server did not become healthy."
           exit 1
+
+      - name: Collect practice-mode map screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: heritage-arenas
+          path: arena-captures/*.png
+          if-no-files-found: warn
+          retention-days: 7
