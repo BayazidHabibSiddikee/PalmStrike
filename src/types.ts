@@ -339,6 +339,9 @@ export interface CombatSnapshot {
   vrmP2Warning: string;
   vrmAutoAi: boolean;
   onlineStatus: string;
+  onlineBoutState: string;
+  onlineBoutReady: boolean;
+  onlineCanReady: boolean;
   onlineRole: string;
   onlineRoomCode: string;
   onlineOfferToken: string;

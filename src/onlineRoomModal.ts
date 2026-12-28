@@ -1,3 +1,4 @@
+import { DIRECT_P2P_BETA } from './game/peerBout.ts';
 import {
   AuthLeaderboardRow,
   AuthRoomSummary,
@@ -117,7 +118,7 @@ export class OnlineRoomModal {
 
         <div class="ps-vrm-actions" style="margin-bottom:12px;">
           <button class="ps-btn-primary" id="ps-arch-server">Authoritative Room Server</button>
-          <button class="ps-btn-secondary" id="ps-arch-p2p">Direct P2P (WebRTC)</button>
+          <button class="ps-btn-secondary" id="ps-arch-p2p">Direct P2P (Beta)</button>
         </div>
 
         <!-- SERVER-AUTHORITATIVE MULTI-ROOM PANEL -->
@@ -276,7 +277,7 @@ export class OnlineRoomModal {
     this.serverSectionEl = this.el.querySelector('#ps-srv-section')!;
     this.p2pSectionEl = this.el.querySelector('#ps-p2p-section')!;
     // The authoritative room server is the only public multiplayer path.
-    this.archP2pBtn.hidden = true;
+    this.archP2pBtn.hidden = !DIRECT_P2P_BETA;
     this.p2pSectionEl.classList.add('hidden');
 
     // Server panel refs
@@ -439,7 +440,6 @@ export class OnlineRoomModal {
     });
 
     this.startBtn.addEventListener('click', () => {
-      this.close();
       this.callbacks.onStartOnlineMatch();
     });
     this.rotateBtn.addEventListener('click', () => {
@@ -526,13 +526,14 @@ export class OnlineRoomModal {
     }
   }
 
-  public setArchTab(_tab: 'server' | 'p2p'): void {
-    this.archTab = 'server';
-    this.serverSectionEl.classList.remove('hidden');
-    this.p2pSectionEl.classList.add('hidden');
-    this.archP2pBtn.hidden = true;
-    this.archServerBtn.className = 'ps-btn-primary';
-    void this.refreshRoomDirectory();
+  public setArchTab(tab: 'server' | 'p2p'): void {
+    this.archTab = tab === 'p2p' && DIRECT_P2P_BETA ? 'p2p' : 'server';
+    this.serverSectionEl.classList.toggle('hidden', this.archTab !== 'server');
+    this.p2pSectionEl.classList.toggle('hidden', this.archTab !== 'p2p');
+    this.archP2pBtn.hidden = !DIRECT_P2P_BETA;
+    this.archServerBtn.className = this.archTab === 'server' ? 'ps-btn-primary' : 'ps-btn-secondary';
+    this.archP2pBtn.className = this.archTab === 'p2p' ? 'ps-btn-primary' : 'ps-btn-secondary';
+    if (this.archTab === 'server') void this.refreshRoomDirectory();
   }
 
   public setMode(m: 'host' | 'join'): void {
@@ -543,9 +544,17 @@ export class OnlineRoomModal {
     this.tabJoinBtn.className = m === 'join' ? 'ps-btn-primary' : 'ps-btn-secondary';
   }
 
-  public openWithInvite(roomCode: string, _inviteToken?: string): void {
-    this.setArchTab('server');
-    if (roomCode) this.srvJoinCodeEl.value = normalizeRoomCode(roomCode);
+  public openWithInvite(roomCode: string, inviteToken?: string): void {
+    if (DIRECT_P2P_BETA && inviteToken) {
+      this.setArchTab('p2p');
+      this.setMode('join');
+      this.joinCodeInputEl.value = normalizeRoomCode(roomCode);
+      this.offerInEl.value = inviteToken;
+      this.manualDetailsEl.open = true;
+    } else {
+      this.setArchTab('server');
+      if (roomCode) this.srvJoinCodeEl.value = normalizeRoomCode(roomCode);
+    }
     this.show();
   }
 
@@ -632,6 +641,11 @@ export class OnlineRoomModal {
       return;
     }
 
+    // Only close the peer lobby after the host's clock enters the bout.
+    if (snap.onlineBoutReady && ['countdown','fighting','round_end'].includes(snap.onlineBoutState)) {
+      this.close();
+      return;
+    }
     // Direct P2P panel rendering
     const st = snap.onlineStatus || 'idle';
     const connected = st === 'connected';
@@ -686,7 +700,7 @@ export class OnlineRoomModal {
         const styleName = STYLES[m.styleId]?.name || 'Boxing';
         row.innerHTML = `
           <div class="ps-net-roster-main">
-            <span class="ps-net-roster-name">${m.name}${m.isSelf ? ' (You)' : ''}</span>
+            <span class="ps-net-roster-name"></span>
             <span class="ps-vrm-meta">${styleName} &middot; ${m.wins}W</span>
           </div>
           <div class="ps-net-roster-right">
@@ -694,6 +708,7 @@ export class OnlineRoomModal {
             <span class="ps-vrm-meta">${m.role === 'champion' ? 'HOST' : `${m.rttMs || '--'}ms`}</span>
           </div>
         `;
+        row.querySelector('.ps-net-roster-name')!.textContent = m.name + (m.isSelf ? ' (You)' : '');
         this.rosterListEl.appendChild(row);
       }
     }
@@ -704,10 +719,15 @@ export class OnlineRoomModal {
     this.errEl.textContent = snap.onlineError;
     this.errEl.classList.toggle('hidden', !snap.onlineError);
 
-    this.startBtn.classList.toggle('hidden', !connected || snap.onlineRole !== 'host');
+    const host = snap.onlineRole === 'host';
+    const waiting = snap.onlineBoutState === 'waiting';
+    const busy = !['idle','ended'].includes(snap.onlineBoutState);
+    this.startBtn.classList.toggle('hidden', !connected || (!host && !snap.onlineCanReady));
+    this.startBtn.disabled = host ? busy : !snap.onlineCanReady;
+    this.startBtn.textContent = host ? waiting ? 'Waiting for challenger…' : 'Challenge next fighter' : 'Accept challenge / enable camera';
     this.rotateBtn.classList.toggle(
       'hidden',
-      !connected || snap.onlineRole !== 'host' || snap.onlineRoster.length < 3,
+      !connected || snap.onlineRole !== 'host' || snap.onlineRoster.length < 3 || busy,
     );
     this.disconnectBtn.classList.toggle('hidden', st === 'idle');
   }

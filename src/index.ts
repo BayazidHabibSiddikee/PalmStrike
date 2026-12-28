@@ -84,6 +84,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { DIRECT_P2P_BETA, type BoutPhase } from './game/peerBout.ts';
 import { ROUND_COUNTDOWN_SECONDS, advanceRoundCountdown, countdownLabel } from './game/roundCountdown.ts';
 import { downloadReplayAsset, ReplayAssetError } from './game/replayAssetDownload.ts';
 import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
@@ -146,6 +147,7 @@ class PalmStrikeScript extends xb.Script {
   private roundBanner = '';
   private roundTransitionTimer = 0;
   private localRoundCountdown = 0;
+  private peerFightRound = 0;
   private previousServerCountdown = 0;
   private pendingRoundWinner: 'p1' | 'p2' | null = null;
   private roundTimer = ROUND_DURATION_SECONDS;
@@ -444,7 +446,7 @@ class PalmStrikeScript extends xb.Script {
 
     // Free peer-to-peer WebRTC multiplayer engine (supports 1v1 & 2-8 player group arenas)
     this.net = new MultiplayerManager(
-      (msg) => this.handleNetMessage(msg),
+      (msg, peerId) => this.handleNetMessage(msg, peerId),
       () => this.pushHud(),
       () => {
         // Exchange fighter identity & style immediately on DataChannel open
@@ -622,6 +624,7 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onReturnTitle: () => {
+        if (this.net?.bout.id && this.net.bout.phase !== 'ended') this.cancelPeerBout(true);
         if (this.mode === 'server_arena') {
           this.leaveServerRoom();
         }
@@ -637,7 +640,9 @@ class PalmStrikeScript extends xb.Script {
           return;
         }
         if (this.mode === 'online' && this.net.isConnected) {
-          this.net.send({ type: 'rematch' });
+          this.hud.openPeerLobby();
+          if (this.net.role === 'host') this.requestPeerBout();
+          return;
         }
         this.startMatch(GamePhase.PLAYING);
       },
@@ -804,23 +809,14 @@ class PalmStrikeScript extends xb.Script {
       },
       onStartOnlineMatch: () => {
         this.sound.unlock();
-        this.requestCameraThen(() => {
-          this.mode = 'online';
-          this.net.send({
-            type: 'player_meta',
-            name: this.net.localName || this.save.fighterProfile.name || 'Host',
-            styleId: this.styleId,
-            arenaId: this.arenaId,
-          });
-          this.net.send({ type: 'start_match' });
-          this.startMatch(GamePhase.PLAYING);
-        });
+        this.requestPeerBout();
       },
       onRotateOnlineChallenger: () => {
         this.net.rotateNextChallenger();
         this.pushHud();
       },
       onDisconnectOnline: () => {
+        if (this.net.bout.id) this.cancelPeerBout(true);
         this.net.disconnect();
         if (this.mode === 'online') {
           this.mode = 'solo';
@@ -1017,7 +1013,7 @@ class PalmStrikeScript extends xb.Script {
             ? 125
             : 150;
     this.enemyMaxHp =
-      this.mode === 'versus'
+      (this.mode === 'versus' || this.mode === 'online')
         ? PLAYER_MAX_HP
         : Math.round(baseHp * DIFFICULTIES[this.difficulty].enemyHpMult);
     this.enemyHp = this.enemyMaxHp;
@@ -1378,7 +1374,7 @@ class PalmStrikeScript extends xb.Script {
     this.playerHp = PLAYER_MAX_HP;
     this.playerChi = this.phase === GamePhase.TRAINING ? 65 : 25;
     this.enemyMaxHp =
-      this.mode === 'versus'
+      (this.mode === 'versus' || this.mode === 'online')
         ? PLAYER_MAX_HP
         : Math.round(
             (this.arenaId === ArenaId.TRAINING_VILLAGE
@@ -1466,11 +1462,9 @@ class PalmStrikeScript extends xb.Script {
     this.hitsBlocked = 0;
     this.unlockMessage = '';
     this.resetRoundState();
-    // P2P uses the existing guest/host match-start path; its ready handshake
-    // needs a synchronized countdown separately. Local and authoritative play
-    // have a single clock.
-    this.localRoundCountdown = targetPhase === GamePhase.PLAYING && this.mode !== 'online' &&
-      this.mode !== 'server_arena' ? ROUND_COUNTDOWN_SECONDS : 0;
+    // The peer host is the sole countdown clock; the guest waits for synced state.
+    this.localRoundCountdown = targetPhase === GamePhase.PLAYING && this.mode !== 'server_arena' &&
+      !(this.mode === 'online' && this.net.role === 'guest') ? ROUND_COUNTDOWN_SECONDS : 0;
     if (targetPhase === GamePhase.TRAINING) {
       this.sound.setAmbianceIntensity('calm');
       this.training = {
@@ -1505,11 +1499,11 @@ class PalmStrikeScript extends xb.Script {
         });
         this.lastRecordedReplay = null;
         this.lastReplaySaved = false;
-        this.captureReplayFrame(0, true);
+        if (this.localRoundCountdown > 0 || this.mode === 'online') this.captureReplayFrame(0, true);
       } else {
         this.replayRecorder.stop();
       }
-      if (this.localRoundCountdown === 0) this.announceRoundFight();
+      if (this.localRoundCountdown === 0 && this.mode !== 'online') this.announceRoundFight();
     }
     this.pushHud();
   }
@@ -1792,7 +1786,7 @@ class PalmStrikeScript extends xb.Script {
 
   private queuePlayerAttack(move: MoveType): void {
     if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING) return;
-    if (this.bossCutsceneTimer > 0 || this.localRoundCountdown > 0) return;
+    if (this.bossCutsceneTimer > 0 || this.localRoundCountdown > 0 || (this.mode === 'online' && !this.net.bout.canFight)) return;
     if (this.mode === 'online' && this.net.role === 'guest') {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
       this.executePlayerMove(move);
@@ -2766,6 +2760,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private finishRound(winner: 'p1' | 'p2'): void {
+    if (this.mode === 'online' && this.net.role === 'guest') return;
     this.sound.playKo();
     this.enemyTelegraphKind = 'none';
     this.camZoomBoost = Math.max(this.camZoomBoost, 8.0);
@@ -2809,6 +2804,7 @@ class PalmStrikeScript extends xb.Script {
           : 'ROUND LOST';
     this.roundTransitionTimer = 1.75;
     this.phase = GamePhase.ROUND_TRANSITION;
+    if (this.mode === 'online') this.sendPeerSnapshot('round_end');
     this.pushHud();
   }
 
@@ -2816,6 +2812,7 @@ class PalmStrikeScript extends xb.Script {
     this.sound.setAmbianceIntensity('calm');
     this.sound.playGong(victory);
     if (this.mode === 'online' && this.net.role === 'host') {
+      this.sendPeerSnapshot('ended');
       this.net.recordBoutResult(victory ? 'p1' : 'p2');
     }
     const isPvE = this.mode === 'solo' || this.mode === 'arcade';
@@ -2893,36 +2890,144 @@ class PalmStrikeScript extends xb.Script {
     this.pushHud();
   }
 
-  private handleNetMessage(msg: NetMessage): void {
-    if (msg.type === 'start_match') {
-      this.mode = 'online';
-      this.startMatch(GamePhase.PLAYING);
+  private requestPeerBout(): void {
+    if (!DIRECT_P2P_BETA || !this.net.isConnected) return;
+    const bout = this.net.bout;
+    if (this.net.role === 'host') {
+      if (bout.id && bout.phase !== 'ended') return;
+      const peer = this.net.activeChallengerId;
+      if (!peer) return;
+      this.requestCameraThen(() => {
+        if (!this.net.isConnected || this.net.role !== 'host' ||
+            peer !== this.net.activeChallengerId || (bout.id && bout.phase !== 'ended')) return;
+        this.mode = 'online';
+        this.peerFightRound = 0;
+        const prepare = bout.beginHost(peer, this.arenaId, this.gamePack);
+        this.net.send(prepare, peer);
+        this.triggerCallout('WAITING FOR CHALLENGER');
+        this.pushHud();
+      });
+    } else if (bout.pendingGuestReady) {
+      // Camera permission is only requested from this local explicit click.
+      const id = bout.id;
+      this.requestCameraThen(() => {
+        if (!this.net.isConnected || bout.id !== id || !bout.pendingGuestReady || !bout.offer) return;
+        this.mode = 'online';
+        this.peerFightRound = 0;
+        this.setGamePack(bout.offer.gamePack);
+        if (this.arenaId !== bout.offer.arenaId) this.loadArena(bout.offer.arenaId);
+        const ready = bout.guestReady();
+        if (!ready) return;
+        this.startMatch(GamePhase.PLAYING);
+        this.net.send(ready, bout.peerId);
+        this.triggerCallout('WAITING FOR HOST');
+        this.pushHud();
+      });
+    }
+  }
+
+  private cancelPeerBout(notify: boolean): void {
+    const bout = this.net.bout;
+    if (notify && bout.id) this.net.send({type:'bout_cancel',boutId:bout.id},bout.peerId);
+    bout.clear();
+    if (this.mode === 'online') {
+      this.localRoundCountdown = 0;
+      this.peerFightRound = 0;
+      this.pendingCameraAction = null;
+      this.cameraPausePhase = null;
+      this.replayRecorder.stop();
+      this.particles.clear();
+      this.packVfx.clear();
+      this.mode = 'solo';
+      this.phase = GamePhase.TITLE;
+      this.sound.setAmbianceIntensity('calm');
+      this.resetPositions();
+    }
+    this.pushHud();
+  }
+
+  private sendPeerSnapshot(forcePhase?: BoutPhase): void {
+    if (this.mode !== 'online' || this.net.role !== 'host') return;
+    const phase: BoutPhase = forcePhase ?? (this.phase === GamePhase.PAUSED ? 'paused' :
+      this.phase === GamePhase.ROUND_TRANSITION ? 'round_end' :
+      this.phase === GamePhase.PLAYING ? (this.localRoundCountdown > 0 ? 'countdown' : 'fighting') :
+      this.phase === GamePhase.VICTORY || this.phase === GamePhase.DEFEAT ? 'ended' : 'waiting');
+    const clock = this.net.bout.setHostClock(this.roundNumber, phase, this.localRoundCountdown);
+    if (!clock) return;
+    this.net.send({
+      type:'state_sync', ...clock,
+      p1Hp:this.playerHp,p2Hp:this.enemyHp,p1Chi:this.playerChi,p2Chi:this.enemyChi,
+      p1Guard:this.playerGuard,p2Guard:this.enemyGuard,p1Rounds:this.playerRounds,p2Rounds:this.enemyRounds,
+      roundTimer:this.roundTimer,p1Pos:[this.playerPos.x,this.playerPos.y,this.playerPos.z],
+      p2Pos:[this.enemyPos.x,this.enemyPos.y,this.enemyPos.z],
+      p1Combo:this.comboCount,p2Combo:this.enemyComboCount,
+      p1Finisher:this.p1FinisherReady,p2Finisher:this.enemyFinisherReady,banner:this.roundBanner,
+    }, this.net.bout.peerId);
+  }
+
+  private handleNetMessage(msg: NetMessage, peerId = ''): void {
+    if (!DIRECT_P2P_BETA) return;
+    const bout = this.net.bout;
+    if (msg.type === 'bout_prepare') {
+      if (this.net.role !== 'guest' || peerId !== 'host' ||
+          (this.phase !== GamePhase.TITLE && this.phase !== GamePhase.VICTORY && this.phase !== GamePhase.DEFEAT)) return;
+      if (!bout.acceptOffer(peerId,msg)) return;
+      this.hud.openPeerLobby();
+      this.triggerCallout('CHALLENGE READY · ACCEPT TO FIGHT');
+      this.pushHud();
       return;
     }
-    if (msg.type === 'rematch') {
+    if (msg.type === 'bout_ready') {
+      if (!bout.acceptReady(peerId,msg)) return;
+      if (this.cameraStatus !== 'active' || this.mode !== 'online') {
+        this.cancelPeerBout(true);
+        return;
+      }
       this.startMatch(GamePhase.PLAYING);
+      this.sendPeerSnapshot();
       return;
     }
-    if (msg.type === 'combat_action' && this.mode === 'online') {
+    if (msg.type === 'bout_cancel') {
+      if (bout.matches(peerId,msg.boutId)) {
+        this.cancelPeerBout(false);
+        this.triggerCallout('PEER BOUT CANCELLED');
+      }
+      return;
+    }
+    if (msg.type === 'combat_action' && this.mode === 'online' && bout.canFight) {
       this.enemyPos.set(msg.position[0], msg.position[1], msg.position[2]);
       if (msg.action === MoveType.BLOCK) {
-        this.enemyHeldBlock = !!msg.pressed;
+        this.enemyHeldBlock = msg.pressed === true;
         if (msg.pressed) this.p2ParryTimer = PARRY_WINDOW_SEC;
       } else if (msg.action === MoveType.STRONG_GUARD) {
-        this.enemyHeldStrongGuard = !!msg.pressed;
+        this.enemyHeldStrongGuard = msg.pressed === true;
         if (msg.pressed) this.p2ParryTimer = PARRY_WINDOW_SEC;
-      } else {
+      } else if (msg.pressed) {
         this.queueP2Attack(msg.action);
       }
       return;
     }
-    if (msg.type === 'pose' && this.mode === 'online') {
+    if (msg.type === 'pose' && this.mode === 'online' && bout.canFight) {
       this.enemyPos.set(msg.position[0], msg.position[1], msg.position[2]);
-      this.enemyHeldBlock = msg.blocking;
-      this.enemyHeldStrongGuard = msg.strongGuard;
+      this.enemyHeldBlock = msg.blocking === true;
+      this.enemyHeldStrongGuard = msg.strongGuard === true;
       return;
     }
     if (msg.type === 'state_sync' && this.mode === 'online' && this.net.role === 'guest') {
+      // Reject malformed state before accepting a clock transition.
+      const values=[msg.p1Hp,msg.p2Hp,msg.p1Chi,msg.p2Chi,msg.p1Guard,msg.p2Guard,
+        msg.p1Rounds,msg.p2Rounds,msg.roundTimer,msg.p1Combo,msg.p2Combo];
+      if (!values.every(v=>Number.isFinite(v)&&v>=0&&v<=1000) ||
+          ![msg.p1Pos,msg.p2Pos].every(p=>Array.isArray(p)&&p.length===3&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=20))) return;
+      const oldRound = this.roundNumber;
+      const oldPhase = bout.phase;
+      const oldWins = this.playerRounds, oldLosses = this.enemyRounds;
+      if (!bout.acceptClock(peerId,msg)) return;
+      if (oldRound !== msg.roundNumber || oldPhase === 'waiting') {
+        this.resetRoundState(true);
+        this.playerPos.set(...msg.p2Pos);
+        this.enemyPos.set(...msg.p1Pos);
+      }
       this.enemyHp = msg.p1Hp;
       this.playerHp = msg.p2Hp;
       this.enemyChi = msg.p1Chi;
@@ -2937,15 +3042,29 @@ class PalmStrikeScript extends xb.Script {
       this.comboCount = msg.p2Combo;
       this.enemyFinisherReady = msg.p1Finisher;
       this.p1FinisherReady = msg.p2Finisher;
-      this.roundBanner = msg.banner;
-      this.enemyPos.set(msg.p1Pos[0], msg.p1Pos[1], msg.p1Pos[2]);
-      if (msg.p2Rounds >= ROUNDS_TO_WIN && this.phase !== GamePhase.VICTORY) {
-        this.finishMatch(true);
-        return;
+      if (msg.roundPhase === 'round_end') {
+        // The score is host-relative; show the local guest's perspective.
+        if (msg.p2Rounds > oldWins) this.roundBanner = 'ROUND WON';
+        else if (msg.p1Rounds > oldLosses) this.roundBanner = 'ROUND LOST';
+        else if (oldPhase !== 'round_end') this.roundBanner = 'ROUND OVER';
+      } else {
+        this.roundBanner = typeof msg.banner === 'string' ? msg.banner.slice(0,80) : '';
       }
-      if (msg.p1Rounds >= ROUNDS_TO_WIN && this.phase !== GamePhase.DEFEAT) {
-        this.finishMatch(false);
-        return;
+      this.enemyPos.set(...msg.p1Pos);
+      if (!bout.canFight) {
+        this.playerPos.set(...msg.p2Pos);
+        this.playerRig.root.position.copy(this.playerPos);
+        this.enemyRig.root.position.copy(this.enemyPos);
+        this.playerRig.root.lookAt(this.enemyPos.x,0,this.enemyPos.z);
+        this.enemyRig.root.lookAt(this.playerPos.x,0,this.playerPos.z);
+      }
+      if (msg.roundPhase === 'fighting' && this.peerFightRound !== msg.roundNumber) {
+        this.peerFightRound = msg.roundNumber;
+        this.announceRoundFight();
+      }
+      if (msg.roundPhase === 'ended') {
+        if (msg.p2Rounds >= ROUNDS_TO_WIN && this.phase !== GamePhase.VICTORY) this.finishMatch(true);
+        else if (msg.p1Rounds >= ROUNDS_TO_WIN && this.phase !== GamePhase.DEFEAT) this.finishMatch(false);
       }
       this.pushHud();
     }
@@ -3298,6 +3417,14 @@ class PalmStrikeScript extends xb.Script {
     // Always animate arena environment (drifting petals/embers, portals, banners)
     this.arena?.update(this.simTime, dt);
 
+    if (this.mode === 'online' && this.net.role === 'host' && this.net.bout.ready) {
+      this.netSyncTimer -= dt;
+      if (this.netSyncTimer <= 0) {
+        this.netSyncTimer = 0.08;
+        this.sendPeerSnapshot();
+      }
+    }
+
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
@@ -3405,10 +3532,25 @@ class PalmStrikeScript extends xb.Script {
         this.pendingRoundWinner = null;
         this.phase = GamePhase.PLAYING;
         this.resetRoundState(true);
-        this.localRoundCountdown = this.mode === 'online' ? 0 : ROUND_COUNTDOWN_SECONDS;
-        if (!this.localRoundCountdown) this.announceRoundFight();
+        this.localRoundCountdown = ROUND_COUNTDOWN_SECONDS;
+        if (this.mode === 'online') this.sendPeerSnapshot();
       }
       this.pushHud();
+      return;
+    }
+
+    if (this.phase === GamePhase.PLAYING && this.mode === 'online' &&
+        this.net.role === 'guest' && !this.net.bout.canFight) {
+      // Guest never runs a separate ready clock or round simulator.
+      this.inputHub.poll(dt, nowMs);
+      this.p1AnimState = this.p2AnimState = 'idle';
+      this.p1AnimP = this.p2AnimP = this.p1MoveSpd = this.p2MoveSpd = 0;
+      this.playerRig.setMoveState('idle', 0, 0);
+      this.enemyRig.setMoveState('idle', 0, 0);
+      this.playerRig.update(dt);
+      this.enemyRig.update(dt);
+      this.updateCamera(dt);
+      this.captureReplayFrame(dt);
       return;
     }
 
@@ -3426,7 +3568,10 @@ class PalmStrikeScript extends xb.Script {
       this.updateCamera(dt);
       const after = countdownLabel(this.localRoundCountdown);
       this.captureReplayFrame(dt, before !== after);
-      if (!this.localRoundCountdown) this.announceRoundFight();
+      if (!this.localRoundCountdown) {
+        if (this.mode === 'online') this.sendPeerSnapshot();
+        this.announceRoundFight();
+      }
       if (before !== after) this.pushHud();
       return; // Never advance the fight timer, movement, damage or AI this frame.
     }
@@ -3446,7 +3591,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     // ACTIVE COMBAT / TRAINING / DAILY TRIAL SIMULATION
-    if (this.phase === GamePhase.PLAYING) {
+    if (this.phase === GamePhase.PLAYING && !(this.mode === 'online' && this.net.role === 'guest')) {
       if (this.mode === 'daily') {
         if (this.dailyMistakeTimer > 0) {
           this.dailyMistakeTimer = Math.max(0, this.dailyMistakeTimer - dt);
@@ -3484,41 +3629,15 @@ class PalmStrikeScript extends xb.Script {
       this.enemyGuard = Math.max(0, this.enemyGuard - dt * 16);
     }
 
-    // Periodic P2P state sync (Host -> Guest) & pose heartbeat
-    if (this.mode === 'online' && this.net.isConnected) {
+    // Guest pose heartbeat goes to the pinned host only.
+    if (this.mode === 'online' && this.net.role === 'guest' && this.net.bout.canFight) {
       this.netSyncTimer -= dt;
       if (this.netSyncTimer <= 0) {
         this.netSyncTimer = 0.08;
-        if (this.net.role === 'host') {
-          this.net.send({
-            type: 'state_sync',
-            p1Hp: this.playerHp,
-            p2Hp: this.enemyHp,
-            p1Chi: this.playerChi,
-            p2Chi: this.enemyChi,
-            p1Guard: this.playerGuard,
-            p2Guard: this.enemyGuard,
-            p1Rounds: this.playerRounds,
-            p2Rounds: this.enemyRounds,
-            roundNumber: this.roundNumber,
-            roundTimer: this.roundTimer,
-            p1Pos: [this.playerPos.x, this.playerPos.y, this.playerPos.z],
-            p2Pos: [this.enemyPos.x, this.enemyPos.y, this.enemyPos.z],
-            p1Combo: this.comboCount,
-            p2Combo: this.enemyComboCount,
-            p1Finisher: this.p1FinisherReady,
-            p2Finisher: this.enemyFinisherReady,
-            banner: this.roundBanner,
-          });
-        } else {
-          this.net.send({
-            type: 'pose',
-            position: [this.playerPos.x, this.playerPos.y, this.playerPos.z],
-            rotation: this.playerRig.root.rotation.y,
-            blocking: this.playerHeldBlock,
-            strongGuard: this.playerHeldStrongGuard,
-          });
-        }
+        this.net.send({
+          type:'pose',position:[this.playerPos.x,this.playerPos.y,this.playerPos.z],
+          rotation:this.playerRig.root.rotation.y,blocking:this.playerHeldBlock,strongGuard:this.playerHeldStrongGuard,
+        });
       }
     }
 
@@ -3857,7 +3976,7 @@ class PalmStrikeScript extends xb.Script {
       {
         round: this.roundNumber,
         roundTimer: this.roundTimer,
-        banner: countdownLabel(this.localRoundCountdown) || this.roundBanner,
+        banner: countdownLabel(this.mode === 'online' && this.net.role === 'guest' ? this.net.bout.countdown : this.localRoundCountdown) || this.roundBanner,
         combo: this.comboCount,
         enemyCombo: this.enemyComboCount,
         camZoom: this.camZoomBoost,
@@ -4568,7 +4687,8 @@ class PalmStrikeScript extends xb.Script {
     const gSnap = this.gesture?.getSnapshot();
     const isRep = this.phase === GamePhase.REPLAY && !!this.activeReplay;
     const remainingCountdown = this.phase === GamePhase.PLAYING
-      ? (this.mode === 'server_arena' ? this.authClient.getSnapshot().roundCountdown : this.localRoundCountdown)
+      ? (this.mode === 'server_arena' ? this.authClient.getSnapshot().roundCountdown :
+        this.mode === 'online' && this.net.role === 'guest' ? this.net.bout.countdown : this.localRoundCountdown)
       : 0;
     const snapshot: CombatSnapshot = {
       phase: this.phase,
@@ -4645,6 +4765,9 @@ class PalmStrikeScript extends xb.Script {
       vrmP2Warning: this.enemyRig?.getVrmInfo()?.mobileWarning ?? '',
       vrmAutoAi: this.autoAiVrm,
       onlineStatus: this.net?.status ?? 'idle',
+      onlineBoutState: this.net?.bout.id ? this.net.bout.phase : 'idle',
+      onlineBoutReady: this.net?.bout.ready ?? false,
+      onlineCanReady: this.net?.bout.pendingGuestReady ?? false,
       onlineRole: this.net?.role ?? 'none',
       onlineRoomCode: this.net?.roomCode ?? '',
       onlineOfferToken: this.net?.offerToken ?? '',

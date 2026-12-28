@@ -167,3 +167,45 @@ On the tested local source: 59 automated checks passed, the complete real
 WebSocket smoke passed, and both same-origin and default builds plus bundle
 budgets passed. Worker simulation countdown/migration functions passed in a
 plain JS harness; deployed Durable Object behavior is still untested.
+
+## Direct peer beta: explicit readiness and host-owned match clock
+
+The existing Direct P2P tab was intentionally hidden in the public build.
+It stays hidden unless a developer builds with `VITE_DIRECT_P2P_BETA=1`.
+This is a test-only path pending an actual two-browser WebRTC/camera run; the
+server-authoritative rooms remain the public default.
+
+In the beta, a host explicitly challenges its current active opponent, with
+the selected arena/pack and a new bout ID. The guest must explicitly accept
+and enable its own camera before sending readiness; incoming peer packets
+do not open a camera permission prompt. The host then starts the 3-2-1 clock,
+and sends countdown, pause, round-transition, fighting and terminal snapshots
+to that opponent only. Guest combat and its local timer remain gated by those
+snapshots rather than starting another clock. Combat/pose packets carry a
+bout/round stamp; queued peers, stale rounds, duplicate actions, malformed
+positions and old unscoped start/rematch packets can't affect the bout.
+Rematch uses a new ID, and host sends the final state before rotating the queue.
+Leaving or losing the pinned peer cancels the live bout.
+
+Build a test-only peer client using:
+
+```sh
+VITE_DIRECT_P2P_BETA=1 VITE_ARENA_URL=same-origin bun run build
+NODE_ENV=production bun server.ts
+```
+
+Use the Direct P2P (Beta) panel in two secure-context browser tabs/devices.
+For a same-browser check, room codes use BroadcastChannel; across devices
+use the existing manual offer/answer exchange or authorized signaling service.
+No new service or credentials have been provisioned. Verify countdown input,
+disconnect/reconnect, camera denial and readiness, pause, both round resets,
+final state, rematch, queued challenger isolation and real timing.
+
+Unit tests drive the actual MultiplayerManager send/receive callbacks across
+in-memory ordered links and the shared PeerBout protocol, not a WebRTC stack.
+They don't prove NAT traversal, video/camera access, latency on real devices,
+complete peer match visuals or eight-player group play.
+
+On this revision: 64 automated checks passed, both beta and default builds
+passed with bundle budgets intact, and the real local authoritative match
+regression passed across all four packs. Browser peer testing remains pending.

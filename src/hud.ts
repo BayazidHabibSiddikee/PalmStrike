@@ -2304,7 +2304,8 @@ export class GameHUD {
     }
 
     // Round transition / KO banner (also shown during replay KO moments)
-    const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || snap.roundCountdown > 0 || isReplay);
+    const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || snap.roundCountdown > 0 ||
+      (snap.mode === 'online' && snap.onlineRole === 'guest' && snap.onlineBoutState === 'round_end') || isReplay);
     this.roundBannerEl.classList.toggle('hidden', !showBanner);
     if (showBanner && snap.roundBanner !== this.lastRoundBanner) {
       this.lastRoundBanner = snap.roundBanner;
@@ -2733,6 +2734,12 @@ export class GameHUD {
       if (!isOnline) addBtn('Train Moves', false, () => this.callbacks.onStartTraining());
       addBtn('Title', false, () => this.callbacks.onReturnTitle());
     }
+  }
+
+  public openPeerLobby(): void {
+    this.onlineModal.setArchTab('p2p');
+    this.onlineModal.show();
+    if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
   }
 
   public openOnlineInvite(roomCode: string, inviteToken?: string): void {

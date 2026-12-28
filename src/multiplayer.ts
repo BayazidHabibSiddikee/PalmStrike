@@ -1,3 +1,4 @@
+import { PeerBout, validCombatPacket, type BoutControl, type BoutStamp, type BoutClock } from './game/peerBout.ts';
 import {
   ArenaId,
   FighterStyleId,
@@ -22,7 +23,7 @@ export type NetStatus =
 
 export type NetSignalMode = 'local_code' | 'token' | 'ws';
 
-export interface NetActionMsg {
+export interface NetActionMsg extends Partial<BoutStamp> {
   type: 'combat_action';
   action: MoveType;
   sequence: number;
@@ -31,7 +32,7 @@ export interface NetActionMsg {
   rotation: number;
 }
 
-export interface NetPoseMsg {
+export interface NetPoseMsg extends Partial<BoutStamp> {
   type: 'pose';
   position: [number, number, number];
   rotation: number;
@@ -39,7 +40,7 @@ export interface NetPoseMsg {
   strongGuard: boolean;
 }
 
-export interface NetStateSyncMsg {
+export interface NetStateSyncMsg extends BoutClock {
   type: 'state_sync';
   p1Hp: number;
   p2Hp: number;
@@ -89,7 +90,8 @@ export type NetMessage =
   | NetMetaMsg
   | NetControlMsg
   | NetPingMsg
-  | NetRosterSyncMsg;
+  | NetRosterSyncMsg
+  | BoutControl;
 
 export interface NetSnapshot {
   role: NetRole;
@@ -218,6 +220,7 @@ export class MultiplayerManager {
   public peerName = 'Friend';
   public peerStyle: FighterStyleId = FighterStyleId.BOXING;
   public peerReady = false;
+  public readonly bout = new PeerBout();
   public wsUrl = '';
   public roster: GroupRoomMember[] = [];
   public myGroupRole: GroupMemberRole | 'none' = 'none';
@@ -340,7 +343,7 @@ export class MultiplayerManager {
         const sep = this.wsUrl.includes('?') ? '&' : '?';
         const ws = new WebSocket(`${this.wsUrl}${sep}room=${encodeURIComponent(code)}`);
         ws.onmessage = (ev) => {
-          if (typeof ev.data !== 'string') return;
+          if (this.ws !== ws || typeof ev.data !== 'string' || ev.data.length > 64 * 1024) return;
           try {
             const pkt = JSON.parse(ev.data) as BroadcastPacket;
             if (!pkt || pkt.from === this.peerId) return;
@@ -707,7 +710,7 @@ export class MultiplayerManager {
   }
 
   public rotateNextChallenger(): void {
-    if (this.role !== 'host' || this.guestOrder.length <= 1) return;
+    if (this.role !== 'host' || this.guestOrder.length <= 1 || (this.bout.id && this.bout.phase !== 'ended')) return;
     const prev = this.guestOrder.shift();
     if (prev) this.guestOrder.push(prev);
     this.syncActivePeerInfo();
@@ -792,6 +795,15 @@ export class MultiplayerManager {
   }
 
   public send(msg: NetMessage, targetPeerId?: string): void {
+    if (msg.type === 'combat_action' || msg.type === 'pose') {
+      const stamp = this.bout.stamp();
+      if (!stamp) return;
+      msg = {...msg, ...stamp};
+      targetPeerId = this.bout.peerId;
+    } else if (msg.type === 'state_sync' || msg.type === 'bout_prepare' ||
+      msg.type === 'bout_ready' || msg.type === 'bout_cancel') {
+      if (!targetPeerId || targetPeerId !== this.bout.peerId) return;
+    }
     const payload = JSON.stringify(msg);
     if (targetPeerId) {
       const link = this.peers.get(targetPeerId);
@@ -850,6 +862,10 @@ export class MultiplayerManager {
   private removePeer(id: string): void {
     const link = this.peers.get(id);
     if (!link) return;
+    if (this.bout.peerId === id && this.bout.id) {
+      if (this.bout.phase !== 'ended') this.onMessage({type:'bout_cancel',boutId:this.bout.id},id);
+      this.bout.clear();
+    }
     this.peers.delete(id);
     this.guestOrder = this.guestOrder.filter((g) => g !== id);
 
@@ -874,6 +890,7 @@ export class MultiplayerManager {
 
   private bindChannelEvents(link: PeerLink, dc: RTCDataChannel): void {
     dc.onopen = () => {
+      if (this.peers.get(link.id) !== link || link.dc !== dc) return;
       this.clearJoinTimeout();
       this.status = 'connected';
       this.error = '';
@@ -898,6 +915,7 @@ export class MultiplayerManager {
       this.onStatusChange();
     };
     dc.onclose = () => {
+      if (this.peers.get(link.id) !== link || link.dc !== dc) return;
       this.removePeer(link.id);
     };
     dc.onerror = () => {
@@ -906,7 +924,7 @@ export class MultiplayerManager {
       }
     };
     dc.onmessage = (ev) => {
-      if (typeof ev.data !== 'string') return;
+      if (this.peers.get(link.id) !== link || link.dc !== dc || typeof ev.data !== 'string' || ev.data.length > 64 * 1024) return;
       try {
         const msg = JSON.parse(ev.data) as NetMessage;
         if (msg.type === 'ping') {
@@ -926,7 +944,7 @@ export class MultiplayerManager {
           return;
         }
         if (msg.type === 'player_meta') {
-          link.name = msg.name || 'Friend';
+          link.name = typeof msg.name === 'string' ? msg.name.slice(0,18) || 'Friend' : 'Friend';
           link.styleId = msg.styleId;
           this.syncActivePeerInfo();
           if (this.role === 'host') {
@@ -939,7 +957,7 @@ export class MultiplayerManager {
           this.peerReady = link.ready;
           this.onStatusChange();
         }
-        if (msg.type === 'roster_sync' && this.role === 'guest') {
+        if (msg.type === 'roster_sync' && this.role === 'guest' && Array.isArray(msg.members)) {
           this.roster = msg.members.map((m) => ({
             ...m,
             isSelf: m.name === this.localName && m.styleId === this.localStyle && m.role !== 'champion',
@@ -957,15 +975,16 @@ export class MultiplayerManager {
           return;
         }
 
-        // Ignore combat actions/poses from queued spectators when hosting a multi-player room
-        if (
-          this.role === 'host' &&
-          (msg.type === 'combat_action' || msg.type === 'pose') &&
-          this.activeChallengerId &&
-          link.id !== this.activeChallengerId
-        ) {
-          return;
-        }
+        // Ignore unscoped legacy start/rematch messages. Only the pinned
+        // opponent with the correct bout/round can affect a live match.
+        if (msg.type === 'start_match' || msg.type === 'rematch') return;
+        if (msg.type === 'bout_prepare' && (this.role !== 'guest' || link.id !== 'host')) return;
+        if (msg.type === 'bout_ready' && this.role !== 'host') return;
+        if (msg.type === 'state_sync' && this.role !== 'guest') return;
+        if ((msg.type === 'combat_action' || msg.type === 'pose') &&
+            (!validCombatPacket(msg) || !this.bout.acceptAction(link.id,msg))) return;
+        if ((msg.type === 'bout_ready' || msg.type === 'bout_cancel' || msg.type === 'state_sync') &&
+            !this.bout.matches(link.id,msg.boutId)) return;
 
         this.onMessage(msg, link.id);
       } catch {
@@ -1030,6 +1049,7 @@ export class MultiplayerManager {
     this.stopPing();
     this.clearJoinTimeout();
     this.closeSignalChannels();
+    this.bout.clear();
     for (const link of this.peers.values()) {
       try {
         link.dc?.close();
