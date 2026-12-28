@@ -111,8 +111,8 @@ export class CombatParticles {
   }
 
   public spawnCinematicImpact(event: ImpactEvent, origin: THREE.Vector3, pack: GamePackId,
-    dark: boolean, color?: number): void {
-    this.cinematic.spawn(event, origin, pack, dark, color);
+    dark: boolean, color?: number, spell?: unknown): void {
+    this.cinematic.spawn(event, origin, pack, dark, color, spell);
   }
 
   public spawnBurst(

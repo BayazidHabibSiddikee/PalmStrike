@@ -1,4 +1,4 @@
-import { interpolateReplaySpells, parseReplaySpells, type ReplaySpellFrame } from './game/spellArt.ts';
+import { interpolateReplaySpells, parseReplaySpells, type SpellMove, type ReplaySpellFrame } from './game/spellArt.ts';
 import { measureFootwork, STATIONARY_FOOTWORK, type Footwork } from './game/footwork.ts';
 import { intersectCast, type ReplayCast } from './game/replayCast.ts';
 import { FighterAnimState } from './fighterRig.ts';
@@ -49,6 +49,7 @@ export interface ReplayEvent {
   color?: number;
   pan?: number;
   callout?: string;
+  spell?: SpellMove;
 }
 
 export interface ReplayFighterFrame {

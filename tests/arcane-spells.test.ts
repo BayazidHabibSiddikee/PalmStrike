@@ -32,6 +32,8 @@ test('four real server spell casts have travel time and authoritative damage in 
     expect(w.b.hp).toBeLessThan(100);expect(w.r.spells).toEqual([]);
     expect(s.b.hp).toBe(w.b.hp);expect(s.r.events).toEqual(w.r.events);
     expect(w.r.events.filter((e:any)=>e.kind==='hit')).toHaveLength(1);
+    expect(w.r.events[0].spell).toBe(move);
+    expect(W.restoreRoom(W.serializeRoom(w.r)).events[0].spell).toBe(move);
   }
 });
 
@@ -41,11 +43,11 @@ test('projectile hit uses captured spell, guards/parry/dodges at arrival, never 
     const ally=W.makeFighter({id:'ally',name:'Ally',styleId:'boxing'},'red');ally.z=-.1;r.fighters.set(ally.id,ally);
     fire(r,a,'heavy_strike',impl);a.move='left_punch';b.blocking=true;b.strongGuard=false;
     advance(r,.6,impl);
-    expect(b.hp).toBeLessThan(85);expect(r.events[0].kind).toBe('break');expect(ally.hp).toBe(100);
+    expect(b.hp).toBeLessThan(85);expect(r.events[0].kind).toBe('break');expect(r.events[0].spell).toBe('heavy_strike');expect(ally.hp).toBe(100);
     const d=room();fire(d.r,d.a,'right_punch',impl);d.b.dodgeTimer=1;advance(d.r,.6,impl);
-    expect(d.b.hp).toBe(100);expect(d.r.events[0].kind).toBe('slip');
+    expect(d.b.hp).toBe(100);expect(d.r.events[0].kind).toBe('slip');expect(d.r.events[0].spell).toBe('right_punch');
     const p=room();fire(p.r,p.a,'left_punch',impl);p.b.blocking=true;p.b.parryTimer=1;advance(p.r,.6,impl);
-    expect(p.b.hp).toBe(100);expect(p.r.events[0].kind).toBe('parry');expect(p.a.hitstunTimer).toBeGreaterThan(0);
+    expect(p.b.hp).toBe(100);expect(p.r.events[0].kind).toBe('parry');expect(p.r.events[0].spell).toBe('left_punch');expect(p.a.hitstunTimer).toBeGreaterThan(0);
   }
 });
 
@@ -127,4 +129,26 @@ test('replay samples exact recorded spell positions, with no spurious cross-roun
   expect(g.position.z).toBeCloseTo(mid[0].z);expect(g.position.y).toBeCloseTo(mid[0].y);
   for(let i=0;i<100;i++)fx.update(.02,src,target,p);
   expect(hits).toBe(0);fx.syncReplaySpells(undefined,src,target);expect(g.visible).toBe(false);fx.dispose();p.dispose();
+});
+
+import {ReplayRecorder} from '../src/replay.ts';
+import {ArenaId,FighterStyleId} from '../src/types.ts';
+import {impactProfile} from '../src/game/cinematicImpact.ts';
+test('local replay recorder preserves confirmed spell identity through JSON storage and art selection',()=>{
+  const record=new ReplayRecorder();
+  record.start({arenaId:ArenaId.DARK_ARENA,mode:'solo',difficulty:'normal',styleId:FighterStyleId.BOXING,
+    gamePack:'sorcery_clash',playerName:'A',playerGi:0,playerWrap:0,opponentName:'B'});
+  const fighter={x:0,z:0,yaw:0,hp:100,maxHp:100,chi:0,guard:0,anim:'idle' as const,animP:0,speed:0,rounds:0};
+  const frame={round:1,roundTimer:60,banner:'',combo:0,enemyCombo:0,camZoom:0,shake:0,p1:fighter,p2:fighter};
+  for(let i=0;i<12;i++){
+    if(i<4)record.pushEvent({kind:'hit',x:0,y:1.32,z:0,text:'-9',spell:SPELL_MOVES[i]});
+    record.recordStep(.05,frame,true);
+  }
+  const saved=record.finalize({victory:true,playerRounds:2,enemyRounds:0,score:0,hitsLanded:4,hitsBlocked:0,finalP1HpPct:1})!;
+  const reloaded=JSON.parse(JSON.stringify(saved));
+  const events=reloaded.keyframes.flatMap((f:any)=>f.events??[]);
+  expect(events.map((e:any)=>e.spell)).toEqual(SPELL_MOVES);
+  expect(new Set(events.map((e:any)=>impactProfile(e.kind,'sorcery_clash',true,e.color,e.spell)?.color)).size).toBe(4);
+  const old={...events[0]};delete old.spell;
+  expect(impactProfile(old.kind,'sorcery_clash',true,old.color,old.spell)).toEqual(impactProfile('hit','sorcery_clash',true));
 });

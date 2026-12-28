@@ -14,6 +14,7 @@ const server = Bun.spawn([process.execPath, 'server.ts'], {
 });
 const clients: AuthoritativeRoomClient[] = [];
 const observedEvents: AuthCombatEvent[] = [];
+const eventsByClient=new Map<AuthoritativeRoomClient,AuthCombatEvent[]>();
 const sleep = (ms:number) => Bun.sleep(ms);
 async function waitUntil<T>(get:()=>T|false|null|undefined, label:string, timeout=8000):Promise<T> {
   const deadline=performance.now()+timeout;
@@ -24,8 +25,9 @@ async function waitUntil<T>(get:()=>T|false|null|undefined, label:string, timeou
   throw Error('Timed out: '+label);
 }
 function makeClient() {
-  const c=new AuthoritativeRoomClient(()=>{},events=>observedEvents.push(...events),base);
-  clients.push(c); return c;
+  const history:AuthCombatEvent[]=[];
+  const c=new AuthoritativeRoomClient(()=>{},events=>{observedEvents.push(...events);history.push(...events);},base);
+  eventsByClient.set(c,history);clients.push(c); return c;
 }
 function input(c:AuthoritativeRoomClient, action=MoveType.NONE, moveZ=0, blocking=false) {
   c.sendInput({moveX:0,moveZ,action,pressed:action!==MoveType.NONE,blocking,strongGuard:false});
@@ -133,7 +135,11 @@ try {
       },'visible authoritative spell before damage');
       await waitUntil(()=>b.getSnapshot().spells.some(x=>x.id===spellId),'remote client receives same spell');
       await waitUntil(()=>fighter(a.getSnapshot(),opponentId).hp<100,'authoritative spell impact');
-      console.log('PASS: real client receives synchronized Rune Shatter flight before authoritative damage');
+      const sameImpact=(client:AuthoritativeRoomClient)=>eventsByClient.get(client)?.find(e=>e.targetId===opponentId&&e.kind==='hit'&&e.spell===MoveType.HEAVY_STRIKE);
+      const event=await waitUntil(()=>sameImpact(a),'caster receives spell identity');
+      const remoteEvent=await waitUntil(()=>sameImpact(b),'opponent receives spell identity');
+      assert.equal(event.id,remoteEvent.id);assert.equal(event.spell,remoteEvent.spell);
+      console.log('PASS: both actual clients receive synchronized flight and confirmed Rune Shatter impact identity');
     }
     while(performance.now()<until&&fighter(a.getSnapshot(),opponentId).hp===100) {
       input(a,MoveType.HEAVY_STRIKE,1);

@@ -1,5 +1,5 @@
 import { GamePackId } from './platform/gamePack.ts';
-import { parseServerSpells, type ServerSpellView } from './game/spellArt.ts';
+import { parseServerSpells, isSpellMove, type SpellMove, type ServerSpellView } from './game/spellArt.ts';
 import { FighterStyleId, MoveType } from './types.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
@@ -36,6 +36,7 @@ export interface AuthCombatEvent {
   text: string;
   targetId: string;
   attackerId: string;
+  spell?: SpellMove;
 }
 
 export interface AuthRoomSummary {
@@ -330,7 +331,10 @@ export class AuthoritativeRoomClient {
           }
           if (msg.type === 'room_state') {
             const events = Array.isArray(msg.events)
-              ? (msg.events as AuthCombatEvent[])
+              ? (msg.events as AuthCombatEvent[]).slice(0,24)
+                  .filter(e=>e && Number.isSafeInteger(e.id) && Number.isFinite(e.x) && Number.isFinite(e.z) &&
+                    ['hit','parry','block','break','ko','slip'].includes(e.kind) && typeof e.text==='string')
+                  .map(e=>({...e,spell:isSpellMove(e.spell)?e.spell:undefined}))
               : [];
             const fresh: AuthCombatEvent[] = [];
             for (const e of events) {

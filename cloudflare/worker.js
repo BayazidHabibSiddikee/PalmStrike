@@ -458,7 +458,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
     }
     if (target.dodgeTimer > 0) {
       target.chi = Math.min(100, target.chi + 14);
-      pushEvent(room, { kind: "slip", x: target.x, z: target.z, text: "SLIP!", targetId: target.id, attackerId: attacker.id });
+      pushEvent(room, { kind: "slip", x: target.x, z: target.z, text: "SLIP!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       continue;
     }
     const blocking = target.blocking || target.strongGuard;
@@ -467,7 +467,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
       target.chi = Math.min(100, target.chi + 22);
       attacker.hitstunTimer = 0.5;
       attacker.move = "none";
-      pushEvent(room, { kind: "parry", x: target.x, z: target.z, text: "PARRY!", targetId: target.id, attackerId: attacker.id });
+      pushEvent(room, { kind: "parry", x: target.x, z: target.z, text: "PARRY!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       continue;
     }
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
@@ -479,11 +479,11 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
         target.hitstunTimer = 0.72;
         target.blocking = false;
         target.strongGuard = false;
-        pushEvent(room, { kind: "break", x: target.x, z: target.z, text: "CRUSH!", targetId: target.id, attackerId: attacker.id });
+        pushEvent(room, { kind: "break", x: target.x, z: target.z, text: "CRUSH!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       } else {
         target.hp = Math.max(1, target.hp - chip);
         attacker.chi = Math.min(100, attacker.chi + 5 * pack.chi);
-        pushEvent(room, { kind: "block", x: target.x, z: target.z, text: "-" + chip, targetId: target.id, attackerId: attacker.id });
+        pushEvent(room, { kind: "block", x: target.x, z: target.z, text: "-" + chip, targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       }
       continue;
     }
@@ -497,7 +497,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
       target.vx += (dx / distance) * push * KNOCKBACK_DECAY;
       target.vz += (dz / distance) * push * KNOCKBACK_DECAY;
     }
-    pushEvent(room, { kind: guardBroken ? "break" : "hit", x: target.x, z: target.z, text: "-" + damage, targetId: target.id, attackerId: attacker.id });
+    pushEvent(room, { kind: guardBroken ? "break" : "hit", x: target.x, z: target.z, text: "-" + damage, targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
     if (target.hp <= 0) {
       target.ko = true;
       target.vx = 0;

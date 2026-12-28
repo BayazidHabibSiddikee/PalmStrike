@@ -147,3 +147,48 @@ test('crimson haze and droplets are exclusive to confirmed crimson events, bound
   c.clear();expect(c.droplets.visible).toBe(false);expect(c.droplets.count).toBe(0);expect(haze.visible).toBe(false);
   c.dispose();b.dispose();
 });
+
+import {SPELL_MOVES, spellGlyphPixels} from '../src/game/spellArt.ts';
+import {MoveType} from '../src/types.ts';
+test('confirmed spells have distinct actual mapped impact meshes and dark palettes without extra scene objects',()=>{
+  const fx=new CinematicImpactPool(),v=new THREE.Vector3(0,1.25,0);
+  const count=fx.group.children.length;
+  for(const dark of [false,true]){
+    const colors=new Set<number>();
+    for(const move of SPELL_MOVES){
+      fx.clear();
+      const profile=impactProfile('hit','sorcery_clash',dark,undefined,move)!;
+      colors.add(profile.color);
+      expect(fx.spawn('hit',v,'sorcery_clash',dark,undefined,move)).toBe(true);
+      const glyph=fx.group.children.find(o=>{
+        const m=o as THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;
+        return m.isMesh&&m.visible&&m.material.map?.image?.width===96;
+      }) as THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;
+      expect(glyph).toBeTruthy();
+      expect((glyph.material.map as THREE.DataTexture).image.data).toEqual(spellGlyphPixels(move));
+      if(move===MoveType.RIGHT_PUNCH)expect(glyph.scale.y/glyph.scale.x).toBeCloseTo(1.7);
+      expect(fx.streaks.count).toBe(profile.sparks);
+      expect(fx.droplets.count>0).toBe(dark);
+      expect(fx.group.children.length).toBe(count);
+      fx.update(profile.duration+.01);
+      expect(fx.streaks.count).toBe(0);expect(glyph.visible).toBe(false);
+    }
+    expect(colors.size).toBe(4);
+  }
+  fx.dispose();
+});
+
+test('block, parry, miss and old replay compatibility do not become damage signatures',()=>{
+  for(const move of SPELL_MOVES){
+    for(const event of ['block','parry','slip','gong','special'] as const)
+      expect(impactProfile(event,'sorcery_clash',true,undefined,move)).toEqual(impactProfile(event,'sorcery_clash',true));
+    expect(impactProfile('hit','hand_combat',true,undefined,move)).toEqual(impactProfile('hit','hand_combat',true));
+    expect(impactProfile('break','sorcery_clash',true,undefined,move)!.color).toBe(0xff963e);
+  }
+  expect(impactProfile('hit','sorcery_clash',true,undefined,'not-a-spell')).toEqual(impactProfile('hit','sorcery_clash',true));
+  const fx=new CinematicImpactPool(),origin=new THREE.Vector3(0,1,0);
+  for(let i=0;i<40;i++)fx.spawn('hit',origin,'sorcery_clash',true,undefined,SPELL_MOVES[i%4]);
+  expect(fx.streaks.count).toBeLessThanOrEqual(MAX_IMPACT_SLOTS*MAX_SPARKS_PER_IMPACT);
+  expect(fx.droplets.count).toBeLessThanOrEqual(MAX_IMPACT_SLOTS*MAX_CRIMSON_DROPLETS_PER_IMPACT);
+  fx.clear();expect(fx.light.intensity).toBe(0);fx.dispose();
+});

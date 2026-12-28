@@ -73,6 +73,7 @@ interface RoomEvent {
   text: string;
   targetId: string;
   attackerId: string;
+  spell?: string;
   ttl: number;
 }
 
@@ -571,6 +572,7 @@ function resolveAuthoritativeHit(
         text: 'SLIP!',
         targetId: target.id,
         attackerId: attacker.id,
+        ...(spellMove ? { spell: spellMove } : {}),
       });
       continue;
     }
@@ -588,6 +590,7 @@ function resolveAuthoritativeHit(
         text: 'PARRY!',
         targetId: target.id,
         attackerId: attacker.id,
+        ...(spellMove ? { spell: spellMove } : {}),
       });
       continue;
     }
@@ -608,6 +611,7 @@ function resolveAuthoritativeHit(
           text: 'CRUSH!',
           targetId: target.id,
           attackerId: attacker.id,
+          ...(spellMove ? { spell: spellMove } : {}),
         });
       } else {
         target.hp = Math.max(1, target.hp - chip);
@@ -619,6 +623,7 @@ function resolveAuthoritativeHit(
           text: `-${chip}`,
           targetId: target.id,
           attackerId: attacker.id,
+          ...(spellMove ? { spell: spellMove } : {}),
         });
       }
       continue;
@@ -643,6 +648,7 @@ function resolveAuthoritativeHit(
       text: `-${dmg}`,
       targetId: target.id,
       attackerId: attacker.id,
+      ...(spellMove ? { spell: spellMove } : {}),
     });
 
     if (target.hp <= 0) {

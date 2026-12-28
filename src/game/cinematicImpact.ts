@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type {GamePackId} from '../platform/gamePack.ts';
+import {isSpellMove, SPELL_MOVES, SPELL_APPEARANCE, spellGlyphTexture, type SpellMove} from './spellArt.ts';
+import {MoveType} from '../types.ts';
 
 export type ImpactEvent = 'hit'|'enemy'|'crit'|'break'|'block'|'parry'|'finisher'|'ko'|'boss_surge'|'special'|'slip'|'gong';
 type ImpactStyle = 'strike'|'heavy'|'ward'|'parry'|'crimson'|'arcane'|'nova';
 export interface ImpactProfile {
   style:ImpactStyle; color:number; duration:number; radius:number;
-  sparks:number; floor:boolean; illumination:number;
+  sparks:number; floor:boolean; illumination:number; spell?:SpellMove;
 }
 export const MAX_IMPACT_SLOTS=6;
 export const MAX_SPARKS_PER_IMPACT=16;
@@ -15,10 +17,19 @@ const UP=new THREE.Vector3(0,1,0);
 const HOT=new THREE.Color(0xfff2d7);
 
 /** Classify confirmed game events. No damage, collision, timing or scoring. */
-export function impactProfile(event:ImpactEvent,pack:GamePackId,dark:boolean,color?:number):ImpactProfile|null {
+export function impactProfile(event:ImpactEvent,pack:GamePackId,dark:boolean,color?:number,spell?:unknown):ImpactProfile|null {
   if(event==='slip'||event==='gong'||event==='special')return null;
   if(event==='block')return {style:'ward',color:0x67bfff,duration:.25,radius:.48,sparks:5,floor:false,illumination:0};
   if(event==='parry')return {style:'parry',color:0xffdf9d,duration:.36,radius:.68,sparks:10,floor:false,illumination:3};
+  // Only an identified, confirmed sorcery hit can use spell art. Defenses
+  // keep their blue/gold readability; a miss never generates an impact.
+  if(pack==='sorcery_clash'&&isSpellMove(spell)&&event!=='boss_surge'){
+    const shape=SPELL_IMPACT[spell],appearance=SPELL_APPEARANCE[spell];
+    return {style:dark&&event!=='break'?'crimson':'arcane',spell,
+      color:event==='break'?0xff963e:dark?appearance.darkColor:appearance.color,
+      duration:shape.duration,radius:shape.radius,sparks:shape.sparks,
+      floor:shape.floor,illumination:shape.light};
+  }
   if(event==='boss_surge')return {style:'crimson',color:0xff3150,duration:.85,radius:1.85,sparks:16,floor:true,illumination:10};
   if(event==='ko'||event==='finisher')return {
     style:dark?'crimson':'nova',
@@ -32,6 +43,14 @@ export function impactProfile(event:ImpactEvent,pack:GamePackId,dark:boolean,col
     color:dark?(pack==='sorcery_clash'?0xff3150:0xb92743):color??0xffbe55,
     duration:.28,radius:.46,sparks:7,floor:false,illumination:1.8};
 }
+
+// Fixed art-only profiles. No hit detection or scoring is performed here.
+export const SPELL_IMPACT:Record<SpellMove,{duration:number;radius:number;sparks:number;floor:boolean;light:number;stretch:number;spin:number;shardLength:number}>={
+  [MoveType.LEFT_PUNCH]:{duration:.38,radius:.68,sparks:10,floor:false,light:3,stretch:1,spin:1.2,shardLength:1},
+  [MoveType.RIGHT_PUNCH]:{duration:.32,radius:.78,sparks:9,floor:false,light:3.5,stretch:1.7,spin:.2,shardLength:1.85},
+  [MoveType.HEAVY_STRIKE]:{duration:.49,radius:1.05,sparks:14,floor:true,light:5,stretch:1,spin:-1.7,shardLength:1.15},
+  [MoveType.SPECIAL]:{duration:.66,radius:1.48,sparks:16,floor:true,light:8,stretch:1,spin:2.2,shardLength:1.25},
+};
 
 export type SpriteType='flare'|'wave'|'ground'|'crimsonFlare'|'crimsonWave'|'crimsonMist';
 /** Original antialiased signed-distance-style alpha textures, generated once.
@@ -100,6 +119,7 @@ export class CinematicImpactPool {
   readonly group=new THREE.Group();
   readonly light=new THREE.PointLight(0xff7733,0,3.4,2);
   private readonly sprites=[texture('flare'),texture('wave'),texture('ground'),texture('crimsonFlare'),texture('crimsonWave'),texture('crimsonMist')];
+  private readonly spellMaps=new Map(SPELL_MOVES.map(move=>[move,spellGlyphTexture(move)]));
   private readonly plane=new THREE.PlaneGeometry(2,2);
   private readonly sparkGeo=new THREE.OctahedronGeometry(1,0);
   private readonly sparkMaterial=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,
@@ -140,9 +160,9 @@ export class CinematicImpactPool {
           ()=>({direction:new THREE.Vector3(),speed:0,length:0,width:0,tint:0}))});
     }
   }
-  spawn(event:ImpactEvent,origin:THREE.Vector3,pack:GamePackId,dark:boolean,color?:number):boolean{
+  spawn(event:ImpactEvent,origin:THREE.Vector3,pack:GamePackId,dark:boolean,color?:number,spell?:unknown):boolean{
     if(this.disposed||![origin.x,origin.y,origin.z].every(Number.isFinite))return false;
-    const profile=impactProfile(event,pack,dark,color);
+    const profile=impactProfile(event,pack,dark,color,spell);
     if(!profile)return false;
     // Prefer an unused slot; otherwise replace the most nearly expired.
     let slot=this.slots.find(s=>!s.active);
@@ -157,7 +177,7 @@ export class CinematicImpactPool {
       const h=Math.sqrt(1-y*y);
       s.direction.set(Math.cos(a)*h,y,Math.sin(a)*h);
       s.speed=1.5+random()*4.8;
-      s.length=.06+random()*.18;
+      s.length=(.06+random()*.18)*(profile.spell?SPELL_IMPACT[profile.spell].shardLength:1);
       s.width=.009+random()*.014;s.tint=.3+random()*.62;
     }
     if(profile.style==='crimson'){
@@ -193,13 +213,17 @@ export class CinematicImpactPool {
       const intensity=p.illumination*fade*fade;
       if(intensity>brightness){brightness=intensity;lit=s;}
       s.flare.material.map=this.sprites[crimson?3:0];
-      s.wave.material.map=this.sprites[crimson?4:1];
+      const spell=p.spell?SPELL_IMPACT[p.spell]:undefined;
+      const glyph=p.spell?this.spellMaps.get(p.spell):undefined;
+      s.wave.material.map=glyph??this.sprites[crimson?4:1];
+      s.ground.material.map=glyph??this.sprites[2];
       s.flare.position.copy(s.origin);s.flare.lookAt(this.camera);s.flare.rotateZ(s.angle);
       s.flare.scale.setScalar(p.radius*(.35+.33*ease));
-      s.flare.material.color.setHex(p.color).lerp(HOT,crimson ? .30 : .54);
+      s.flare.material.color.setHex(p.spell?(crimson?SPELL_APPEARANCE[p.spell].darkSecondary:SPELL_APPEARANCE[p.spell].secondary):p.color).lerp(HOT,crimson ? .30 : .54);
       s.flare.material.opacity=.68*fade*fade;
-      s.wave.position.copy(s.origin);s.wave.lookAt(this.camera);s.wave.rotateZ(s.angle+.7*t);
+      s.wave.position.copy(s.origin);s.wave.lookAt(this.camera);s.wave.rotateZ(s.angle+(spell?.spin??.7)*t);
       s.wave.scale.setScalar(p.radius*(.34+.91*ease));
+      if(spell)s.wave.scale.y*=spell.stretch;
       s.wave.material.color.setHex(p.color);s.wave.material.opacity=(crimson ? .92 : .82)*fade;
       if(crimson){
         s.mist.position.copy(s.origin);s.mist.lookAt(this.camera);s.mist.rotateZ(s.angle-.45*t);
@@ -266,7 +290,7 @@ export class CinematicImpactPool {
     this.streaks.dispose();this.sparkGeo.dispose();this.sparkMaterial.dispose();
     this.droplets.dispose();this.dropGeo.dispose();this.dropMaterial.dispose();
     for(const s of this.slots){s.flare.material.dispose();s.wave.material.dispose();s.ground.material.dispose();s.mist.material.dispose();}
-    this.plane.dispose();for(const t of this.sprites)t.dispose();
+    this.plane.dispose();for(const t of this.sprites)t.dispose();for(const t of this.spellMaps.values())t.dispose();
     this.light.dispose();
   }
 }

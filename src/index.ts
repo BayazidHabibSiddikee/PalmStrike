@@ -34,7 +34,7 @@ import { CombatParticles } from './particles.ts';
 import type { ImpactEvent } from './game/cinematicImpact.ts';
 import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
-import { isSpellMove, spellColor } from './game/spellArt.ts';
+import { isSpellMove, spellColor, SPELL_APPEARANCE } from './game/spellArt.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum, applyGraphicsBudget } from './game/renderer.ts';
 import { graphicsBudget, normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
@@ -2290,8 +2290,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private cinematicImpact(event: ImpactEvent, pos: THREE.Vector3, color?: number,
-    pack: GamePackId = this.gamePack): void {
-    this.particles.spawnCinematicImpact(event, pos, pack, this.arenaId === ArenaId.DARK_ARENA, color);
+    pack: GamePackId = this.gamePack, spell?: unknown): void {
+    this.particles.spawnCinematicImpact(event, pos, pack, this.arenaId === ArenaId.DARK_ARENA, color, spell);
   }
 
   private applyDirectSpecialHit(
@@ -2385,6 +2385,7 @@ class PalmStrikeScript extends xb.Script {
     if (strikeMove === MoveType.NONE || (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING)) return;
     const data = MOVE_DATA[strikeMove];
     const pack = GAME_PACKS[this.gamePack];
+    const spell = impactOverride && pack.projectileMode && isSpellMove(strikeMove) ? strikeMove : undefined;
     const style = STYLES[this.styleId];
     const impactPos = impactOverride
       ? this._scratchA.copy(impactOverride)
@@ -2397,6 +2398,7 @@ class PalmStrikeScript extends xb.Script {
       this.sound.playDodge(0.3);
       this.spawnWorldPopup(impactPos, 'SLIP!', 'slip', '+14 CHI');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'slip',
         x: impactPos.x,
         y: impactPos.y,
@@ -2431,6 +2433,7 @@ class PalmStrikeScript extends xb.Script {
       this.particles.spawnRing(impactPos, 0xfff0b3, 3.4);
       this.spawnWorldPopup(impactPos, 'PARRY!', 'parry', 'COUNTER!');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'parry',
         x: impactPos.x,
         y: impactPos.y,
@@ -2460,12 +2463,13 @@ class PalmStrikeScript extends xb.Script {
         if (this.mode === 'solo' || this.mode === 'arcade') this.ai.forceHitstun(0.9);
         this.sound.playGuardBreak();
         this.camZoomBoost = Math.max(this.camZoomBoost, 6.2);
-        this.cinematicImpact('break', impactPos);
+        this.cinematicImpact('break', impactPos, undefined, this.gamePack, spell);
         this.particles.spawnBurst(impactPos, 0xff8f3a, 24, 5.2, 1.2);
         this.particles.spawnRing(impactPos, 0xff8f3a, 4.2);
         this.spawnWorldPopup(impactPos, 'CRUSH!', 'break', 'GUARD CRUSH');
         this.triggerCallout('GUARD CRUSH!');
         this.replayRecorder.pushEvent({
+        spell,
           kind: 'break',
           x: impactPos.x,
           y: impactPos.y,
@@ -2493,6 +2497,7 @@ class PalmStrikeScript extends xb.Script {
       this.spawnWorldPopup(impactPos, `-${chip}`, 'block', 'BLOCKED');
       this.triggerCallout('BLOCKED');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'block',
         x: impactPos.x,
         y: impactPos.y,
@@ -2598,7 +2603,7 @@ class PalmStrikeScript extends xb.Script {
         impactPos,
         `-${Math.round(dmg)}`,
         isCrit || strikeMove === MoveType.SPECIAL || strikeMove === MoveType.HEAVY_STRIKE ? 'crit' : 'hit',
-        isCrit ? 'COUNTER CRIT!' : undefined,
+        isCrit ? 'COUNTER CRIT!' : spell ? SPELL_APPEARANCE[spell].name : undefined,
       );
     }
 
@@ -2634,13 +2639,14 @@ class PalmStrikeScript extends xb.Script {
           ? 'crit'
           : 'hit';
     this.replayRecorder.pushEvent({
+        spell,
       kind: hitKind,
       x: impactPos.x,
       y: impactPos.y,
       z: impactPos.z,
       text: `-${roundDmg}`,
-      sub: isFinisher ? branchLabel : guardBroken ? 'GUARD BREAK!' : isCrit ? 'COUNTER CRIT!' : undefined,
-      color: isFinisher ? branchColor : strikeMove === MoveType.SPECIAL ? (pack.accentHex || style.auraColor) : pack.accentHex,
+      sub: isFinisher ? branchLabel : guardBroken ? 'GUARD BREAK!' : isCrit ? 'COUNTER CRIT!' : spell ? SPELL_APPEARANCE[spell].name : undefined,
+      color: isFinisher ? branchColor : spell ? spellColor(spell, this.arenaId === ArenaId.DARK_ARENA) : strikeMove === MoveType.SPECIAL ? (pack.accentHex || style.auraColor) : pack.accentHex,
       callout: isFinisher ? `${branchLabel}!` : guardBroken ? 'GUARD BREAK!' : undefined,
     });
     if (isFinisher) {
@@ -2668,12 +2674,13 @@ class PalmStrikeScript extends xb.Script {
     const burstColor =
       isFinisher
         ? branchColor
+        : spell ? spellColor(spell, this.arenaId === ArenaId.DARK_ARENA)
         : this.gamePack !== 'hand_combat'
           ? pack.accentHex
           : strikeMove === MoveType.SPECIAL
             ? style.auraColor
             : 0xffbe55;
-    this.cinematicImpact(hitKind, impactPos, burstColor);
+    this.cinematicImpact(hitKind, impactPos, burstColor, this.gamePack, spell);
     if (!isFinisher) {
       this.particles.spawnBurst(
         impactPos,
@@ -2751,6 +2758,7 @@ class PalmStrikeScript extends xb.Script {
     }
     if (!spellImpact && dist > data.range + 0.4) return;
 
+    const spell = spellImpact && pack.projectileMode && isSpellMove(move) ? move : undefined;
     const style = STYLES[this.styleId];
     const impactPos = spellImpact ? this._scratchA.copy(spellImpact) : this._scratchA
       .copy(this.playerPos)
@@ -2766,6 +2774,7 @@ class PalmStrikeScript extends xb.Script {
       this.spawnWorldPopup(impactPos, 'SLIP!', 'slip', '+14 CHI');
       this.triggerCallout('SLIPPED! COUNTER!');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'slip',
         x: impactPos.x,
         y: impactPos.y,
@@ -2801,6 +2810,7 @@ class PalmStrikeScript extends xb.Script {
       this.spawnWorldPopup(impactPos, 'PARRY!', 'parry', 'COUNTER!');
       this.triggerCallout('PERFECT PARRY!');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'parry',
         x: impactPos.x,
         y: impactPos.y,
@@ -2834,10 +2844,12 @@ class PalmStrikeScript extends xb.Script {
         this.playerHeldStrongGuard = false;
         this.playerDamageFlash = Math.max(this.playerDamageFlash, 0.55);
         this.sound.playGuardBreak();
-        this.cinematicImpact('break', impactPos);
+        this.cinematicImpact('break', impactPos, undefined, this.gamePack, spell);
         this.particles.spawnBurst(impactPos, 0xff8f3a, 20, 4.8, 1.1);
         this.spawnWorldPopup(impactPos, 'CRUSH!', 'break', 'GUARD CRUSH');
         this.triggerCallout('YOUR GUARD SHATTERED!');
+        this.replayRecorder.pushEvent({kind:'break',spell,x:impactPos.x,y:impactPos.y,z:impactPos.z,
+          text:'CRUSH!',sub:'GUARD CRUSH',color:0xff8f3a,callout:'YOUR GUARD SHATTERED!'});
         return;
       }
       if (this.phase === GamePhase.PLAYING) {
@@ -2856,6 +2868,7 @@ class PalmStrikeScript extends xb.Script {
       this.spawnWorldPopup(impactPos, chip > 0 ? `-${chip}` : '0', 'block', isStrong ? 'GUARD' : 'BLOCK');
       this.triggerCallout(isStrong ? 'PERFECT GUARD!' : 'BLOCKED');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'block',
         x: impactPos.x,
         y: impactPos.y,
@@ -2899,6 +2912,7 @@ class PalmStrikeScript extends xb.Script {
       this.spawnWorldPopup(impactPos, `-${dmg}`, 'break', 'GUARD BROKEN!');
       this.triggerCallout('GUARD BROKEN!');
       this.replayRecorder.pushEvent({
+        spell,
         kind: 'break',
         x: impactPos.x,
         y: impactPos.y,
@@ -2926,23 +2940,24 @@ class PalmStrikeScript extends xb.Script {
         impactPos,
         `-${dmg}`,
         isP2Finisher ? 'finisher' : isCrit ? 'crit' : 'enemy',
-        isP2Finisher ? 'FINISHER!' : undefined,
+        isP2Finisher ? 'FINISHER!' : spell ? SPELL_APPEARANCE[spell].name : undefined,
       );
       this.replayRecorder.pushEvent({
+        spell,
         kind: isP2Finisher ? 'finisher' : isCrit || move === MoveType.SPECIAL || move === MoveType.HEAVY_STRIKE ? 'crit' : 'enemy',
         x: impactPos.x,
         y: impactPos.y,
         z: impactPos.z,
         text: `-${dmg}`,
-        sub: isP2Finisher ? 'FINISHER!' : undefined,
-        color: 0xff5a3c,
+        sub: isP2Finisher ? 'FINISHER!' : spell ? SPELL_APPEARANCE[spell].name : undefined,
+        color: spell ? spellColor(spell, this.arenaId === ArenaId.DARK_ARENA) : 0xff5a3c,
         pan: enemyPan,
       });
     }
     this.cinematicImpact(guardBroken ? 'break' : isP2Finisher ? 'finisher' :
       isCrit || move === MoveType.SPECIAL || move === MoveType.HEAVY_STRIKE ? 'crit' : 'enemy',
-      impactPos, 0xff5a3c);
-    this.particles.spawnBurst(impactPos, 0xff5a3c, 16, 4.4, 1.0);
+      impactPos, 0xff5a3c, this.gamePack, spell);
+    this.particles.spawnBurst(impactPos, spell ? spellColor(spell, this.arenaId === ArenaId.DARK_ARENA) : 0xff5a3c, 16, 4.4, 1.0);
 
     if (this.phase === GamePhase.PLAYING && this.mode !== 'daily' && this.playerHp <= 0) {
       this.finishRound('p2');
@@ -3367,7 +3382,7 @@ class PalmStrikeScript extends xb.Script {
     const srv = this.authClient.getSnapshot();
     for (const ev of events) {
       this._scratchA.set(ev.x, 1.32, ev.z);
-      this.cinematicImpact(ev.kind, this._scratchA, GAME_PACKS[srv.gamePack]?.accentHex, srv.gamePack);
+      this.cinematicImpact(ev.kind, this._scratchA, GAME_PACKS[srv.gamePack]?.accentHex, srv.gamePack, ev.spell);
       const popupKind: FloatingPopupEvent['kind'] =
         ev.kind === 'ko'
           ? 'finisher'
@@ -3380,7 +3395,8 @@ class PalmStrikeScript extends xb.Script {
                 : ev.kind === 'break'
                   ? 'break'
                   : 'hit';
-      this.spawnWorldPopup(this._scratchA, ev.text, popupKind);
+      this.spawnWorldPopup(this._scratchA, ev.text, popupKind,
+        srv.gamePack==='sorcery_clash' && ev.spell ? SPELL_APPEARANCE[ev.spell].name : undefined);
       if (ev.kind === 'parry') {
         this.sound.playParry(0);
         this.particles.spawnRing(this._scratchA, 0xfff0b3, 3.6);
@@ -3397,7 +3413,7 @@ class PalmStrikeScript extends xb.Script {
         this.particles.spawnRing(this._scratchA, 0xff5a3c, 4.8);
       } else {
         this.sound.playHit('right', 2, 0);
-        this.particles.spawnBurst(this._scratchA, 0xffbe55, 14, 4.0, 0.9);
+        this.particles.spawnBurst(this._scratchA, srv.gamePack==='sorcery_clash' && ev.spell ? spellColor(ev.spell, this.arenaId===ArenaId.DARK_ARENA) : 0xffbe55, 14, 4.0, 0.9);
       }
       if (ev.attackerId === srv.selfId && (ev.kind === 'hit' || ev.kind === 'break' || ev.kind === 'ko')) {
         this.hitsLanded++;
@@ -4539,7 +4555,7 @@ class PalmStrikeScript extends xb.Script {
 
   private triggerReplayEvent(ev: ReplayEvent): void {
     this._scratchA.set(ev.x, ev.y, ev.z);
-    this.cinematicImpact(ev.kind, this._scratchA, ev.color, this.activeReplay?.gamePack ?? this.gamePack);
+    this.cinematicImpact(ev.kind, this._scratchA, ev.color, this.activeReplay?.gamePack ?? this.gamePack, ev.spell);
     if (ev.kind === 'gong') {
       this.sound.playGong(true);
       if (ev.callout) this.triggerCallout(ev.callout);
