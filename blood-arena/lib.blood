@@ -1,0 +1,187 @@
+namespace blood_arena
+
+// Pure fictional arena state. The browser owns display && input only.
+// A bounded integer snapshot is the whole game; no host services, randomness,
+// network, file access || imported code are needed.
+@derive(Copy)
+priv struct Arena {
+    player: u64
+    rival: u64
+    essence: u64
+    c1: u64
+    c2: u64
+    c3: u64
+    c4: u64
+    beat: u64
+    ward: u64
+    countdown: u64
+    event: u64
+    phase: u64
+}
+
+priv fn field(n: u64, scale: u64, base: u64) -> u64 {
+    (n / scale) % base
+}
+
+priv fn unpack(n: u64) -> Arena {
+    Arena {
+        player: field(n, 1, 128)
+        rival: field(n, 128, 128)
+        essence: field(n, 16384, 128)
+        c1: field(n, 2097152, 16)
+        c2: field(n, 33554432, 16)
+        c3: field(n, 536870912, 16)
+        c4: field(n, 8589934592, 16)
+        beat: field(n, 137438953472, 32)
+        ward: field(n, 4398046511104, 16)
+        countdown: field(n, 70368744177664, 32)
+        event: field(n, 2251799813685248, 16)
+        phase: field(n, 36028797018963968, 4)
+    }
+}
+
+priv fn pack(s: Arena) -> u64 {
+    s.player + 128 * s.rival + 16384 * s.essence +
+    2097152 * s.c1 + 33554432 * s.c2 + 536870912 * s.c3 +
+    8589934592 * s.c4 + 137438953472 * s.beat +
+    4398046511104 * s.ward + 70368744177664 * s.countdown +
+    2251799813685248 * s.event + 36028797018963968 * s.phase
+}
+priv fn sub(n: u64, amount: u64) -> u64 {
+    if n > amount { n - amount } else { 0 }
+}
+priv fn cap(n: u64) -> u64 {
+    if n > 100 { 100 } else { n }
+}
+priv fn initial() -> Arena {
+    Arena { player: 100, rival: 100, essence: 45, c1: 0, c2: 0,
+        c3: 0, c4: 0, beat: 0, ward: 0, countdown: 30, event: 0, phase: 0 }
+}
+priv fn advance(s: Arena, action: u32) -> Arena {
+    let a = s
+    a.event = 0
+    if a.phase >= 2 { return a }
+    if a.phase == 0 {
+        a.countdown = sub(a.countdown, 1)
+        if a.countdown == 0 { a.phase = 1 }
+        return a
+    }
+    a.c1 = sub(a.c1, 1)
+    a.c2 = sub(a.c2, 1)
+    a.c3 = sub(a.c3, 1)
+    a.c4 = sub(a.c4, 1)
+    a.ward = sub(a.ward, 1)
+    // A basic pulse replenishes essence; other spells spend it.
+    if action == 1 && a.c1 == 0 {
+        a.rival = sub(a.rival, 8)
+        a.essence = cap(a.essence + 10)
+        a.c1 = 5
+        a.event = 1
+    } else if action == 2 && a.c2 == 0 && a.essence >= 25 {
+        a.rival = sub(a.rival, 20)
+        a.essence -= 25
+        a.c2 = 12
+        a.event = 2
+    } else if action == 3 && a.c3 == 0 && a.essence >= 20 {
+        a.essence -= 20
+        a.ward = 15
+        a.c3 = 15
+        a.event = 3
+    } else if action == 4 && a.c4 == 0 && a.essence >= 35 {
+        a.essence -= 35
+        a.rival = sub(a.rival, 26)
+        a.player = cap(a.player + 10)
+        a.c4 = 15
+        a.event = 4
+    }
+    if a.rival == 0 {
+        a.phase = 2
+        return a
+    }
+    a.beat += 1
+    if a.beat >= 20 {
+        a.beat = 0
+        if a.ward > 0 {
+            a.player = sub(a.player, 4)
+            a.event += 8
+        } else {
+            a.player = sub(a.player, 14)
+            a.event += 8
+        }
+    }
+    if a.player == 0 { a.phase = 3 }
+    a
+}
+
+@export("arena_start")
+pub fn arena_start() -> u64 { pack(initial()) }
+
+@export("arena_tick")
+pub fn arena_tick(snapshot: u64, action: u32) -> u64 {
+    if snapshot >= 144115188075855872 { return pack(initial()) }
+    let s = unpack(snapshot)
+    if s.player > 100 || s.rival > 100 || s.essence > 100 || s.beat >= 20 || s.countdown > 30 {
+        return pack(initial())
+    }
+    pack(advance(s, action))
+}
+
+@export("arena_read")
+pub fn arena_read(snapshot: u64, id: u32) -> u32 {
+    let s = unpack(snapshot)
+    let value = if id == 0 { s.player } else if id == 1 { s.rival }
+        else if id == 2 { s.essence } else if id == 3 { s.c1 }
+        else if id == 4 { s.c2 } else if id == 5 { s.c3 } else if id == 6 { s.c4 }
+        else if id == 7 { s.beat } else if id == 8 { s.ward }
+        else if id == 9 { s.countdown } else if id == 10 { s.event }
+        else if id == 11 { s.phase } else { 0 }
+    value.to_u32()
+}
+
+priv fn ready() -> Arena {
+    let s = initial()
+    for _ in 0..30 { s = advance(s, 0) }
+    s
+}
+
+test "three-second countdown locks combat" {
+    let s = initial()
+    for _ in 0..29 { s = advance(s, 1) }
+    assert s.phase == 0 && s.countdown == 1
+    assert s.rival == 100
+    s = advance(s, 1)
+    assert s.phase == 1 && s.rival == 100
+}
+test "pulse, resource spending && cooldown" {
+    let s = advance(ready(), 1)
+    assert s.rival == 92 && s.essence == 55
+    let same = advance(s, 1)
+    assert same.rival == 92
+    let halo = advance(same, 2)
+    assert halo.rival == 72 && halo.essence == 30
+    let no_cast = advance(halo, 4)
+    assert no_cast.rival == 72 && no_cast.essence == 30
+}
+test "ward reduces rival strike, wraith restores bounded vitality" {
+    let s = ready()
+    for _ in 0..18 { s = advance(s, 0) }
+    s = advance(s, 3)
+    s = advance(s, 0)
+    assert s.player == 96 && s.event == 8
+    let full = advance(ready(), 4)
+    assert full.player == 100 && full.rival == 74
+}
+test "idle loss is terminal && restart is fresh" {
+    let s = ready()
+    for _ in 0..160 { s = advance(s, 0) }
+    assert s.player == 0 && s.phase == 3
+    let lost = advance(s, 4)
+    assert lost.player == 0 && lost.rival == 100
+    assert initial().player == 100 && initial().countdown == 30
+}
+test "packed snapshot round trip across active fields" {
+    let s = advance(ready(), 4)
+    let r = unpack(pack(s))
+    assert r.player == s.player && r.rival == s.rival && r.essence == s.essence
+    assert r.c4 == s.c4 && r.phase == s.phase && r.event == s.event
+}

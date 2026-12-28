@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PalmStrike — Crimson Court</title><link rel="stylesheet" href="arena.css">
+</head>
+<body>
+<main class="shell">
+<header><div class="brand"><span class="logo">✦</span><div><strong>PALMSTRIKE</strong><small>EXPERIMENTAL · BLOOD EDITION</small></div></div><div class="tag"><span></span> OFFLINE DUEL</div></header>
+<section class="intro"><div><div class="eyebrow">01 / SPELL ARENA</div><h1>Crimson Court<span>.</span></h1><p>Master the ember. Break the veil.</p></div><button id="reset" class="secondary">New duel ↻</button></section>
+<section class="stage" aria-label="Duel arena">
+<div class="vitals"><div class="fighter"><div class="stamp red">✦</div><div class="stat"><div class="label"><b>CRIMSON WEAVER</b><span id="playerVal">100 HP</span></div><div class="bar"><i id="playerBar"></i></div></div></div><div class="timer" id="roundLabel">ROUND 01</div><div class="fighter right"><div class="stat"><div class="label"><span id="rivalVal">100 HP</span><b>HOLLOW SENTINEL</b></div><div class="bar blue"><i id="rivalBar"></i></div></div><div class="stamp cyan">◇</div></div></div>
+<svg class="arena" viewBox="0 0 1100 570" role="img" aria-label="Original stylized dark-fantasy court, crimson mage and hollow sentinel">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b1021"/><stop offset=".45" stop-color="#29162e"/><stop offset="1" stop-color="#080d19"/></linearGradient>
+<radialGradient id="moon"><stop stop-color="#dabac9"/><stop offset=".65" stop-color="#a26b9b"/><stop offset="1" stop-color="#53294d"/></radialGradient>
+<linearGradient id="stone" x2="0" y2="1"><stop stop-color="#343447"/><stop offset=".7" stop-color="#151522"/><stop offset="1" stop-color="#090b14"/></linearGradient>
+<linearGradient id="ruby" x2="0" y2="1"><stop stop-color="#fba9af"/><stop offset=".32" stop-color="#a52a49"/><stop offset="1" stop-color="#311121"/></linearGradient>
+<linearGradient id="jade" x2="0" y2="1"><stop stop-color="#d8faff"/><stop offset=".3" stop-color="#5486a3"/><stop offset="1" stop-color="#152638"/></linearGradient>
+<radialGradient id="redGlow"><stop stop-color="#f3638b" stop-opacity=".75"/><stop offset="1" stop-color="#e23060" stop-opacity="0"/></radialGradient>
+<radialGradient id="blueGlow"><stop stop-color="#74d7ea" stop-opacity=".55"/><stop offset="1" stop-color="#459cca" stop-opacity="0"/></radialGradient>
+<pattern id="stars" width="103" height="84" patternUnits="userSpaceOnUse"><circle cx="19" cy="23" r="1.2" fill="#fdd7e3" opacity=".25"/><circle cx="70" cy="65" r=".6" fill="#ffedf2" opacity=".4"/></pattern>
+<filter id="glow"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="soft"><feGaussianBlur stdDeviation="12"/></filter>
+<g id="column"><path d="M-48 0 H48 L32 18 H-32Z M-23 18H23L29 294H-29Z M-43 294H43L52 312H-52Z" fill="#171827" stroke="#4c3144" stroke-width="2"/><path d="M-13 26L-18 286M9 26L14 286" stroke="#4b4252" stroke-width="2" opacity=".35"/><path d="M-38 10H38M-37 302H37" stroke="#9b576f" opacity=".28"/></g>
+</defs>
+<rect width="1100" height="570" fill="url(#sky)"/><rect width="1100" height="400" fill="url(#stars)"/>
+<circle cx="550" cy="155" r="120" fill="#b75f89" opacity=".12" filter="url(#soft)"/><circle cx="550" cy="155" r="86" fill="url(#moon)" opacity=".7"/><circle cx="576" cy="140" r="85" fill="#141326" opacity=".85"/>
+<path d="M0 284L90 207 180 283 250 174 320 252 390 203 465 284 630 265 701 177 780 259 878 188 980 282 1100 206V425H0Z" fill="#131221"/>
+<path d="M0 0H1100V71L980 65 885 84 813 55 735 68 655 28 550 40 390 28 270 71 134 46 0 78Z" fill="#080c16" opacity=".9"/>
+<g opacity=".75"><use href="#column" x="120" y="73"/><use href="#column" x="288" y="90"/><use href="#column" x="812" y="90"/><use href="#column" x="980" y="73"/><path d="M119 86Q204 12 288 103M288 103Q550-65 812 103M812 103Q896 12 980 86" fill="none" stroke="#302338" stroke-width="20"/><path d="M119 86Q204 22 288 103M288 103Q550-44 812 103M812 103Q896 22 980 86" fill="none" stroke="#664356" stroke-width="2"/></g>
+<path d="M0 358Q550 325 1100 358V570H0Z" fill="url(#stone)"/>
+<ellipse cx="550" cy="428" rx="445" ry="112" fill="#0a111d" stroke="#785268" stroke-width="2"/>
+<ellipse cx="550" cy="422" rx="391" ry="91" fill="#1b1725" stroke="#a2687b" opacity=".9"/>
+<ellipse cx="550" cy="422" rx="327" ry="73" fill="none" stroke="#c17781" stroke-dasharray="4 15" opacity=".65"/>
+<ellipse cx="550" cy="422" rx="236" ry="54" fill="none" stroke="#615161"/>
+<path d="M550 368L724 422 550 476 376 422Z M426 384L674 460M674 384L426 460" fill="none" stroke="#8f7180" opacity=".45"/>
+<g fill="#b86a81" opacity=".4"><path d="M540 402L550 380 560 402 550 414Z"/><path d="M540 444L550 466 560 444 550 432Z"/><circle cx="550" cy="422" r="5"/></g>
+<path d="M0 395L92 374M0 482L131 464M0 546L187 514M1100 395L1008 374M1100 482L969 464M1100 546L913 514" stroke="#665064" opacity=".35"/>
+<ellipse cx="334" cy="419" rx="124" ry="32" fill="url(#redGlow)"/><ellipse cx="766" cy="419" rx="124" ry="32" fill="url(#blueGlow)"/>
+<g id="mage" class="avatar" transform="translate(334 320)">
+<ellipse cy="103" rx="74" ry="16" fill="#05060c" opacity=".55"/><g class="float"><path d="M-26-37Q-53 9-59 72L-89 98 -16 84 0 111 17 84 86 98 57 63 33-28Z" fill="#1c1023" stroke="#782d48" stroke-width="2"/>
+<path d="M-11 28L-36 91 -12 89 0 65 14 90 37 91 13 27Z" fill="#211620"/>
+<path d="M-31-35L-44 17-20 31-13-1 16-1 23 31 43 16 31-35Z" fill="url(#ruby)" stroke="#db8ba3" stroke-width="1.5"/>
+<path d="M-28-36Q-5-88 30-36L20-21-20-21Z" fill="#281528" stroke="#aa526e" stroke-width="2"/><path d="M-18-39Q0-57 17-39L11-21-11-21Z" fill="#0b1119"/>
+<path d="M-11-37L-4-35M4-35L12-37" stroke="#ffc3d2" stroke-width="3"/>
+<path d="M0-27L-12-5 0 6 12-5Z" fill="#ff6e9d" stroke="#ffc3d2"/><path d="M-40 5L-65 30-54 40-27 21M37 5L68 20 64 32 29 23" fill="url(#ruby)" stroke="#e084a4" stroke-width="2"/>
+<circle cx="68" cy="25" r="22" fill="url(#redGlow)" class="pulse"/><path d="M68 9L77 25 68 41 59 25Z" fill="#ff6193" stroke="#ffe0e5" stroke-width="2"/>
+<path d="M-46 55L-20 43 0 64 20 43 47 55M0 6V56" stroke="#ad4567" fill="none" opacity=".7"/></g></g>
+<g id="sentinel" class="avatar" transform="translate(765 320)">
+<ellipse cy="103" rx="74" ry="16" fill="#04060c" opacity=".6"/><g class="float right-float"><path d="M-36-30L-60 11-48 74-66 96-25 89 0 109 25 89 66 96 48 74 60 11 36-30Z" fill="#151927" stroke="#466177" stroke-width="2"/>
+<path d="M-33-29L-52-7-31 21-12 15 0 37 12 15 31 21 52-7 33-29Z" fill="url(#jade)" stroke="#81b7c5" stroke-width="2"/>
+<path d="M-24-38L-17-65 0-76 17-65 24-38 15-18-15-18Z" fill="#182b39" stroke="#72b0c8" stroke-width="2"/>
+<path d="M-13-46L-5-42M5-42L13-46" stroke="#b5f8ff" stroke-width="3"/><path d="M0-29L-14-8 0 8 14-8Z" fill="#74dfec" stroke="#cbfcff"/>
+<path d="M-42 0L-67 21-62 37-34 19M43 0L64 25 56 38 32 20" fill="url(#jade)" stroke="#8bc3d9" stroke-width="2"/><circle cx="-67" cy="26" r="23" fill="url(#blueGlow)"/><path d="M-67 9L-75 26-67 43-58 26Z" fill="#8be6f4" stroke="#d5fdff" stroke-width="2"/><path d="M-18 36L-38 87-15 91 0 62 15 91 38 87 18 36" fill="#223240" stroke="#49677b"/></g></g>
+<g id="warning" opacity="0"><ellipse cx="765" cy="422" rx="98" ry="27" stroke="#77e3f5" stroke-width="4" fill="none" stroke-dasharray="10 8"/><path d="M765 210l-12 21h24z" fill="#b5f8ff"/></g>
+<g id="ward" opacity="0"><ellipse cx="334" cy="329" rx="85" ry="101" stroke="#f4c7dc" stroke-width="2" stroke-dasharray="6 9" fill="#c84270" fill-opacity=".09"/><ellipse cx="334" cy="329" rx="91" ry="109" stroke="#eb6090" stroke-width="5" opacity=".6" fill="none" filter="url(#glow)"/></g>
+<g id="effects"></g>
+<path d="M0 565H1100" stroke="#371729" stroke-width="6"/>
+</svg>
+<div class="arena-label"><span>✧</span> THE COURT OF ECHOES <span>✧</span></div>
+<div id="overlay" class="overlay"><div><span class="eyebrow">CRIMSON VS HOLLOW</span><strong id="phaseTitle">Ready?</strong><p id="phaseCopy">Choose your moment.</p><button class="primary" id="start">Enter arena <span>↗</span></button></div></div>
+<div id="combatText" class="combat-text" aria-live="polite"></div>
+</section>
+<section class="command"><div class="resource"><div class="resource-icon">✦</div><div><div class="label"><b>ESSENCE</b><span id="essenceVal">45 / 100</span></div><div class="bar energy"><i id="essenceBar"></i></div></div></div><div class="tip" id="tip">Choose a spell once the countdown ends.</div></section>
+<section class="abilities" aria-label="Spells">
+<button class="skill" data-action="1"><span class="key">1</span><span class="sigil">✦</span><span><b>Ember Palm</b><small>+10 Essence · 8 power</small></span><em id="cd1">READY</em></button>
+<button class="skill" data-action="2"><span class="key">2</span><span class="sigil">◎</span><span><b>Scarlet Halo</b><small>25 Essence · 20 power</small></span><em id="cd2">READY</em></button>
+<button class="skill" data-action="3"><span class="key">3</span><span class="sigil">⬡</span><span><b>Veil of Ash</b><small>20 Essence · Ward</small></span><em id="cd3">READY</em></button>
+<button class="skill" data-action="4"><span class="key">4</span><span class="sigil">❋</span><span><b>Wraith Bloom</b><small>35 Essence · Restore 10</small></span><em id="cd4">READY</em></button>
+</section>
+<footer><span>Keyboard 1–4 or touch · original fictional spell duel</span><span id="engine">LOADING BLOOD ENGINE…</span></footer>
+</main>
+<script type="module" src="arena.mjs"></script>
+</body></html>
