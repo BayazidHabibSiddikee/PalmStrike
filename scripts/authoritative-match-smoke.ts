@@ -80,6 +80,29 @@ try {
   assert.equal(fighter(host.getSnapshot(),red).z,fighter(first,red).z);
   console.log('PASS: room creation/join, host-only start, spectator, three-second frozen countdown');
 
+  // A camera/client can stop sending without disconnecting its WebSocket.
+  // Send a single retreat + held guard, then deliberately stop input.
+  const beforeLease=fighter(host.getSnapshot(),red);
+  const leaseStart=performance.now();
+  input(host,MoveType.NONE,-1,true);
+  await waitUntil(()=>{const f=fighter(host.getSnapshot(),red);return f.blocking&&f.z!==beforeLease.z;},'held input starts');
+  await waitUntil(()=>!fighter(host.getSnapshot(),red).blocking,'server clears expired guard',1800);
+  assert(performance.now()-leaseStart>=430,'healthy held input must not expire immediately');
+  const stopped=fighter(host.getSnapshot(),red),clockAtExpiry=host.getSnapshot().roundTimer;
+  await sleep(300);
+  const afterStall=fighter(host.getSnapshot(),red);
+  assert.equal(afterStall.x,stopped.x);assert.equal(afterStall.z,stopped.z);
+  assert.equal(afterStall.blocking,false);
+  assert.equal(fighter(guest.getSnapshot(),red).blocking,false);
+  assert(host.getSnapshot().roundTimer<clockAtExpiry);
+  assert(host.isConnected&&guest.isConnected);
+  // Fresh intent resumes; no reconnect or match restart is needed.
+  input(host,MoveType.NONE,1,false);
+  await waitUntil(()=>fighter(host.getSnapshot(),red).z!==stopped.z,'fresh movement resumes');
+  input(host,MoveType.NONE,0,false);
+  console.log('PASS: live input stall clears movement/guard on both clients; match clock continues and fresh input resumes');
+
+
   let sawRound2=false, sawRound2Countdown=false;
   const endDeadline=performance.now()+42000;
   while(performance.now()<endDeadline) {

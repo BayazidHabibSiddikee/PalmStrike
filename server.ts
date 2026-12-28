@@ -61,6 +61,7 @@ interface ServerFighter {
   deaths: number;
   inputX: number;
   inputZ: number;
+  lastInputAt: number;
   vx: number;
   vz: number;
 }
@@ -182,6 +183,19 @@ function assignSpawns(room: ArenaRoom): void {
   });
 }
 
+// Held camera input is a short lease on authoritative server receipt time.
+const INPUT_LEASE_MS = 500;
+function clearHeldInput(f: ServerFighter): void {
+  f.inputX = f.inputZ = 0;
+  f.blocking = f.strongGuard = false;
+  f.parryTimer = 0;
+  f.lastInputAt = 0;
+}
+function expireHeldInput(f: ServerFighter, now: number): void {
+  if (f.ko || !Number.isFinite(f.lastInputAt) || f.lastInputAt <= 0 ||
+      now < f.lastInputAt || now - f.lastInputAt >= INPUT_LEASE_MS) clearHeldInput(f);
+}
+
 function resetFighterForFight(f: ServerFighter): void {
   f.hp = 100;
   f.maxHp = 100;
@@ -200,8 +214,7 @@ function resetFighterForFight(f: ServerFighter): void {
   f.ko = false;
   f.kills = 0;
   f.deaths = 0;
-  f.inputX = 0;
-  f.inputZ = 0;
+  clearHeldInput(f);
   f.vx = 0;
   f.vz = 0;
 }
@@ -291,7 +304,12 @@ function broadcastRoom(room: ArenaRoom): void {
   }
 }
 
-function stepRoom(room: ArenaRoom, dt: number): void {
+function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
+  // Expire every fighter before resolving any hit (independent of iteration order).
+  for (const f of room.fighters.values()) {
+    if (room.phase !== 'fighting' || room.roundCountdown > 0 || room.roundTransitionTimer > 0) clearHeldInput(f);
+    else expireHeldInput(f, now);
+  }
   // Expire transient combat events
   for (let i = room.events.length - 1; i >= 0; i--) {
     room.events[i].ttl -= dt;
@@ -672,6 +690,7 @@ function resolveAuthoritativeHit(
 
     if (target.hp <= 0) {
       target.ko = true;
+      clearHeldInput(target);
       target.vx = 0;
       target.vz = 0;
       target.deaths += 1;
@@ -904,6 +923,7 @@ async function main(): Promise<void> {
             deaths: 0,
             inputX: 0,
             inputZ: 0,
+            lastInputAt: 0,
             vx: 0,
             vz: 0,
           };
@@ -1007,6 +1027,9 @@ async function main(): Promise<void> {
         (msg.roundNumber === undefined || msg.roundNumber === room.roundNumber)) {
         const f = room.fighters.get(conn.id);
         if (!f || f.ko) return;
+        const receivedAt = Date.now();
+        expireHeldInput(f, receivedAt);
+        f.lastInputAt = receivedAt;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;
         const mz = typeof msg.moveZ === 'number' && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
         f.inputX = Math.max(-1, Math.min(1, mx));

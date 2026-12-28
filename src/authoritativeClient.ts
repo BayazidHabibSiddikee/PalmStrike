@@ -466,6 +466,9 @@ export class AuthoritativeRoomClient {
 
   public sendInput(payload: AuthoritativeInputPayload): void {
     if (!this.isConnected) return;
+    // Do not queue an unlimited backlog of old camera controls on a stalled
+    // WebSocket. The server's held-input lease handles missing updates.
+    if (this.ws!.bufferedAmount >= 8192) return;
     this.ws!.send(
       JSON.stringify({
         type: 'input',

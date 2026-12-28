@@ -255,10 +255,29 @@ function makeFighter(conn, team) {
     deaths: 0,
     inputX: 0,
     inputZ: 0,
+    lastInputAt: 0,
     vx: 0,
     vz: 0,
   };
 }
+// Keep in lockstep with the local authoritative server; no extra storage writes.
+const INPUT_LEASE_MS = 500;
+function clearHeldInput(fighter) {
+  fighter.inputX = fighter.inputZ = 0;
+  fighter.blocking = fighter.strongGuard = false;
+  fighter.parryTimer = 0;
+  fighter.lastInputAt = 0;
+}
+function expireHeldInput(fighter, now) {
+  if (fighter.ko || !Number.isFinite(fighter.lastInputAt) || fighter.lastInputAt <= 0 ||
+      now < fighter.lastInputAt || now - fighter.lastInputAt >= INPUT_LEASE_MS) clearHeldInput(fighter);
+}
+function neutralStoredFighter(fighter) {
+  // Movement and held guard never survive eviction, even if the last write
+  // happened less than one lease ago. Keep accepted attacks and knockback.
+  return {...fighter, inputX:0, inputZ:0, blocking:false, strongGuard:false, parryTimer:0, lastInputAt:0};
+}
+
 function resetFighter(fighter) {
   fighter.hp = 100;
   fighter.maxHp = 100;
@@ -277,8 +296,7 @@ function resetFighter(fighter) {
   fighter.ko = false;
   fighter.kills = 0;
   fighter.deaths = 0;
-  fighter.inputX = 0;
-  fighter.inputZ = 0;
+  clearHeldInput(fighter);
   fighter.vx = 0;
   fighter.vz = 0;
 }
@@ -335,7 +353,7 @@ function serializeRoom(room) {
     matchId: room.matchId || "",
     matchStartedAt: room.matchStartedAt || 0,
     matchRecorded: room.matchRecorded === true,
-    fighters: Array.from(room.fighters.values()),
+    fighters: Array.from(room.fighters.values(), neutralStoredFighter),
     events: room.events,
   };
 }
@@ -353,7 +371,7 @@ function restoreRoom(data) {
     matchRecorded: data.matchRecorded === true,
     // Migrate rooms persisted before knockback velocity was introduced.
     fighters: new Map((data.fighters || []).map((fighter) => [fighter.id, {
-      ...fighter,
+      ...neutralStoredFighter(fighter),
       vx: Number.isFinite(fighter.vx) ? fighter.vx : 0,
       vz: Number.isFinite(fighter.vz) ? fighter.vz : 0,
     }])),
@@ -530,6 +548,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
     pushEvent(room, { kind: guardBroken ? "break" : "hit", x: target.x, z: target.z, text: "-" + damage, targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
     if (target.hp <= 0) {
       target.ko = true;
+      clearHeldInput(target);
       target.vx = 0;
       target.vz = 0;
       target.deaths += 1;
@@ -542,7 +561,12 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
     }
   }
 }
-function stepRoom(room, dt) {
+function stepRoom(room, dt, now = Date.now()) {
+  // All held inputs expire before the first fighter can resolve a hit.
+  for (const fighter of room.fighters.values()) {
+    if (room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) clearHeldInput(fighter);
+    else expireHeldInput(fighter, now);
+  }
   for (let index = room.events.length - 1; index >= 0; index--) {
     room.events[index].ttl -= dt;
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
@@ -1467,6 +1491,9 @@ export class RoomHub extends DurableObject {
         (msg.roundNumber === undefined || msg.roundNumber === room.roundNumber)) {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
+      const receivedAt = Date.now();
+      expireHeldInput(fighter, receivedAt);
+      fighter.lastInputAt = receivedAt;
       const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
       const moveZ = typeof msg.moveZ === "number" && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
       fighter.inputX = Math.max(-1, Math.min(1, moveX));
@@ -1568,7 +1595,7 @@ export class RoomHub extends DurableObject {
     const now = Date.now();
     const dt = Math.max(0.001, Math.min(0.1, (now - this.lastTickAt) / 1000));
     this.lastTickAt = now;
-    stepRoom(room, dt);
+    stepRoom(room, dt, now);
     if (room.phase !== "fighting") {
       // Stop this generation synchronously. No old tick may clear a new timer,
       // or overwrite its matchRecorded flag after an awaited directory write.

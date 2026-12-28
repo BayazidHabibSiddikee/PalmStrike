@@ -271,3 +271,28 @@ test('Worker restore prunes missing persisted fighters and does not write on unc
     expect(x.dirCtx.db.query('SELECT COUNT(*) as n FROM ps_match_history').get()).toEqual({n:0});
   }finally{x.close();}
 });
+
+test('actual RoomHub input lease expires on wall clock even when simulation ticks are delayed; no extra storage writes',async()=>{
+ const x=harness();
+ try{
+  const {h,p1,messages,store}=x.hub();
+  h.room.phase='fighting';h.room.roundCountdown=0;h.room.roundTimer=120;h.startSimulation();
+  const a=h.room.fighters.get(p1.id);
+  const send=(data:any)=>h.handleMessage(p1,JSON.stringify({type:'input',matchId:h.room.matchId,roundNumber:h.room.roundNumber,...data}));
+  await send({moveX:1,moveZ:0,blocking:true,strongGuard:true});
+  expect(a.lastInputAt).toBe(x.now());
+  const writes=store.writes();
+  x.advance(450);await h.simulationTick();
+  expect(a.blocking).toBe(true);expect(a.strongGuard).toBe(true);
+  const pos=[a.x,a.z],clock=h.room.roundTimer;
+  x.advance(50);await h.simulationTick();
+  expect([a.x,a.z]).toEqual(pos);
+  expect([a.inputX,a.inputZ,a.blocking,a.strongGuard,a.lastInputAt]).toEqual([0,0,false,false,0]);
+  expect(h.room.roundTimer).toBeLessThan(clock);
+  expect(JSON.parse(messages.at(-1)!).fighters.find((f:any)=>f.id===p1.id).blocking).toBe(false);
+  expect(store.writes()).toBe(writes);
+  await send({moveX:-1,blocking:true});
+  x.advance(50);await h.simulationTick();
+  expect(a.blocking).toBe(true);expect(a.inputX).toBe(-1);expect(a.x).not.toBe(pos[0]);
+ }finally{x.close();}
+});
