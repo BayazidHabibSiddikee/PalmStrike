@@ -96,6 +96,7 @@ interface ArenaRoom {
   roundTimer: number;
   roundNumber: number;
   roundTransitionTimer: number;
+  roundCountdown: number;
   redScore: number;
   blueScore: number;
   winnerText: string;
@@ -188,6 +189,8 @@ function resetFighterForFight(f: ServerFighter): void {
   f.ko = false;
   f.kills = 0;
   f.deaths = 0;
+  f.inputX = 0;
+  f.inputZ = 0;
   f.vx = 0;
   f.vz = 0;
 }
@@ -221,6 +224,7 @@ function broadcastRoom(room: ArenaRoom): void {
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
     roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
+    roundCountdown: room.roundCountdown,
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -266,6 +270,11 @@ function stepRoom(room: ArenaRoom, dt: number): void {
   }
 
   if (room.phase !== 'fighting') return;
+  if (room.roundCountdown > 0) {
+    room.roundCountdown = Math.max(0, room.roundCountdown - dt);
+    if (room.roundCountdown < 1e-6) room.roundCountdown = 0;
+    return;
+  }
 
   if (room.mode === '1v1' && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
@@ -277,6 +286,7 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     }
     room.roundNumber += 1;
     room.roundTimer = 99;
+    room.roundCountdown = 3;
     room.events = [];
     for (const fighter of room.fighters.values()) {
       const kills = fighter.kills;
@@ -657,7 +667,7 @@ async function main(): Promise<void> {
     broadcastRoom(room);
   };
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, request) => {
     const conn: ClientConn = {
       id: `p_${clientSeq++}_${Math.random().toString(36).slice(2, 6)}`,
       ws,
@@ -689,6 +699,24 @@ async function main(): Promise<void> {
         return;
       }
 
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+      handleMessage(msg);
+    });
+
+    // The browser client uses query-based create/join, like the Cloudflare Worker.
+    // Keep the legacy JSON handshake supported as well.
+    const query = new URL(request.url ?? '/ws/arena', 'http://localhost').searchParams;
+    const action = query.get('action');
+    if (action === 'create' || action === 'join') {
+      handleMessage({
+        type: action === 'create' ? 'create_room' : 'join_room',
+        mode: query.get('mode'), gamePack: query.get('gamePack'),
+        name: query.get('name'), styleId: query.get('styleId'),
+        roomCode: query.get('room'), spectate: query.get('spectate') === '1',
+      });
+    }
+
+    function handleMessage(msg: Record<string, unknown>): void {
       if (msg.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', ts: msg.ts }));
         return;
@@ -729,6 +757,7 @@ async function main(): Promise<void> {
             roundTimer: mode === '1v1' ? 99 : 120,
             roundNumber: 1,
             roundTransitionTimer: 0,
+            roundCountdown: 0,
             redScore: 0,
             blueScore: 0,
             winnerText: '',
@@ -751,7 +780,7 @@ async function main(): Promise<void> {
         }
 
         const cap = maxFightersForMode(room.mode);
-        const asSpectator = !!msg.spectate || room.fighters.size >= cap || room.phase === 'fighting';
+        const asSpectator = !!msg.spectate || room.fighters.size >= cap || room.phase !== 'lobby';
         conn.roomCode = room.code;
         conn.spectator = asSpectator;
         room.clients.set(conn.id, conn);
@@ -790,7 +819,7 @@ async function main(): Promise<void> {
             vz: 0,
           };
           room.fighters.set(conn.id, fighter);
-          if (room.phase !== 'fighting') assignSpawns(room);
+          if (room.phase === 'lobby') assignSpawns(room);
         }
 
         ws.send(
@@ -847,11 +876,17 @@ async function main(): Promise<void> {
           }));
           return;
         }
+        if (room.mode !== 'royale' && (!Array.from(room.fighters.values()).some(f => f.team === 'red') ||
+            !Array.from(room.fighters.values()).some(f => f.team === 'blue'))) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Both teams need a fighter.' }));
+          return;
+        }
         room.phase = 'fighting';
         room.redScore = 0;
         room.blueScore = 0;
         room.roundNumber = 1;
         room.roundTransitionTimer = 0;
+        room.roundCountdown = 3;
         room.winnerText = '';
         room.roundTimer = room.mode === '1v1' ? 99 : 120;
         room.events = [];
@@ -863,7 +898,8 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'input' && !conn.spectator && room.phase === 'fighting') {
+      if (msg.type === 'input' && !conn.spectator && room.phase === 'fighting' &&
+        room.roundCountdown <= 0 && room.roundTransitionTimer <= 0) {
         const f = room.fighters.get(conn.id);
         if (!f || f.ko) return;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;
@@ -902,7 +938,7 @@ async function main(): Promise<void> {
           }
         }
       }
-    });
+    }
 
     ws.on('close', () => detachClient(conn));
     ws.on('error', () => detachClient(conn));
@@ -911,8 +947,9 @@ async function main(): Promise<void> {
   // 20 Hz Authoritative Simulation Tick across all independent rooms
   setInterval(() => {
     for (const room of rooms.values()) {
+      const wasFighting = room.phase === 'fighting';
       stepRoom(room, 0.05);
-      if (room.phase === 'fighting') {
+      if (wasFighting) {
         broadcastRoom(room);
       }
     }

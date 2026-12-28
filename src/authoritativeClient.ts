@@ -62,6 +62,7 @@ export interface AuthRoomSnapshot {
   roundTimer: number;
   roundNumber: number;
   roundTransitionTimer: number;
+  roundCountdown: number;
   redScore: number;
   blueScore: number;
   winnerText: string;
@@ -93,16 +94,26 @@ export interface AuthLeaderboardRow {
   winRate: number;
 }
 
+function createPlayerId(): string {
+  // randomUUID is secure-context-only; getRandomValues is available on ordinary
+  // HTTP too. This ID is a public game identifier, not an auth credential.
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 function getStablePlayerId(): string {
   const key = 'palmstrike.player-id';
   try {
     const existing = localStorage.getItem(key);
     if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
-    const created = crypto.randomUUID();
+    const created = createPlayerId();
     localStorage.setItem(key, created);
     return created;
   } catch {
-    return crypto.randomUUID();
+    return createPlayerId();
   }
 }
 
@@ -112,11 +123,10 @@ const ARENA_BASE_URL = (() => {
   const configured =
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
       ?.VITE_ARENA_URL ?? 'https://palmstrike-arena.palmstrike-bhs04.workers.dev';
-  let normalized = configured;
+  let normalized = configured === 'same-origin' ? globalThis.location.origin : configured;
   while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
   return normalized;
 })();
-const ARENA_WS_URL = ARENA_BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
 
 /**
  * WebSocket client for the server-authoritative multi-room arena engine.
@@ -126,7 +136,7 @@ const ARENA_WS_URL = ARENA_BASE_URL.replace(/^https:/, 'wss:').replace(/^http:/,
 export class AuthoritativeRoomClient {
   private ws: WebSocket | null = null;
   private seq = 1;
-  private pingTimer: number | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private seenEventIds = new Set<number>();
 
   private state: AuthRoomSnapshot = {
@@ -144,6 +154,7 @@ export class AuthoritativeRoomClient {
     roundTimer: 99,
     roundNumber: 1,
     roundTransitionTimer: 0,
+    roundCountdown: 0,
     redScore: 0,
     blueScore: 0,
     winnerText: '',
@@ -160,6 +171,7 @@ export class AuthoritativeRoomClient {
   constructor(
     onSnapshot: (snap: AuthRoomSnapshot) => void,
     onEvents?: (events: AuthCombatEvent[]) => void,
+    private readonly baseUrl = ARENA_BASE_URL,
   ) {
     this.onSnapshot = onSnapshot;
     this.onEvents = onEvents;
@@ -175,7 +187,7 @@ export class AuthoritativeRoomClient {
 
   public async listRooms(): Promise<AuthRoomSummary[]> {
     try {
-      const res = await fetch(ARENA_BASE_URL + '/api/rooms');
+      const res = await fetch(this.baseUrl + '/api/rooms');
       if (!res.ok) return [];
       const data = (await res.json()) as { rooms?: AuthRoomSummary[] };
       return Array.isArray(data.rooms) ? data.rooms : [];
@@ -193,7 +205,7 @@ export class AuthoritativeRoomClient {
       throw new Error('Join a server room before using voice chat.');
     }
     const response = await fetch(
-      ARENA_BASE_URL + '/api/voice/' + encodeURIComponent(roomCode) + '/' + encodeURIComponent(action),
+      this.baseUrl + '/api/voice/' + encodeURIComponent(roomCode) + '/' + encodeURIComponent(action),
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -217,7 +229,7 @@ export class AuthoritativeRoomClient {
   public async listLeaderboard(limit = 10): Promise<AuthLeaderboardRow[]> {
     try {
       const query = new URLSearchParams({ limit: String(Math.max(1, Math.min(25, limit))) });
-      const res = await fetch(ARENA_BASE_URL + '/api/leaderboard?' + query.toString());
+      const res = await fetch(this.baseUrl + '/api/leaderboard?' + query.toString());
       if (!res.ok) return [];
       const data = (await res.json()) as { leaderboard?: AuthLeaderboardRow[] };
       return Array.isArray(data.leaderboard) ? data.leaderboard : [];
@@ -235,7 +247,7 @@ export class AuthoritativeRoomClient {
     styleId: FighterStyleId;
     spectate?: boolean;
   }): string {
-    const url = new URL(ARENA_WS_URL + '/ws/arena');
+    const url = new URL(this.baseUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:') + '/ws/arena');
     url.searchParams.set('action', opts.action);
     url.searchParams.set('mode', opts.mode);
     url.searchParams.set('gamePack', opts.gamePack);
@@ -273,10 +285,12 @@ export class AuthoritativeRoomClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.ws !== ws) return;
         this.startPing();
       };
 
       ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
         if (typeof ev.data !== 'string') return;
         try {
           const msg = JSON.parse(ev.data) as Record<string, unknown>;
@@ -347,6 +361,7 @@ export class AuthoritativeRoomClient {
               roundNumber: typeof msg.roundNumber === 'number' ? msg.roundNumber : 1,
               roundTransitionTimer:
                 typeof msg.roundTransitionTimer === 'number' ? msg.roundTransitionTimer : 0,
+              roundCountdown: typeof msg.roundCountdown === 'number' && Number.isFinite(msg.roundCountdown) ? Math.max(0, Math.min(3, msg.roundCountdown)) : 0,
               redScore: typeof msg.redScore === 'number' ? msg.redScore : 0,
               blueScore: typeof msg.blueScore === 'number' ? msg.blueScore : 0,
               winnerText: String(msg.winnerText ?? ''),
@@ -365,6 +380,7 @@ export class AuthoritativeRoomClient {
       };
 
       ws.onerror = () => {
+        if (this.ws !== ws) return;
         this.state = {
           ...this.state,
           connected: false,
@@ -375,6 +391,7 @@ export class AuthoritativeRoomClient {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.stopPing();
         if (this.state.status !== 'idle' && this.state.status !== 'error') {
           this.state = {
@@ -429,7 +446,7 @@ export class AuthoritativeRoomClient {
 
   private startPing(): void {
     this.stopPing();
-    this.pingTimer = window.setInterval(() => {
+    this.pingTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
         this.ws.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
       }
@@ -438,7 +455,7 @@ export class AuthoritativeRoomClient {
 
   private stopPing(): void {
     if (this.pingTimer !== null) {
-      window.clearInterval(this.pingTimer);
+      clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
   }
@@ -459,6 +476,9 @@ export class AuthoritativeRoomClient {
       connected: false,
       status: 'idle',
       roomCode: '',
+      phase: 'lobby',
+      roundCountdown: 0,
+      roundTransitionTimer: 0,
       voiceToken: '',
       fighters: [],
       recentEvents: [],

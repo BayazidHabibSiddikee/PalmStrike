@@ -84,6 +84,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { ROUND_COUNTDOWN_SECONDS, advanceRoundCountdown, countdownLabel } from './game/roundCountdown.ts';
 import { downloadReplayAsset, ReplayAssetError } from './game/replayAssetDownload.ts';
 import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
@@ -144,6 +145,8 @@ class PalmStrikeScript extends xb.Script {
   private enemyRounds = 0;
   private roundBanner = '';
   private roundTransitionTimer = 0;
+  private localRoundCountdown = 0;
+  private previousServerCountdown = 0;
   private pendingRoundWinner: 'p1' | 'p2' | null = null;
   private roundTimer = ROUND_DURATION_SECONDS;
   private comboCount = 0;
@@ -1399,6 +1402,10 @@ class PalmStrikeScript extends xb.Script {
     this.playerMove = MoveType.NONE;
     this.playerMoveTimer = 0;
     this.playerMoveHitDone = false;
+    this.bufferedMove = MoveType.NONE;
+    this.bufferedTimer = 0;
+    this.playerHeldBlock = false;
+    this.playerHeldStrongGuard = false;
     this.playerHitstunTimer = 0;
     this.p1ParryTimer = 0;
     this.p1ParryAnimTimer = 0;
@@ -1459,6 +1466,11 @@ class PalmStrikeScript extends xb.Script {
     this.hitsBlocked = 0;
     this.unlockMessage = '';
     this.resetRoundState();
+    // P2P uses the existing guest/host match-start path; its ready handshake
+    // needs a synchronized countdown separately. Local and authoritative play
+    // have a single clock.
+    this.localRoundCountdown = targetPhase === GamePhase.PLAYING && this.mode !== 'online' &&
+      this.mode !== 'server_arena' ? ROUND_COUNTDOWN_SECONDS : 0;
     if (targetPhase === GamePhase.TRAINING) {
       this.sound.setAmbianceIntensity('calm');
       this.training = {
@@ -1470,9 +1482,7 @@ class PalmStrikeScript extends xb.Script {
       };
       this.triggerCallout('TRAINING DOJO');
     } else {
-    this.sound.setAmbianceIntensity('combat');
-      this.sound.playGong(true);
-      this.triggerCallout(this.mode === 'versus' ? 'VERSUS · ROUND 1!' : 'ROUND 1 · FIGHT!');
+      this.sound.setAmbianceIntensity('combat');
       if (this.mode !== 'daily' && this.mode !== 'server_arena') {
         const cfg = ARENAS[this.arenaId];
         const prof = this.save.fighterProfile;
@@ -1495,20 +1505,24 @@ class PalmStrikeScript extends xb.Script {
         });
         this.lastRecordedReplay = null;
         this.lastReplaySaved = false;
-        this.replayRecorder.pushEvent({
-          kind: 'gong',
-          x: 0,
-          y: 1.3,
-          z: 0,
-          text: 'ROUND 1',
-          callout: this.mode === 'versus' ? 'VERSUS · ROUND 1!' : 'ROUND 1 · FIGHT!',
-        });
         this.captureReplayFrame(0, true);
       } else {
         this.replayRecorder.stop();
       }
+      if (this.localRoundCountdown === 0) this.announceRoundFight();
     }
     this.pushHud();
+  }
+
+  private announceRoundFight(): void {
+    this.sound.playGong(true);
+    const isFinal = this.playerRounds === ROUNDS_TO_WIN - 1 && this.enemyRounds === ROUNDS_TO_WIN - 1;
+    const text = isFinal ? 'FINAL ROUND · FIGHT!' : `ROUND ${this.roundNumber} · FIGHT!`;
+    this.triggerCallout(text);
+    this.replayRecorder.pushEvent({
+      kind: 'gong', x: 0, y: 1.3, z: 0, text: `ROUND ${this.roundNumber}`, callout: text,
+    });
+    this.captureReplayFrame(0, true);
   }
 
   private spawnWorldPopup(
@@ -1778,7 +1792,7 @@ class PalmStrikeScript extends xb.Script {
 
   private queuePlayerAttack(move: MoveType): void {
     if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING) return;
-    if (this.bossCutsceneTimer > 0) return;
+    if (this.bossCutsceneTimer > 0 || this.localRoundCountdown > 0) return;
     if (this.mode === 'online' && this.net.role === 'guest') {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
       this.executePlayerMove(move);
@@ -1804,7 +1818,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private queueP2Attack(move: MoveType): void {
-    if ((this.mode !== 'versus' && this.mode !== 'online') || this.phase !== GamePhase.PLAYING) return;
+    if ((this.mode !== 'versus' && this.mode !== 'online') || this.phase !== GamePhase.PLAYING || this.localRoundCountdown > 0) return;
     if (move === MoveType.SPECIAL && this.enemyChi < MAX_CHI) return;
     if (this.enemyHitstunTimer > 0 || this.enemyMove !== MoveType.NONE) return;
 
@@ -2949,6 +2963,7 @@ class PalmStrikeScript extends xb.Script {
   private leaveServerRoom(): void {
     void this.voiceChat?.leave();
     this.authClient?.disconnect();
+    this.previousServerCountdown = 0;
     this.clearRemoteRigs();
     if (this.mode === 'server_arena') {
       this.mode = 'solo';
@@ -2968,7 +2983,7 @@ class PalmStrikeScript extends xb.Script {
       if (this.mode === 'server_arena') {
         if (nextPlayerRounds !== this.playerRounds || nextEnemyRounds !== this.enemyRounds) {
           this.triggerCallout(nextPlayerRounds > this.playerRounds ? 'ROUND WON' : 'ROUND LOST');
-        } else if (srv.roundNumber !== this.roundNumber && srv.roundTransitionTimer <= 0) {
+        } else if (srv.roundNumber !== this.roundNumber && srv.roundTransitionTimer <= 0 && srv.roundCountdown <= 0) {
           this.sound.playGong(true);
           this.triggerCallout(`ROUND ${srv.roundNumber} · FIGHT!`);
         }
@@ -2993,13 +3008,19 @@ class PalmStrikeScript extends xb.Script {
         this.enemyRig.root.visible = false;
         this.playerRig.root.visible = srv.selfTeam !== 'spectator';
         this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
-        this.sound.playGong(true);
+        if (srv.roundCountdown <= 0) this.sound.playGong(true);
         this.triggerCallout(
+          this.phase === GamePhase.PLAYING && srv.roundCountdown > 0 ? 'GET READY' :
           this.phase === GamePhase.PLAYING
             ? `${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.badge ?? 'FIGHT'}!`
             : 'ENABLE CAMERA TO FIGHT',
         );
       }
+      if (this.previousServerCountdown > 0 && srv.roundCountdown <= 0) {
+        this.sound.playGong(true);
+        this.triggerCallout(`ROUND ${srv.roundNumber} · FIGHT!`);
+      }
+      this.previousServerCountdown = srv.roundCountdown;
       this.roundTimer = srv.roundTimer;
     } else if (
       this.mode === 'server_arena' &&
@@ -3083,9 +3104,10 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
     }
 
-    // Dispatch immediate action events (plus local audio feedback)
+    const ready = srv.roundCountdown <= 0 && srv.roundTransitionTimer <= 0 && srv.selfTeam !== 'spectator';
+    // Dispatch immediate action events only after the authoritative countdown.
     let triggeredAction: MoveType = MoveType.NONE;
-    for (const ev of input.actions) {
+    for (const ev of ready ? input.actions : []) {
       if (!ev.pressed || ev.action === MoveType.NONE) continue;
       if (ev.action === MoveType.BLOCK || ev.action === MoveType.STRONG_GUARD) continue;
       if (ev.action === MoveType.DODGE_LEFT || ev.action === MoveType.DODGE_RIGHT) {
@@ -3111,7 +3133,7 @@ class PalmStrikeScript extends xb.Script {
       Math.abs(input.moveZ - this.prevSrvMoveZ) > 0.08 ||
       input.guardHeld !== this.prevSrvGuard ||
       input.strongGuardHeld !== this.prevSrvStrongGuard;
-    if (triggeredAction === MoveType.NONE && (this.srvInputTimer <= 0 || axisChanged)) {
+    if (ready && triggeredAction === MoveType.NONE && (this.srvInputTimer <= 0 || axisChanged)) {
       this.srvInputTimer = 0.05;
       this.prevSrvMoveX = input.moveX;
       this.prevSrvMoveZ = input.moveZ;
@@ -3383,24 +3405,30 @@ class PalmStrikeScript extends xb.Script {
         this.pendingRoundWinner = null;
         this.phase = GamePhase.PLAYING;
         this.resetRoundState(true);
-        this.sound.playGong(true);
-        const isFinal =
-          this.playerRounds === ROUNDS_TO_WIN - 1 &&
-          this.enemyRounds === ROUNDS_TO_WIN - 1;
-        const rCallout = isFinal ? 'FINAL ROUND · FIGHT!' : `ROUND ${this.roundNumber} · FIGHT!`;
-        this.triggerCallout(rCallout);
-        this.replayRecorder.pushEvent({
-          kind: 'gong',
-          x: 0,
-          y: 1.3,
-          z: 0,
-          text: `ROUND ${this.roundNumber}`,
-          callout: rCallout,
-        });
-        this.captureReplayFrame(0.01, true);
+        this.localRoundCountdown = this.mode === 'online' ? 0 : ROUND_COUNTDOWN_SECONDS;
+        if (!this.localRoundCountdown) this.announceRoundFight();
       }
       this.pushHud();
       return;
+    }
+
+    if (this.phase === GamePhase.PLAYING && this.localRoundCountdown > 0) {
+      this.inputHub.poll(dt, nowMs); // Drop countdown gestures, never buffer an attack.
+      const before = countdownLabel(this.localRoundCountdown);
+      this.localRoundCountdown = advanceRoundCountdown(this.localRoundCountdown, document.hidden ? 0 : dt);
+      this.p1AnimState = this.p2AnimState = 'idle';
+      this.p1AnimP = this.p2AnimP = this.p1MoveSpd = this.p2MoveSpd = 0;
+      this.playerRig.setMoveState('idle', 0, 0);
+      this.enemyRig.setMoveState('idle', 0, 0);
+      this.playerRig.update(dt);
+      this.enemyRig.update(dt);
+      this.particles.update(dt, xb.core.camera.position);
+      this.updateCamera(dt);
+      const after = countdownLabel(this.localRoundCountdown);
+      this.captureReplayFrame(dt, before !== after);
+      if (!this.localRoundCountdown) this.announceRoundFight();
+      if (before !== after) this.pushHud();
+      return; // Never advance the fight timer, movement, damage or AI this frame.
     }
 
     // Boss Phase 2 Cutscene (cinematic pause + crimson shockwave + zoom)
@@ -3829,7 +3857,7 @@ class PalmStrikeScript extends xb.Script {
       {
         round: this.roundNumber,
         roundTimer: this.roundTimer,
-        banner: this.roundBanner,
+        banner: countdownLabel(this.localRoundCountdown) || this.roundBanner,
         combo: this.comboCount,
         enemyCombo: this.enemyComboCount,
         camZoom: this.camZoomBoost,
@@ -4539,6 +4567,9 @@ class PalmStrikeScript extends xb.Script {
     if (!this.hud) return;
     const gSnap = this.gesture?.getSnapshot();
     const isRep = this.phase === GamePhase.REPLAY && !!this.activeReplay;
+    const remainingCountdown = this.phase === GamePhase.PLAYING
+      ? (this.mode === 'server_arena' ? this.authClient.getSnapshot().roundCountdown : this.localRoundCountdown)
+      : 0;
     const snapshot: CombatSnapshot = {
       phase: this.phase,
       mode: isRep && this.activeReplay ? this.activeReplay.mode : this.mode,
@@ -4559,7 +4590,8 @@ class PalmStrikeScript extends xb.Script {
       playerRounds: isRep ? this.replayP1Rounds : this.playerRounds,
       enemyRounds: isRep ? this.replayP2Rounds : this.enemyRounds,
       roundsToWin: ROUNDS_TO_WIN,
-      roundBanner: isRep ? this.replayRoundBanner : this.roundBanner,
+      roundCountdown: remainingCountdown,
+      roundBanner: isRep ? this.replayRoundBanner : countdownLabel(remainingCountdown) || this.roundBanner,
       roundTimer: isRep ? this.replayTimerSec : this.roundTimer,
       comboCount: isRep ? this.replayComboCount : this.comboCount,
       enemyComboCount: this.enemyComboCount,

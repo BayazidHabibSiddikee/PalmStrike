@@ -120,3 +120,50 @@ cross-arena cast restoration and clean view on hardware.
 
 Measured local smoke on this revision: 20,625,940 bytes in 30.83 s, pinned
 SHA-256 matched. All 56 automated tests passed; browser gameplay remains pending.
+
+## Playable match and local server verification
+
+The local Node/Bun WebSocket server now accepts the same query-based room
+creation/join protocol as the browser's authoritative client. Legacy JSON
+create/join still works. Previously, the browser waited for a join result while
+the local server waited for a JSON command. The terminal match state is now
+broadcast even when the simulation tick changes the room to ended. Non-host
+start requests, one-player starts, spectator input, and early inputs remain
+rejected; a team match must have fighters on both sides.
+
+Local solo/arcade/same-device-versus/daily play and the server-authoritative
+room simulation now have a 3-2-1 start for each round (not free training).
+Countdown freezes round time, combat and movement; gestures are discarded
+rather than buffered. The Cloudflare source mirrors the simulation countdown
+and persisted room state; no deployment was made. Old Worker snapshots without
+the field still load. Peer-to-peer WebRTC is intentionally unchanged pending
+a two-device synchronized ready-handshake test.
+
+A local, no-cloud build can be created with:
+
+```sh
+VITE_ARENA_URL=same-origin bun run build
+NODE_ENV=production bun server.ts
+bun run test:local-match # starts its own isolated local server
+```
+
+The ordinary build keeps the configured Cloudflare endpoint. Voice and
+persistent cloud leaderboards are not implemented by the local server; no
+credentials or paid services are required for this test.
+
+The match smoke uses the actual AuthoritativeRoomClient class connected over
+loopback WebSockets, not a mock. It checks host creation and join-code handling,
+host-only start, rejected single-player start, spectator join, a frozen
+three-second countdown under early input, both rounds of a best-of-three
+virtual duel, KO events, terminal state on both fighters and a spectator,
+and room cleanup. Additional sessions check synchronized damage and countdown
+in all four game packs across 1v1, team and royale modes. Two fighters were
+used for the team and royale checks, not eight. Browser rendering, camera
+gestures, WebRTC peer flow, eight-player load, live Worker, and device FPS
+remain unverified. Use localhost or a secure HTTPS origin on the phone for
+camera/Web Crypto; local HTTP on a LAN alone does not establish camera access.
+
+On the tested local source: 59 automated checks passed, the complete real
+WebSocket smoke passed, and both same-origin and default builds plus bundle
+budgets passed. Worker simulation countdown/migration functions passed in a
+plain JS harness; deployed Durable Object behavior is still untested.

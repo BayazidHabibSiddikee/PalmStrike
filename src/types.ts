@@ -297,6 +297,7 @@ export interface CombatSnapshot {
   playerRounds: number;
   enemyRounds: number;
   roundsToWin: number;
+  roundCountdown: number;
   roundBanner: string;
   roundTimer: number;
   comboCount: number;

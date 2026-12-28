@@ -163,6 +163,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     roundTimer: mode === "1v1" ? 99 : 120,
     roundNumber: 1,
     roundTransitionTimer: 0,
+    roundCountdown: 0,
     redScore: 0,
     blueScore: 0,
     winnerText: "",
@@ -294,6 +295,7 @@ function serializeRoom(room) {
     roundTimer: room.roundTimer,
     roundNumber: room.roundNumber,
     roundTransitionTimer: room.roundTransitionTimer,
+    roundCountdown: room.roundCountdown,
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -310,6 +312,7 @@ function restoreRoom(data) {
     ...data,
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
+    roundCountdown: Number.isFinite(data.roundCountdown) ? Math.min(3, Math.max(0, data.roundCountdown)) : 0,
     matchId: data.matchId || "",
     matchStartedAt: data.matchStartedAt || 0,
     matchRecorded: data.matchRecorded === true,
@@ -336,6 +339,7 @@ function broadcastRoom(room) {
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
     roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
+    roundCountdown: room.roundCountdown,
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
@@ -448,6 +452,11 @@ function stepRoom(room, dt) {
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
   }
   if (room.phase !== "fighting") return;
+  if (room.roundCountdown > 0) {
+    room.roundCountdown = Math.max(0, room.roundCountdown - dt);
+    if (room.roundCountdown < 1e-6) room.roundCountdown = 0;
+    return;
+  }
   if (room.mode === "1v1" && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
     if (room.roundTransitionTimer > 0) return;
@@ -458,6 +467,7 @@ function stepRoom(room, dt) {
     }
     room.roundNumber += 1;
     room.roundTimer = 99;
+    room.roundCountdown = 3;
     room.events = [];
     for (const fighter of room.fighters.values()) {
       const kills = fighter.kills;
@@ -1222,11 +1232,17 @@ export class RoomHub extends DurableObject {
         conn.ws.send(JSON.stringify({ type: "error", message: "At least two fighters must join before the match can start." }));
         return;
       }
+      if (room.mode !== "royale" && (!Array.from(room.fighters.values()).some(f => f.team === "red") ||
+          !Array.from(room.fighters.values()).some(f => f.team === "blue"))) {
+        conn.ws.send(JSON.stringify({ type: "error", message: "Both teams need a fighter." }));
+        return;
+      }
       room.phase = "fighting";
       room.redScore = 0;
       room.blueScore = 0;
       room.roundNumber = 1;
       room.roundTransitionTimer = 0;
+      room.roundCountdown = 3;
       room.winnerText = "";
       room.roundTimer = room.mode === "1v1" ? 99 : 120;
       room.events = [];
@@ -1241,7 +1257,8 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "input" && !conn.spectator && room.phase === "fighting") {
+    if (msg.type === "input" && !conn.spectator && room.phase === "fighting" &&
+      room.roundCountdown <= 0 && room.roundTransitionTimer <= 0) {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
       const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;

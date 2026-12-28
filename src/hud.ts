@@ -2304,7 +2304,7 @@ export class GameHUD {
     }
 
     // Round transition / KO banner (also shown during replay KO moments)
-    const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || isReplay);
+    const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || snap.roundCountdown > 0 || isReplay);
     this.roundBannerEl.classList.toggle('hidden', !showBanner);
     if (showBanner && snap.roundBanner !== this.lastRoundBanner) {
       this.lastRoundBanner = snap.roundBanner;
