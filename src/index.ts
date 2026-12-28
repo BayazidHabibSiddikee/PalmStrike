@@ -5019,7 +5019,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (adaptive) {
-      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed', shotKind === 'combat' ? this.save.fightViewpoint : 'adaptive');
+      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed', shotKind === 'combat' ? this.save.fightViewpoint : 'adaptive', this.arena?.cameraClearance);
     } else {
       this.fightCamera.shot(cam, this._camTarget, this._camLook, dt, this.baseCamFov, effects, shotKind);
     }

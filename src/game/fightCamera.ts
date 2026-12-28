@@ -1,5 +1,6 @@
 // Presentation-only camera: this never changes fighter positions, input or hitboxes.
 import * as THREE from 'three';
+import type {CameraClearance} from './cameraClearance.ts';
 import {normalizeFightViewpoint,type FightViewpoint} from './fightViewpoint.ts';
 
 export interface FighterCameraPoint { x: number; z: number }
@@ -37,10 +38,14 @@ export class FightCamera {
   private clock = 0;
   private aspect = 0;
   private view: FightViewpoint = 'adaptive';
+  private clearancePitch = 0;
+  private clearanceHold = 0;
 
   reset(): void {
     this.initialized = false;
     this.clock = 0;
+    this.clearancePitch = 0;
+    this.clearanceHold = 0;
   }
 
   /** Camera-space fit with room for gloves, kicks, head and foot positions.
@@ -62,6 +67,12 @@ export class FightCamera {
       }
     }
     return required;
+  }
+
+  private basis(pitch:number):void {
+    this.back.set(Math.sin(this.yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(this.yaw)*Math.cos(pitch));
+    this.right.set(Math.cos(this.yaw),0,-Math.sin(this.yaw));
+    this.up.crossVectors(this.back,this.right);
   }
 
   private lens(camera: THREE.PerspectiveCamera, fov: number): void {
@@ -87,7 +98,7 @@ export class FightCamera {
   }
 
   frame(camera: THREE.PerspectiveCamera, fighters: readonly FighterCameraPoint[], seconds: number,
-        baseFov: number, effects: CameraEffects, kind = 'combat', view: FightViewpoint = 'adaptive'): void {
+        baseFov: number, effects: CameraEffects, kind = 'combat', view: FightViewpoint = 'adaptive', clearance?: CameraClearance): void {
     view = normalizeFightViewpoint(view);
     const dt = clamp(Number.isFinite(seconds) ? seconds : 0, 0, .1);
     const aspect = Math.max(.15, Number.isFinite(camera.aspect) ? camera.aspect : 1);
@@ -119,14 +130,16 @@ export class FightCamera {
     // Raise the rig as the group approaches the camera-facing rim, where
     // low-angle shots can look through outer lamps and roof trim.
     const towardRim = this.desiredAim.x*Math.sin(desiredYaw)+this.desiredAim.z*Math.cos(desiredYaw);
-    const pitch = view === 'tactical' ? .88 : view === 'wide' ? .46 : view === 'side' ? .29 : .22;
-    const desiredElevation = clamp(pitch + Math.max(0,span-2.5)*.037 +
-      Math.max(0,1-aspect)*(.40 + .10*span) + clamp((towardRim-1.3)*.19,0,.60), pitch, view === 'tactical' ? 1.28 : 1.14);
+    const basePitch = view === 'tactical' ? .88 : view === 'wide' ? .46 : view === 'side' ? .29 : .22;
+    const desiredElevation = clamp(basePitch + Math.max(0,span-2.5)*.037 +
+      Math.max(0,1-aspect)*(.40 + .10*span) + clamp((towardRim-1.3)*.19,0,.60), basePitch, view === 'tactical' ? 1.28 : 1.14);
     if (fresh) {
       this.aim.copy(this.desiredAim);
       this.elevation = desiredElevation;
       this.yaw = desiredYaw;
       this.clock = 0;
+      this.clearancePitch = 0;
+      this.clearanceHold = 0;
     } else {
       this.aim.lerp(this.desiredAim, follow(5.5,dt));
       this.elevation += (desiredElevation-this.elevation)*follow(desiredElevation>this.elevation?6:3,dt);
@@ -138,9 +151,13 @@ export class FightCamera {
     const targetFov = natural + portrait - (effects.reduced ? 0 : clamp(effects.zoom,0,4)*.6);
     const fov = fresh || rotated ? targetFov : THREE.MathUtils.lerp(camera.fov,targetFov,follow(7,dt));
     this.lens(camera,fov);
-    this.back.set(Math.sin(this.yaw)*Math.cos(this.elevation),Math.sin(this.elevation),Math.cos(this.yaw)*Math.cos(this.elevation));
-    this.right.set(Math.cos(this.yaw),0,-Math.sin(this.yaw));
-    this.up.crossVectors(this.back,this.right);
+    // Hold a raised recovery angle, then gradually release after obstruction.
+    // Follow the desired pose normally; the barrier never affects simulation.
+    const previousClearancePitch=this.clearancePitch;
+    this.clearanceHold=Math.max(0,this.clearanceHold-dt);
+    if(this.clearanceHold===0)this.clearancePitch = Math.max(0,this.clearancePitch-dt*.42);
+    let pitch=Math.max(this.elevation,this.clearancePitch);
+    this.basis(pitch);
     const required = this.fit(points, fov, aspect);
     // Dolly out before clipping; glide back in slowly. Extra framing margin
     // absorbs normal movement without zoom pumping or missing a fighter.
@@ -148,9 +165,32 @@ export class FightCamera {
     this.distance = fresh || rotated ? desiredDistance : Math.max(required,
       THREE.MathUtils.lerp(this.distance,desiredDistance,follow(desiredDistance>this.distance ? 9 : 2.6,dt)));
     this.position.copy(this.aim).addScaledVector(this.back,this.distance);
+    if(clearance?.blocked(this.position,points)){
+      // Raise until the finite sightlines clear. Each step recomputes the
+      // frustum fit; wide portrait shots can move above intervening roofs.
+      // Preserve the selected dolly distance first. If necessary, try a
+      // compact top-down shot rather than passing through the obstruction.
+      const heldDistance=this.distance;
+      for(let pass=0;pass<7;pass++){
+        pitch = pass===6 ? 1.47 :
+          pass===0 && previousClearancePitch>pitch+.001 ? previousClearancePitch : Math.min(1.47,pitch+.19);
+        this.basis(pitch);
+        this.distance=Math.max(pass<3?heldDistance:4.65,this.fit(points,fov,aspect)*1.075);
+        this.position.copy(this.aim).addScaledVector(this.back,this.distance);
+        if(!clearance.blocked(this.position,points)||(pitch>=1.47&&pass>=3))break;
+      }
+      this.clearancePitch=pitch;
+      this.clearanceHold=.45;
+    }
     this.initialized = true;
     this.kind = kind;
     this.apply(camera,dt,effects);
+    // An impact offset must not put the camera back behind a prop.
+    if(clearance && effects.shake>0 && !effects.reduced && clearance.blocked(camera.position,points)){
+      camera.position.copy(this.position);
+      camera.lookAt(this.aim);
+      camera.updateMatrixWorld(true);
+    }
   }
 
   /** Existing replay, exploration and hero shots use independent damped aim

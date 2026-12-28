@@ -123,6 +123,7 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
   const points=[{id:'a',x:4,z:0,ko:false},{id:'b',x:-4,z:0,ko:false},{id:'c',x:100,z:100,ko:true}];
   const local=new THREE.Vector3(3.5,0,0),remote=new THREE.Vector3(-3.5,0,.2);
   const callOrder:string[]=[];
+  let clearanceQueries=0;
   const game=Object.assign(new Fixture(),{
     fightCamera:new FightCamera(),cameraMotionPreference:{matches:false},cameraPoints:[],
     cameraFrameDt:1/60,shakeIntensity:.3,camZoomBoost:6,baseCamFov:90,
@@ -130,11 +131,14 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
     playerPos:local,enemyPos:new THREE.Vector3(1,0,1),bossCutsceneTimer:0,
     authClient:{getSnapshot:()=>({fighters:points,selfId:'a'})},
     remotePositions:new Map([['b',remote]]),remoteRigs:new Map(),
-    arena:{finish:{update:()=>{callOrder.push('finish');visible(camera,[local,remote]);}}},
+    arena:{cameraClearance:{blocked:(_:THREE.Vector3,points:readonly FighterCameraPoint[])=>{
+      expect(points).toEqual([local,remote]);clearanceQueries++;return false;
+    }},finish:{update:()=>{callOrder.push('finish');visible(camera,[local,remote]);}}},
     handTrails:{update:()=>{callOrder.push('trails');visible(camera,[local,remote]);}},
   });
   game.updateCamera(1/60);
   expect(callOrder).toEqual(['trails','finish']);
+  expect(clearanceQueries).toBe(2);
   expect(game.cameraPoints).toEqual([local,remote]);
   expect(local.toArray()).toEqual([3.5,0,0]);
   expect(remote.toArray()).toEqual([-3.5,0,.2]);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ArenaCameraClearance } from './game/cameraClearance.ts';
 import { ArenaFinish, hasArenaFinish } from './game/arenaFinish.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
@@ -18,6 +19,7 @@ export interface ArenaPortal {
 
 export interface BuiltArena {
   finish?: ArenaFinish;
+  cameraClearance: ArenaCameraClearance;
   group: THREE.Group;
   portals: ArenaPortal[];
   skyMesh: THREE.Mesh;
@@ -108,6 +110,7 @@ export function buildArenaEnvironment(
   const group = new THREE.Group();
   const finish = hasArenaFinish(arenaId) ? new ArenaFinish(arenaId, group) : undefined;
   let disposed = false;
+  let cameraClearance: ArenaCameraClearance | undefined;
   let courtyardDetail: CourtyardDetail | undefined;
   let firelight: ArenaFirelight | undefined;
   let landscape: LandscapeArt | undefined;
@@ -315,6 +318,7 @@ export function buildArenaEnvironment(
         importedAssets.push(gltf.scene);
         group.remove(fallbackHouse);
         group.add(gltf.scene);
+        cameraClearance?.invalidate();
       },
       undefined,
       () => {
@@ -487,6 +491,7 @@ export function buildArenaEnvironment(
       () => new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(gltf => gltf.scene),
       group, monos, () => disposed, asset => {
         importedAssets.push(asset);
+        cameraClearance?.invalidate();
         finish?.bind(asset);
         courtyardDetail?.useCourtyardMaterial(asset);
         installCourtyardSurfaces(asset, outerGround, ringBase);
@@ -570,8 +575,14 @@ export function buildArenaEnvironment(
     if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh) && mesh.parent !== firelight?.group && !landscape?.meshes.includes(mesh)) ownedInstances.push(mesh);
   });
 
+  // Portals exist only for exploration. The camera query runs on framed
+  // fight shots and must not consider the hidden gates or floor/sky effects.
+  const cameraExcluded = new Set<THREE.Object3D>([skyMesh,outerGround,ringBase,ringTop,
+    ...portals.map(p=>p.ringMesh.parent!).filter(Boolean)]);
+  if(ambientDrifter)cameraExcluded.add(ambientDrifter);
+  cameraClearance = new ArenaCameraClearance(group,cameraExcluded);
   return {
-    group, finish,
+    group, finish, cameraClearance,
     portals,
     skyMesh,
     ambientDrifter,
@@ -579,6 +590,7 @@ export function buildArenaEnvironment(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      cameraClearance?.dispose();
       finish?.dispose();
       courtyardDetail?.dispose();
       firelight?.dispose();
