@@ -14,6 +14,11 @@ export default defineConfig({
         codeSplitting: {
         groups: [
           {
+            name: 'arena-camera-budget',
+            test: /src[\\/]game[\\/](?:arenaCameraBudget|cameraRenderPacer|cameraPreflight)[.]ts$/,
+            priority: 5,
+          },
+          {
             name: 'engine-vendor',
             test: /node_modules[\\/](?:three|xrblocks|three-mesh-bvh|three-pathfinding)(?:[\\/]|$)/,
             priority: 10,

@@ -93,6 +93,7 @@ import { PendingCameraCapture } from './input/cameraCapture.ts';
 import { CameraReadiness } from './input/cameraReadiness.ts';
 import { cameraPreflightIdle, prefersCpuHandTracking } from './game/cameraPreflight.ts';
 import { CameraRenderPacer } from './game/cameraRenderPacer.ts';
+import { CameraFightBudget } from './game/arenaCameraBudget.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
@@ -121,6 +122,7 @@ class PalmStrikeScript extends xb.Script {
   private renderQualityGovernor: RenderQualityGovernor | null = null;
   private handTrackingCpuFirst = false;
   private readonly cameraRenderPacer = new CameraRenderPacer();
+  private readonly cameraFightBudget = new CameraFightBudget();
   private restorePreflightRender: (() => void) | null = null;
 
   private cameraPreflightIdle(): boolean {
@@ -138,7 +140,7 @@ class PalmStrikeScript extends xb.Script {
     const render = (renderer: typeof core.renderer, scene: THREE.Scene, camera: THREE.Camera) => {
       const idle = this.cameraPreflightIdle();
       document.body.classList.toggle('ps-camera-preflight', idle);
-      const pace = !idle && renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting &&
+      const pace = !idle && this.save.graphicsProfile !== 'cinematic' && renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting &&
         this.cameraStatus === 'active' && this.gesture?.isWorkerTracking() === true &&
         !(this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator') &&
         (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
@@ -1083,6 +1085,7 @@ class PalmStrikeScript extends xb.Script {
     this.arenaId = id;
     const cfg = ARENAS[id];
     this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas);
+    this.arena.setCameraBudget(this.cameraFightBudget.active);
     this.add(this.arena.group);
 
     // Match fog, sky & lighting to arena mood
@@ -3810,6 +3813,8 @@ class PalmStrikeScript extends xb.Script {
       maxTextureSize: renderer.capabilities.maxTextureSize,
       constrained,
     });
+    this.cameraFightBudget.restore();
+    this.arena?.setCameraBudget(false);
     applyGraphicsBudget(renderer, this.keyLight, budget);
     this.renderQualityGovernor?.resetBase();
     this.appliedGraphicsProfile = this.save.graphicsProfile;
@@ -3863,6 +3868,16 @@ class PalmStrikeScript extends xb.Script {
       guardHeld:false,strongGuardHeld:false,leftIntensity:0,rightIntensity:0,actions:[]} : input;
   }
 
+  private updateCameraFightBudget(rawDt:number,orientationBlocked:boolean):void {
+    const renderer=xb.core.renderer;
+    if(renderer instanceof THREE.WebGLRenderer){
+      const active=!document.hidden&&!renderer.xr.isPresenting&&!orientationBlocked&&this.cameraStatus==='active'&&
+        !(this.mode==='server_arena'&&this.authClient?.getSnapshot().selfTeam==='spectator')&&
+        (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING||this.phase===GamePhase.ROUND_TRANSITION);
+      this.arena?.setCameraBudget(this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000));
+    }
+  }
+
   update() {
     this.applySelectedGraphicsProfile();
     const nowMs = performance.now();
@@ -3870,6 +3885,7 @@ class PalmStrikeScript extends xb.Script {
     this.lastFrameMs = nowMs;
     this.cameraFrameDt = rawDt;
     const orientationBlocked=this.syncLandscape();
+    this.updateCameraFightBudget(rawDt,orientationBlocked);
     // The title has no match clock. Do not animate rigs, particles or camera
     // while the detector is acquiring hands; network/lifecycle callbacks stay live.
     if (this.cameraPreflightIdle()) return;
@@ -3881,7 +3897,7 @@ class PalmStrikeScript extends xb.Script {
       this.practiceInput.clear();
       return;
     }
-    const qualityActive = this.save.graphicsProfile === 'auto' && !document.hidden && !orientationBlocked &&
+    const qualityActive = this.save.graphicsProfile === 'auto' && !this.cameraFightBudget.active && !document.hidden && !orientationBlocked &&
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
        this.phase === GamePhase.EXPLORE || this.phase === GamePhase.REPLAY) &&
       xb.core.renderer instanceof THREE.WebGLRenderer &&
@@ -5346,6 +5362,7 @@ class PalmStrikeScript extends xb.Script {
   dispose() {
     this.restorePreflightRender?.();
     this.restorePreflightRender = null;
+    this.cameraFightBudget.restore();
     this.renderQualityDisposed = true;
     this.avatarSelection.invalidateAll();
     this.discardStagedVrm('p1');

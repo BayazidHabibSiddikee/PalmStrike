@@ -16,7 +16,7 @@ async function check(){
   const page=await browser.newPage({viewport:{width:740,height:390},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(90000);
   const errors=[],assets=[],blocked=[],workers=[];
-  page.on('worker',w=>{if(w.url().includes('handTracking.worker')){const record={url:w.url(),closed:false};workers.push(record);w.on('close',()=>record.closed=true);}});
+  page.on('worker',w=>{if(w.url().includes('handTracking.worker')){const record={url:w.url(),closed:false};record.closedSignal=new Promise(resolve=>w.on('close',()=>{record.closed=true;resolve();}));workers.push(record);}});
   page.on('pageerror',e=>{errors.push(e.message);console.error('page error',e.message);});
   page.on('console',m=>{if(m.text().includes('Hand worker recovering'))console.log(m.text());if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
   page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
@@ -27,7 +27,7 @@ async function check(){
     return r.continue();
   });
   await page.addInitScript((activeTracking)=>{
-   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:activeTracking?'training_village':'mountain_dojo'}));
+   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:activeTracking||'mountain_dojo'}));
    window.cameraFixture={requests:0,tracks:[],show:false,draws:0,positiveResults:0,ages:[]};
    const NativeWorker=window.Worker;
    window.Worker=class extends NativeWorker{
@@ -73,7 +73,7 @@ async function check(){
     const interval=setInterval(()=>{if(track.readyState==='ended')clearInterval(interval);else draw();},65);
     return stream;
    };
-  },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1');
+  },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1'?(process.env.PALMSTRIKE_ACTIVE_ARENA||'training_village'):null);
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
   await page.evaluate(()=>{
@@ -112,6 +112,10 @@ async function check(){
     await page.locator('#ps-start-training').tap();
     await page.locator('#ps-pip-card').waitFor();
     await page.waitForFunction(previous=>!document.body.classList.contains('ps-camera-preflight')&&window.cameraFixture.draws>previous,drawCount);
+    if(process.env.PALMSTRIKE_CHECK_BUDGET==='1'){
+      await page.waitForFunction(()=>Math.abs(window.cameraFixture.sceneCanvas.width/innerWidth-.60)<.03);
+      console.log('Actual camera-fight render ratio:',await page.evaluate(()=>window.cameraFixture.sceneCanvas.width/innerWidth));
+    }
     const trainingDraws=await page.evaluate(()=>window.cameraFixture.draws);
     const positive=await page.evaluate(()=>window.cameraFixture.positiveResults);
     await page.evaluate(()=>{window.cameraFixture.show=true;});
@@ -124,6 +128,15 @@ async function check(){
     assert.equal(workers[0].closed,false,'Worker unexpectedly fell back during training');
     console.log('Active landscape gesture training: real hand detected while scene rendered.');
     await page.keyboard.press('Escape');
+    if(process.env.PALMSTRIKE_CHECK_BUDGET==='1'){
+      await page.waitForFunction(()=>Math.abs(window.cameraFixture.sceneCanvas.width/innerWidth-.85)<.03);
+      await page.getByRole('button',{name:'Settings',exact:true}).last().tap();
+      await page.locator('#ps-graphics-profile').selectOption('cinematic');
+      await page.waitForFunction(()=>Math.abs(window.cameraFixture.sceneCanvas.width/innerWidth-1)<.03);
+      console.log('Cinematic restored the full drawing ratio through the real settings UI.');
+      await page.locator('#ps-graphics-profile').selectOption('smooth');
+      await page.locator('#ps-cal-close').tap();
+    }
     await page.getByRole('button',{name:'Title',exact:true}).tap();
     await page.locator('.ps-title-screen').waitFor();
     await page.waitForFunction(()=>document.body.classList.contains('ps-camera-preflight'));
@@ -133,6 +146,9 @@ async function check(){
   assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended')),true);
   assert.equal(await readiness.getAttribute('data-ready'),'false');
   await page.waitForFunction(previous=>!document.body.classList.contains('ps-camera-preflight')&&window.cameraFixture.draws>previous,drawCount);
+  if(!workers[0].closed){
+    let timer;try{await Promise.race([workers[0].closedSignal,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Worker termination not observed')),10000);})]);}finally{clearTimeout(timer);}
+  }
   assert.ok(workers[0].closed,'Camera stop did not terminate inference worker');
   console.log('Camera stopped; worker terminated; native media track closed; 3D title rendering resumed.');
   const model=assets.find(a=>a.url.endsWith('/hand_landmarker.task')),wasm=assets.find(a=>a.url.endsWith('.wasm'));

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ArenaCameraClearance } from './game/cameraClearance.ts';
+import { ArenaCameraBudget } from './game/arenaCameraBudget.ts';
 import { ArenaFinish, hasArenaFinish } from './game/arenaFinish.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
@@ -25,6 +26,7 @@ export interface BuiltArena {
   skyMesh: THREE.Mesh;
   ambientDrifter?: THREE.InstancedMesh;
   update: (time: number, dt: number) => void;
+  setCameraBudget: (active:boolean) => void;
   dispose: () => void;
 }
 
@@ -108,6 +110,8 @@ export function buildArenaEnvironment(
 ): BuiltArena {
   const cfg = ARENAS[arenaId];
   const group = new THREE.Group();
+  const cameraBudget = new ArenaCameraBudget(group);
+  let detailTime=0,detailDt=0;
   const finish = hasArenaFinish(arenaId) ? new ArenaFinish(arenaId, group) : undefined;
   let disposed = false;
   let cameraClearance: ArenaCameraClearance | undefined;
@@ -315,10 +319,12 @@ export function buildArenaEnvironment(
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
         });
-        importedAssets.push(gltf.scene);
-        group.remove(fallbackHouse);
-        group.add(gltf.scene);
-        cameraClearance?.invalidate();
+        cameraBudget.authoredUpdate(()=>{
+          importedAssets.push(gltf.scene);
+          group.remove(fallbackHouse);
+          group.add(gltf.scene);
+          cameraClearance?.invalidate();
+        });
       },
       undefined,
       () => {
@@ -490,18 +496,20 @@ export function buildArenaEnvironment(
     void attachDecorativeAsset(
       () => new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(gltf => gltf.scene),
       group, monos, () => disposed, asset => {
+        cameraBudget.authoredUpdate(()=>{
         importedAssets.push(asset);
         cameraClearance?.invalidate();
         finish?.bind(asset);
         courtyardDetail?.useCourtyardMaterial(asset);
         installCourtyardSurfaces(asset, outerGround, ringBase);
         firelight?.setOuterLoaded(true);
+        });
       },
     );
     const loader = new THREE.TextureLoader();
     void installObsidianFloor(
       url => loader.loadAsync(url),
-      ringTopMat, () => disposed, maps => importedTextures.push(...maps),
+      ringTopMat, () => disposed, maps => { importedTextures.push(...maps); cameraBudget.authoredUpdate(()=>{}); },
       textures.darkFloorMap.anisotropy,
     );
 
@@ -541,13 +549,22 @@ export function buildArenaEnvironment(
     portals.push({ targetArena: target, position: pos, ringMesh });
   });
 
+  const setCameraBudget=(active:boolean)=>{
+    if(cameraBudget.active===active)return;
+    cameraBudget.setActive(active);
+    if(ambientDrifter)ambientDrifter.count=active?Math.ceil(drifterData.length*.35):drifterData.length;
+    detailTime=0;detailDt=0;
+  };
   const update = (time: number, dt: number) => {
+    detailDt+=dt;
+    if(cameraBudget.active&&time-detailTime<1/15)return;
+    dt=detailDt;detailDt=0;detailTime=time;
     firelight?.update(time);
     for (const p of portals) {
       p.ringMesh.rotation.z = time * 1.15;
     }
     if (ambientDrifter) {
-      for (let i = 0; i < drifterData.length; i++) {
+      for (let i = 0; i < ambientDrifter.count; i++) {
         const d = drifterData[i];
         if (arenaId === ArenaId.MOUNTAIN_DOJO || arenaId === ArenaId.FROSTBELL_MONASTERY) {
           d.y -= d.spd * dt;
@@ -582,13 +599,14 @@ export function buildArenaEnvironment(
   if(ambientDrifter)cameraExcluded.add(ambientDrifter);
   cameraClearance = new ArenaCameraClearance(group,cameraExcluded);
   return {
-    group, finish, cameraClearance,
+    group, finish, cameraClearance, setCameraBudget,
     portals,
     skyMesh,
     ambientDrifter,
     update,
     dispose: () => {
       if (disposed) return;
+      cameraBudget.dispose();
       disposed = true;
       cameraClearance?.dispose();
       finish?.dispose();

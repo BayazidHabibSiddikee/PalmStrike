@@ -52,7 +52,7 @@ test('actual update prelude freezes only offline play; server and peer clocks ma
  const Fixture=new Function('GamePhase','performance',js+';return Fixture;')(GamePhase,{now:()=>1000});
  let polls=0,clears=0;
  const game=Object.assign(new Fixture(),{phase:GamePhase.PLAYING,mode:'solo',lastFrameMs:980,
-   applySelectedGraphicsProfile:()=>{},syncLandscape:()=>true,cameraPreflightIdle:()=>false,inputHub:{poll:()=>polls++},practiceInput:{clear:()=>clears++}});
+   applySelectedGraphicsProfile:()=>{},syncLandscape:()=>true,cameraPreflightIdle:()=>false,updateCameraFightBudget:()=>{},inputHub:{poll:()=>polls++},practiceInput:{clear:()=>clears++}});
  expect(game.update()).toBeUndefined();
  expect([polls,clears]).toEqual([1,1]);
  game.mode='server_arena';expect(game.update()).toBe('continue');

@@ -82,7 +82,7 @@ export class ArenaCameraClearance implements CameraClearance {
       if(!obj.visible||this.excluded.has(obj))return;
       const mesh=obj as THREE.Mesh;
       if(mesh.isMesh && !(mesh as THREE.SkinnedMesh).isSkinnedMesh &&
-          (Array.isArray(mesh.material)?mesh.material:[mesh.material]).every(m=>m instanceof THREE.MeshStandardMaterial&&!m.transparent)){
+          (Array.isArray(mesh.material)?mesh.material:[mesh.material]).every(m=>(m instanceof THREE.MeshStandardMaterial||m instanceof THREE.MeshLambertMaterial)&&!m.transparent)){
         const original=mesh.geometry;
         const position=original.getAttribute('position');
         if(position && position.count>=3){
