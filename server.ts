@@ -1077,6 +1077,13 @@ async function main(): Promise<void> {
         immutable: true,
       }),
     );
+    // Versioned, hash-pinned hand AI assets: never fall through to SPA HTML
+    // when a packaged model or WASM file is missing.
+    app.use('/hand-ai', express.static(path.join(distDir, 'hand-ai'), {
+      maxAge: '1y',
+      immutable: true,
+      fallthrough: false,
+    }));
     app.use(express.static(distDir, { maxAge: '5m' }));
     app.get('/{*splat}', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

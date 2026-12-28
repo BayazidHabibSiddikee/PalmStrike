@@ -32,10 +32,7 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
   [0, 17],
 ];
 
-const MODEL_CDN =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const WASM_CDN =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
+import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
 import { CAMERA_FRAME_MAX_AGE_MS } from './input/cameraCapture.ts';
 
@@ -202,10 +199,10 @@ export class GestureEngine {
 
       if (!this.landmarker) {
         this.setStatus('loading', 'Loading Hand AI...');
-        const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
+        const vision = await FilesetResolver.forVisionTasks(HAND_WASM_PATH);
         if (gen !== this.startGeneration) return;
         const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: MODEL_CDN, delegate },
+          baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate },
           runningMode: 'VIDEO',
           numHands: 2,
           minHandDetectionConfidence: 0.55,
@@ -238,7 +235,7 @@ export class GestureEngine {
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         this.failCamera('unavailable', 'No Camera Found');
       } else {
-        this.failCamera('error', 'Tracking Offline');
+        this.failCamera('error', 'Hand AI unavailable — retry');
       }
     }
   }

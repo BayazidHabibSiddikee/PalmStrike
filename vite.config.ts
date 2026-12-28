@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
+import { handTrackerPlugin } from './scripts/prepare-hand-ai.mjs';
 
 export default defineConfig({
+  plugins: [handTrackerPlugin()],
   server: {
     hmr: false,
   },

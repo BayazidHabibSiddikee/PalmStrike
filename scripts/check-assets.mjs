@@ -58,6 +58,10 @@ export function renderCredits(entries) {
 <body><main><h1>Asset credits</h1><p>Thank you to the creators who made these assets available. Included VRM files retain their embedded usage conditions. Custom models require their own permissions.</p>
 <ul>${entriesHtml}</ul>
 <p>See <a href="https://vroid.pixiv.help/hc/en-us/articles/360016417013-About-VRoid-Hub-s-conditions-of-use-and-VRM-license" rel="noreferrer">VRoid licensing guidance</a> and <a href="https://polyhaven.com/en/license" rel="noreferrer">Poly Haven CC0</a>. Attribution does not replace verification of provenance.</p>
+<p>Hand tracking: Google MediaPipe Tasks Vision and Hand Landmarker (Full FP16), Apache License 2.0.
+<a href="https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full" rel="noreferrer">Verified model card</a> ·
+<a href="/hand-ai/0.10.35/LICENSE.txt">License</a> · <a href="/hand-ai/0.10.35/NOTICE.txt">Notice</a>.
+The build pins the exact model and runtime artifacts separately; webcam inference is local.</p>
 <p>PalmStrike's combat effects, arena geometry, procedural props and game sound code are maintained in the project. No external soundtrack is included by this asset manifest.</p></main></body></html>
 `;
 }

@@ -10,3 +10,6 @@ coverage/
 assets/blender/.courtyard-material/
 
 assets/godot/art-validation/.godot/
+
+# Locally pinned MediaPipe model, emitted into dist by Vite.
+.hand-ai-cache/
