@@ -3,6 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const RING_RADIUS = 5.6;
 const KNOCKBACK_DECAY = 9;
+// A room listing does not contain the clock or fighter poses.
+const DIRECTORY_HEARTBEAT_MS = 30_000;
 function clampToRing(fighter) {
   const len = Math.hypot(fighter.x, fighter.z);
   if (len > RING_RADIUS) {
@@ -634,6 +636,8 @@ export class RoomHub extends DurableObject {
     this.voiceJoinPromises = new Map();
     this.lastTickAt = 0;
     this.lastPersistAt = 0;
+    this.lastDirectoryAttemptAt = -Infinity;
+    this.directoryTail = Promise.resolve();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_state (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_directory (code TEXT PRIMARY KEY, mode TEXT NOT NULL, game_pack TEXT NOT NULL, players INTEGER NOT NULL, max_players INTEGER NOT NULL, spectators INTEGER NOT NULL, phase TEXT NOT NULL, updated_at INTEGER NOT NULL)");
@@ -1104,23 +1108,38 @@ export class RoomHub extends DurableObject {
     return json({ error: "Not found" }, 404);
   }
 
-  async updateDirectory() {
+  // Directory metadata is advisory, not authoritative game state. Serialize
+  // sends so a slow heartbeat cannot resurrect a room after its deletion, or
+  // overwrite a newer join/phase. A directory failure must not stop a fight.
+  queueDirectoryWrite(operation, body) {
+    const next = this.directoryTail.then(async () => {
+      const directory = this.env.ROOMS.getByName("__directory__");
+      const response = await directory.fetch(new Request("https://internal/_directory/" + operation, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      }));
+      if (!response.ok) throw new Error("Directory returned HTTP " + response.status);
+    }).catch((error) => {
+      console.warn("PalmStrike directory update deferred", error instanceof Error ? error.message : "Request failed");
+    });
+    this.directoryTail = next;
+    return next;
+  }
+
+  async updateDirectory(heartbeatOnly = false) {
     if (!this.room) return;
-    const directory = this.env.ROOMS.getByName("__directory__");
-    await directory.fetch(new Request("https://internal/_directory/upsert", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(roomSummary(this.room)),
-    }));
+    const now = Date.now();
+    if (heartbeatOnly && now >= this.lastDirectoryAttemptAt &&
+        now - this.lastDirectoryAttemptAt < DIRECTORY_HEARTBEAT_MS) return;
+    // Count attempts, not just successes: a failing directory cannot trigger
+    // a new periodic request every second. Event updates still bypass the cap.
+    this.lastDirectoryAttemptAt = now;
+    return this.queueDirectoryWrite("upsert", JSON.stringify(roomSummary(this.room)));
   }
 
   async removeFromDirectory(code) {
-    const directory = this.env.ROOMS.getByName("__directory__");
-    await directory.fetch(new Request("https://internal/_directory/delete", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    }));
+    return this.queueDirectoryWrite("delete", JSON.stringify({ code }));
   }
 
   async persistRoom() {
@@ -1384,7 +1403,9 @@ export class RoomHub extends DurableObject {
     if (now - this.lastPersistAt >= 1000) {
       this.lastPersistAt = now;
       await this.persistRoom();
-      await this.updateDirectory();
+      // Joins/leaves/config/start/end still publish immediately. Only this
+      // unchanged periodic listing refresh is throttled; recovery is not.
+      await this.updateDirectory(true);
     }
   }
 }
