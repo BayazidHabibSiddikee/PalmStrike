@@ -15,19 +15,33 @@ async function check(){
  try{
   const page=await browser.newPage({viewport:{width:740,height:390},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(90000);
-  const errors=[],assets=[],blocked=[];
+  const errors=[],assets=[],blocked=[],workers=[];
+  page.on('worker',w=>{if(w.url().includes('handTracking.worker')){const record={url:w.url(),closed:false};workers.push(record);w.on('close',()=>record.closed=true);}});
   page.on('pageerror',e=>{errors.push(e.message);console.error('page error',e.message);});
-  page.on('console',m=>{if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
-  page.on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
+  page.on('console',m=>{if(m.text().includes('Hand worker recovering'))console.log(m.text());if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
+  page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
   await page.route('**/*',r=>{
     const url=r.request().url();
     if(url===origin+'/__hand-fixture.jpg')return r.fulfill({path:fixture,contentType:'image/jpeg'});
     if(url.startsWith('http')&&new URL(url).origin!==origin){blocked.push(url);return r.abort('blockedbyclient');}
     return r.continue();
   });
-  await page.addInitScript(()=>{
-   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'mountain_dojo'}));
-   window.cameraFixture={requests:0,tracks:[],show:false,draws:0};
+  await page.addInitScript((activeTracking)=>{
+   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:activeTracking?'training_village':'mountain_dojo'}));
+   window.cameraFixture={requests:0,tracks:[],show:false,draws:0,positiveResults:0,ages:[]};
+   const NativeWorker=window.Worker;
+   window.Worker=class extends NativeWorker{
+     constructor(url,opts){super(url,opts);if(String(url).includes('handTracking.worker')){
+       this.handTimes=new Map();
+       this.addEventListener('message',e=>{
+         if(e.data?.kind==='result'){
+           const t=this.handTimes.get(e.data.id);this.handTimes.delete(e.data.id);
+           if(e.data.landmarks?.length){window.cameraFixture.positiveResults++;window.cameraFixture.ages.push(performance.now()-t);}
+         }
+       });
+     }}
+     postMessage(data,...args){if(this.handTimes&&data?.kind==='frame')this.handTimes.set(data.id,data.timestamp);return super.postMessage(data,...args);}
+   };
    for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
      if(!proto)continue;
      for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
@@ -59,7 +73,7 @@ async function check(){
     const interval=setInterval(()=>{if(track.readyState==='ended')clearInterval(interval);else draw();},65);
     return stream;
    };
-  });
+  },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1');
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
   await page.evaluate(()=>{
@@ -85,16 +99,42 @@ async function check(){
   await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.getAttribute('data-ready')==='true',null,{timeout:45000});
   const ready=await readiness.getAttribute('data-ready');
   console.log('Three fresh real detections reached ready in',Date.now()-acquisitionStart,'ms');
+  assert.equal(workers.length,1,'Expected an actual dedicated inference worker');
+  assert.equal(workers[0].closed,false,'Worker fell back to the main thread');
+  assert.ok(assets.some(a=>a.url.endsWith('vision_wasm_module_internal.wasm')),'Worker module WASM must load');
   assert.equal(await page.evaluate(()=>window.cameraFixture.draws),drawCount,'3D scene rendered during preflight');
   await page.evaluate(()=>{window.cameraFixture.show=false;});
   await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.getAttribute('data-ready')==='false',null,{timeout:15000});
   console.log('Removing the hand revoked readiness.');
+  if (process.env.PALMSTRIKE_ACTIVE_TRACKING==='1') {
+    // Smaller landscape viewport avoids overwhelming the software GL emulator.
+    await page.setViewportSize({width:480,height:270});
+    await page.locator('#ps-start-training').tap();
+    await page.locator('#ps-pip-card').waitFor();
+    await page.waitForFunction(previous=>!document.body.classList.contains('ps-camera-preflight')&&window.cameraFixture.draws>previous,drawCount);
+    const trainingDraws=await page.evaluate(()=>window.cameraFixture.draws);
+    const positive=await page.evaluate(()=>window.cameraFixture.positiveResults);
+    await page.evaluate(()=>{window.cameraFixture.show=true;});
+    await page.waitForFunction(count=>window.cameraFixture.positiveResults>count,positive,{timeout:45000});
+    const telemetry=await page.evaluate(()=>({ages:window.cameraFixture.ages.slice(-8),hud:document.querySelector('#ps-pip-hands')?.textContent}));
+    console.log('Worker result during real scene rendering:',telemetry);
+    // This must still detect a hand in the game UI, not merely in the worker.
+    await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',null,{timeout:30000});
+    await page.waitForFunction(previous=>window.cameraFixture.draws>previous,trainingDraws);
+    assert.equal(workers[0].closed,false,'Worker unexpectedly fell back during training');
+    console.log('Active landscape gesture training: real hand detected while scene rendered.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Title',exact:true}).tap();
+    await page.locator('.ps-title-screen').waitFor();
+    await page.waitForFunction(()=>document.body.classList.contains('ps-camera-preflight'));
+  }
   await titleCam.tap();
   await page.waitForFunction(()=>document.querySelector('#ps-title-cam')?.textContent==='Enable Camera');
   assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended')),true);
   assert.equal(await readiness.getAttribute('data-ready'),'false');
   await page.waitForFunction(previous=>!document.body.classList.contains('ps-camera-preflight')&&window.cameraFixture.draws>previous,drawCount);
-  console.log('Camera stopped; native media track closed; 3D title rendering resumed.');
+  assert.ok(workers[0].closed,'Camera stop did not terminate inference worker');
+  console.log('Camera stopped; worker terminated; native media track closed; 3D title rendering resumed.');
   const model=assets.find(a=>a.url.endsWith('/hand_landmarker.task')),wasm=assets.find(a=>a.url.endsWith('.wasm'));
   assert.ok(model&&model.status===200,'Missing local task');
   assert.ok(wasm&&wasm.status===200&&wasm.mime?.includes('application/wasm'),'Missing local WASM or incorrect MIME');

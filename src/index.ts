@@ -92,6 +92,7 @@ import { LandscapeGate } from './game/landscapeGate.ts';
 import { PendingCameraCapture } from './input/cameraCapture.ts';
 import { CameraReadiness } from './input/cameraReadiness.ts';
 import { cameraPreflightIdle, prefersCpuHandTracking } from './game/cameraPreflight.ts';
+import { CameraRenderPacer } from './game/cameraRenderPacer.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
@@ -119,6 +120,7 @@ class PalmStrikeScript extends xb.Script {
   private vrmTextureQuality = NO_TEXTURE_ENHANCEMENT;
   private renderQualityGovernor: RenderQualityGovernor | null = null;
   private handTrackingCpuFirst = false;
+  private readonly cameraRenderPacer = new CameraRenderPacer();
   private restorePreflightRender: (() => void) | null = null;
 
   private cameraPreflightIdle(): boolean {
@@ -136,11 +138,18 @@ class PalmStrikeScript extends xb.Script {
     const render = (renderer: typeof core.renderer, scene: THREE.Scene, camera: THREE.Camera) => {
       const idle = this.cameraPreflightIdle();
       document.body.classList.toggle('ps-camera-preflight', idle);
-      if (idle) return;
+      const pace = !idle && renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting &&
+        this.cameraStatus === 'active' && this.gesture?.isWorkerTracking() === true &&
+        !(this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator') &&
+        (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+         this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
+      const allowed = this.cameraRenderPacer.allow(performance.now(),this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending());
+      if (idle || !allowed) return;
       // Preserve XRBlocks' normal effects path and any pre-existing override.
       if (previous) previous(renderer, scene, camera);
       else if (core.effects) core.effects.render(camera);
       else renderer.render(scene, camera);
+      this.cameraRenderPacer.rendered(performance.now());
     };
     core.renderSceneOverride = render;
     this.restorePreflightRender = () => {

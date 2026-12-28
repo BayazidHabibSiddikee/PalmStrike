@@ -3,6 +3,7 @@ import { handTrackerPlugin } from './scripts/prepare-hand-ai.mjs';
 
 export default defineConfig({
   plugins: [handTrackerPlugin()],
+  worker: { format: 'es' },
   server: {
     hmr: false,
   },

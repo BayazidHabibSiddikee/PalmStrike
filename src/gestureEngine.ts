@@ -35,12 +35,16 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
 import { CAMERA_FRAME_MAX_AGE_MS } from './input/cameraCapture.ts';
+import { HandWorkerClient, canUseHandWorker, captureHandBitmap } from './input/handWorkerClient.ts';
+import type { HandReading } from './input/handWorkerProtocol.ts';
 
 export class GestureEngine {
   private video: HTMLVideoElement;
   private pipCanvas: HTMLCanvasElement | null = null;
   private pipCtx: CanvasRenderingContext2D | null = null;
   private landmarker: HandLandmarker | null = null;
+  private handWorker: HandWorkerClient | null = null;
+  private workerFrame: object | null = null;
   private stream: MediaStream | null = null;
   private status: CameraStatus = 'off';
   private pollTimer: number | null = null;
@@ -144,6 +148,9 @@ export class GestureEngine {
     return this.status;
   }
 
+  public isWorkerTracking(): boolean { return this.handWorker !== null; }
+  public isWorkerFramePending(): boolean { return this.workerFrame !== null; }
+
   public getSnapshot(): GestureSnapshot {
     return this.lastSnapshot;
   }
@@ -198,32 +205,20 @@ export class GestureEngine {
       await this.video.play();
       if (gen !== this.startGeneration) return;
 
-      if (!this.landmarker) {
+      if (!this.landmarker && canUseHandWorker()) {
         this.setStatus('loading', 'Loading Hand AI...');
-        const vision = await FilesetResolver.forVisionTasks(HAND_WASM_PATH);
-        if (gen !== this.startGeneration) return;
-        const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: HAND_MODEL_PATH, delegate },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.55,
-          minHandPresenceConfidence: 0.55,
-          minTrackingConfidence: 0.5,
-        });
-        let detector: HandLandmarker;
         try {
-          detector = await create(this.cpuFirst ? 'CPU' : 'GPU');
-        } catch (error) {
-          // A cancelled delegate load must not launch another detector.
+          const worker = HandWorkerClient.create();
+          this.handWorker = worker;
+          await worker.start(this.cpuFirst);
+          if (gen !== this.startGeneration) { worker.close(); return; }
+        } catch {
           if (gen !== this.startGeneration) return;
-          detector = await create(this.cpuFirst ? 'GPU' : 'CPU');
+          this.closeHandWorker();
         }
-        if (gen !== this.startGeneration) {
-          detector.close();
-          return;
-        }
-        this.landmarker = detector;
       }
+      if (!this.handWorker) await this.initMainDetector(gen);
+      if (gen !== this.startGeneration) return;
       this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');
       if (gen === this.startGeneration) this.startPolling();
@@ -241,9 +236,54 @@ export class GestureEngine {
     }
   }
 
+  private async initMainDetector(gen: number): Promise<void> {
+    if (this.landmarker || gen !== this.startGeneration) return;
+    this.setStatus('loading', 'Loading Hand AI...');
+    const vision = await FilesetResolver.forVisionTasks(HAND_WASM_PATH);
+    if (gen !== this.startGeneration) return;
+    const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(vision, {
+      baseOptions: {modelAssetPath: HAND_MODEL_PATH, delegate},
+      runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: 0.55, minHandPresenceConfidence: 0.55,
+      minTrackingConfidence: 0.5,
+    });
+    let detector: HandLandmarker;
+    try { detector = await create(this.cpuFirst ? 'CPU' : 'GPU'); }
+    catch {
+      if (gen !== this.startGeneration) return;
+      detector = await create(this.cpuFirst ? 'GPU' : 'CPU');
+    }
+    if (gen !== this.startGeneration) { detector.close(); return; }
+    this.landmarker = detector;
+  }
+
+  private closeHandWorker(): void {
+    const worker = this.handWorker;
+    this.handWorker = null;
+    this.workerFrame = null;
+    worker?.close();
+  }
+
+  private async fallbackFromWorker(worker: HandWorkerClient, gen: number): Promise<void> {
+    if (gen !== this.startGeneration || this.handWorker !== worker) return;
+    this.closeHandWorker();
+    this.stopPolling();
+    this.resetTracking('Recovering hand tracking');
+    try {
+      await this.initMainDetector(gen);
+      if (gen !== this.startGeneration) return;
+      this.lastGoodFrameMs = performance.now();
+      this.setStatus('active', 'Ready');
+      if (gen === this.startGeneration) this.startPolling();
+    } catch {
+      if (gen === this.startGeneration) this.failCamera('error', 'Hand AI unavailable — retry');
+    }
+  }
+
   private failCamera(status: CameraStatus, label: string): void {
     this.startGeneration++;
     this.stopPolling();
+    this.closeHandWorker();
     this.stopStreamOnly();
     this.resetTracking(label);
     this.setStatus(status, label);
@@ -285,6 +325,7 @@ export class GestureEngine {
   public stop(): void {
     this.startGeneration++;
     this.stopPolling();
+    this.closeHandWorker();
     this.stopStreamOnly();
     this.resetTracking('Camera Off');
     this.setStatus('off', 'Camera Off');
@@ -407,7 +448,8 @@ export class GestureEngine {
     }
     if (
       this.status !== 'active' ||
-      !this.landmarker ||
+      (!this.landmarker && !this.handWorker) ||
+      this.workerFrame ||
       this.video.readyState < 2 ||
       this.video.videoWidth === 0
     ) {
@@ -416,16 +458,47 @@ export class GestureEngine {
 
     if (this.lastVideoTime >= 0 && this.video.currentTime === this.lastVideoTime) return;
     this.lastVideoTime = this.video.currentTime;
-    this.sampleFrameLuma(now);
+    // Pixel readback is only needed for the explicit lighting diagnostic.
+    if (this.calibrationOverlay) this.sampleFrameLuma(now);
 
+    if (this.handWorker) {
+      const worker = this.handWorker, gen = this.startGeneration;
+      const ticket = {};
+      this.workerFrame = ticket;
+      void this.processWorkerFrame(worker, gen, ticket, now);
+      return;
+    }
     let result;
     try {
-      result = this.landmarker.detectForVideo(this.video, now);
+      result = this.landmarker!.detectForVideo(this.video, now);
     } catch {
       return;
     }
 
-    // A synchronous inference may stall on a slow GPU. Never emit an attack
+    this.applyReading(result, now);
+  }
+
+  private async processWorkerFrame(worker: HandWorkerClient, gen:number, ticket:object, now:number):Promise<void> {
+    const current = () => gen === this.startGeneration && this.handWorker === worker &&
+      this.workerFrame === ticket && this.status === 'active';
+    try {
+      const bitmap = await captureHandBitmap(this.video);
+      if (!current()) { bitmap.close(); return; }
+      if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) { bitmap.close(); return; }
+      const result = await worker.detect(bitmap, now);
+      if (current()) this.applyReading(result, now);
+    } catch (error) {
+      if (current()) {
+        console.warn('Hand worker recovering:', error instanceof Error ? error.message : 'capture failed');
+        await this.fallbackFromWorker(worker,gen);
+      }
+    } finally {
+      if (this.workerFrame === ticket) this.workerFrame = null;
+    }
+  }
+
+  private applyReading(result: HandReading, now:number):void {
+    // Both worker and synchronous inference may stall on a slow device. Never emit an attack
     // or readiness observation from a result that is already stale.
     if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
       const priorTime = this.lastVideoTime;

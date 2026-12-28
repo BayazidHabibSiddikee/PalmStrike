@@ -30,12 +30,14 @@ function kb(bytes) {
 const entryName = requiredChunk(/^index-.*[.]js$/, 'application entry');
 const engineName = requiredChunk(/^engine-vendor-.*[.]js$/, '3D engine vendor');
 requiredChunk(/^gestureEngine-.*[.]js$/, 'deferred gesture engine');
+const handWorkerName = requiredChunk(/^handTracking[.]worker-.*[.]js$/, 'deferred hand-tracking worker');
 requiredChunk(/^vrmAvatar-.*[.]js$/, 'deferred VRM avatar');
 
-const [entry, engine] = await Promise.all([measure(entryName), measure(engineName)]);
+const [entry, engine, handWorker] = await Promise.all([measure(entryName), measure(engineName), measure(handWorkerName)]);
 
 const limits = [
   { item: entry, maxBytes: 500 * 1024, maxGzipBytes: 150 * 1024, label: 'application entry' },
+  { item: handWorker, maxBytes: 256 * 1024, maxGzipBytes: 80 * 1024, label: 'hand-tracking worker' },
   { item: engine, maxBytes: 3 * 1024 * 1024, maxGzipBytes: 900 * 1024, label: '3D engine vendor' },
 ];
 

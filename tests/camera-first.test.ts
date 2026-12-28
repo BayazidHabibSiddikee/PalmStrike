@@ -213,3 +213,39 @@ test('software renderer prefers CPU inference and retains guarded GPU fallback',
   expect(delegates).toEqual(['CPU','GPU']);
   expect(engine.getStatus()).toBe('active');
 });
+
+test('worker camera owns one capture; stopping closes late bitmap without sending or reopening',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  let captures=0,closed=0,workerClosed=0,sends=0;
+  const capture=deferred<ImageBitmap>();
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:()=>{captures++;return capture.promise;}});
+  HandWorkerClient.create=()=>({start:async()=>{},close:()=>workerClosed++,detect:async()=>{sends++;return {landmarks:[],handedness:[]};}} as unknown as InstanceType<typeof HandWorkerClient>);
+  try{
+    video.videoHeight=240;
+    const a=fakeStream();await engine.start(a.stream);
+    const e=engine as any;
+    expect(engine.getStatus()).toBe('active');
+    e.processFrame();video.currentTime=1;e.processFrame();
+    expect(captures).toBe(1);
+    engine.stop();
+    capture.resolve({close:()=>closed++} as unknown as ImageBitmap);
+    await flush();
+    expect(sends).toBe(0);expect(closed).toBe(1);
+    expect(workerClosed).toBe(1);expect(a.video.stopped).toBe(1);expect(engine.getStatus()).toBe('off');
+  }finally{
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
+});
+
+test('lighting pixel readback is limited to explicit calibration, not live combat',async()=>{
+ await engine.start(fakeStream().stream);const e=engine as any;
+ draws=[];e.processFrame();expect(draws).toEqual([]);
+ engine.setCalibrationOverlay(true);video.currentTime=1;clock+=300;
+ e.processFrame();expect(draws).toContain(video);
+});
