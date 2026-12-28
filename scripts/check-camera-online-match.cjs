@@ -85,7 +85,12 @@ async function check(){
   });
   await page.goto(base,{waitUntil:'domcontentloaded'});await page.locator('#ps-boot').waitFor({state:'detached'});console.log('Title ready');
   if(rehearsal){
-   assert.equal(await page.locator('.ps-vrm-preset-btn').count(),0);
+   assert.equal(await page.locator('.ps-vrm-preset-btn').count(),4);
+   await page.locator('#ps-tab-loadout').tap();
+   await page.locator('#ps-open-vrm').tap();
+   await page.waitForFunction(()=>document.querySelector('#ps-vrm-p1-name')?.textContent==='Ronin Zero'&&document.querySelector('#ps-vrm-p2-name')?.textContent==='Arcane Shade',null,{timeout:90000});
+   console.log('Both original armored VRM fighters loaded with real models.');
+   await page.locator('#ps-vrm-close').tap();
    const response=await page.request.get(origin+'/vrm/dress-style.vrm');
    assert.equal(response.status(),404);
    const credits=await (await page.request.get(origin+'/asset-credits.html')).text();

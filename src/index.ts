@@ -104,7 +104,7 @@ import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { chooseVrmTextureQuality, NO_TEXTURE_ENHANCEMENT } from './vrmRenderQuality.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
-import { ASSET_REHEARSAL, DEFAULT_DUEL_VRM } from './vrmLibrary.ts';
+import { DEFAULT_DUEL_VRM } from './vrmLibrary.ts';
 import { AvatarSelection, DuelAvatarBorrow } from './game/avatarSelection.ts';
 
 /** Interpolate angles along the shortest arc so rotation never spins the long way round. */
@@ -1451,7 +1451,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private defaultVrmEnabled(slot: 'p1' | 'p2'): boolean {
-    return !ASSET_REHEARSAL && (slot === 'p1' ? this.autoPlayerVrm && !this.p1PinnedCustomVrm : this.autoAiVrm && !this.p2PinnedCustomVrm);
+    return slot === 'p1' ? this.autoPlayerVrm && !this.p1PinnedCustomVrm : this.autoAiVrm && !this.p2PinnedCustomVrm;
   }
 
   private toggleDefaultVrm(slot: 'p1' | 'p2', enabled: boolean): void {

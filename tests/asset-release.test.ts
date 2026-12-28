@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { auditAssets, readVrmMeta, validateVrmMeta, renderCredits } from '../scripts/check-assets.mjs';
 import { BUNDLED_REPLAY_CAST } from '../src/game/replayCast.ts';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
+import { compareSource } from '../scripts/compare-vrm-source.mjs';
 import { reviewedPublicAssets, checkRehearsal } from '../scripts/rehearsal-assets.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const manifest=JSON.parse(readFileSync(join(root,'scripts/asset-manifest.json'),'utf8'));
@@ -95,4 +96,17 @@ test('rehearsal verifier rejects renamed held bytes, missing assets and accident
     rmSync(join(dir,'models/original.glb'));
     expect(()=>checkRehearsal(dir,entries)).toThrow('Documented public assets missing');
   } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('source comparison detects exact bytes and rejects a changed download without clearing any hold',()=>{
+  const e=manifest.assets.find((a:any)=>a.path.endsWith('dress-style.vrm'));
+  const bytes=readFileSync(join(root,e.path));
+  const matching=compareSource(e,bytes);
+  expect(matching.match).toBe(true);
+  expect(matching.permissionsMatch).toBe(true);
+  expect(e.status).toBe('review');
+  bytes[bytes.length-1]^=1;
+  expect(compareSource(e,bytes).match).toBe(false);
+  expect(compareSource(e,Buffer.from('not a VRM')).permissionsMatch).toBe(false);
+  expect(e.status).toBe('review');
 });

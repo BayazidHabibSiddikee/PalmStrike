@@ -16,3 +16,5 @@ assets/godot/art-validation/.godot/
 
 # Separate review-free local rehearsal, never a deployment artifact.
 dist-rehearsal/
+
+.original-fighters-cache/

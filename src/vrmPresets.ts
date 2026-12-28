@@ -180,7 +180,7 @@ function buildSkinnedBodyGeometry(
  * so built-in starter fighters load through @pixiv/three-vrm's VRMLoaderPlugin
  * identically to user-supplied VRoid Studio avatars.
  */
-export async function createPresetVrmBuffer(presetId: VrmPresetId): Promise<ArrayBuffer> {
+export async function createPresetVrmBuffer(presetId: VrmPresetId, armored = false): Promise<ArrayBuffer> {
   const def = VRM_PRESETS[presetId] ?? VRM_PRESETS.ronin_zero;
   const b = def.bulk;
 
@@ -453,6 +453,82 @@ export async function createPresetVrmBuffer(presetId: VrmPresetId): Promise<Arra
     });
   }
 
+  if (armored) {
+  // Project-original armored champions: beveled plates, staggered lamellae,
+  // helmet surfaces and joint guards. All parts remain rigidly skinned and
+  // merged; no paid assets, texture downloads or extra draw calls.
+  const plate = (width: number, height: number, depth: number) => {
+    const x=width/2, y=height/2, cut=Math.min(x,y)*.28;
+    const shape=new THREE.Shape();
+    shape.moveTo(-x+cut,-y); shape.lineTo(x-cut,-y);
+    shape.lineTo(x,-y+cut); shape.lineTo(x,y-cut);
+    shape.lineTo(x-cut,y); shape.lineTo(-x+cut,y);
+    shape.lineTo(-x,y-cut); shape.lineTo(-x,-y+cut); shape.closePath();
+    const geo=new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2,steps:1});
+    geo.translate(0,0,-depth/2);
+    return geo;
+  };
+  const add = (name: VRMHumanBoneName, geo: THREE.BufferGeometry, color:number,
+    offset:[number,number,number], rot?:[number,number,number]) => parts.push({geo,boneIndex:idx(name),color,offset,rot});
+  const dark=0x10131b, trim=def.secondaryColor, glow=def.accentColor;
+  // Closed faceplate reads as a tournament helmet rather than a generic sphere.
+  add('head',new THREE.SphereGeometry(.151,28,20),dark,[0,.13,0]);
+  add('head',plate(.218,.135,.035),trim,[0,.109,.126]);
+  add('head',plate(.205,.052,.022),dark,[0,.157,.151]);
+  add('head',plate(.173,.014,.013),glow,[0,.158,.171]);
+  add('head',plate(.088,.041,.025),def.primaryColor,[0,.061,.139]);
+  for(const sign of [-1,1]){
+    add('head',new THREE.CylinderGeometry(.043,.043,.028,24),trim,[sign*.148,.132,0],[0,0,Math.PI/2]);
+    add('head',new THREE.CylinderGeometry(.024,.024,.033,20),glow,[sign*.157,.132,0],[0,0,Math.PI/2]);
+    // Breastplate on the front and matching articulated backplate.
+    add('chest',plate(.178*b,.185,.034),trim,[sign*.10*b,.146,.175*b],[0,sign*.22,sign*-.08]);
+    add('chest',plate(.13*b,.038,.012),glow,[sign*.10*b,.188,.203*b],[0,sign*.22,sign*-.08]);
+    add('chest',plate(.15*b,.20,.035),def.primaryColor,[sign*.10*b,.14,-.17*b],[0,sign*.22,0]);
+    const arm=sign===1?'leftUpperArm':'rightUpperArm', fore=sign===1?'leftLowerArm':'rightLowerArm';
+    const hand=sign===1?'leftHand':'rightHand', thigh=sign===1?'leftUpperLeg':'rightUpperLeg';
+    const shin=sign===1?'leftLowerLeg':'rightLowerLeg', foot=sign===1?'leftFoot':'rightFoot';
+    // Shoulder bells and overlapping arm guards, accent strips and knuckles.
+    add(arm,new THREE.SphereGeometry(.112*b,24,16),trim,[sign*.035,.035,0]);
+    for(let layer=0;layer<3;layer++){
+      add(arm,plate(.105*b,.071,.025),def.primaryColor,[sign*(.05+layer*.055),.003,.067*b],[0,0,sign*Math.PI/2]);
+    }
+    add(fore,new THREE.CylinderGeometry(.076*b,.069*b,.19,20),def.primaryColor,[sign*.117,0,0],[0,0,Math.PI/2]);
+    for(const at of [.035,.18]){
+      add(fore,new THREE.TorusGeometry(.072*b,.011,8,24),trim,[sign*at,0,0],[0,Math.PI/2,0]);
+    }
+    add(fore,plate(.145,.042,.025),glow,[sign*.116,.015,.071*b]);
+    for(let k=0;k<4;k++)add(hand,new THREE.SphereGeometry(.020,12,10),trim,[sign*(.05+k*.013),.030,.038]);
+    // Hip tassets and segmented thighs, knee pads, shins, boot toes.
+    add(thigh,plate(.142*b,.16,.04),trim,[0,-.10,.075*b],[.10,0,sign*.05]);
+    add(thigh,plate(.13*b,.19,.03),def.primaryColor,[0,-.24,.073*b]);
+    add(shin,new THREE.SphereGeometry(.098*b,24,16),trim,[0,-.015,.032]);
+    add(shin,plate(.121*b,.25,.04),def.primaryColor,[0,-.19,.071*b]);
+    add(shin,plate(.027,.19,.022),glow,[0,-.19,.103*b]);
+    add(foot,plate(.11*b,.058,.035),trim,[0,-.025,.154]);
+    // Side armor rivets.
+    for(const yy of [-.105,-.29])for(const xx of [-.043,.043]){
+      add(shin,new THREE.SphereGeometry(.012,10,8),trim,[xx*b,yy,.098*b]);
+    }
+  }
+  for(let k=0;k<3;k++){
+    add('spine',plate((.29-k*.023)*b,.058,.027),k===1?trim:def.primaryColor,[0,.05+k*.061,.152*b]);
+  }
+  add('chest',new THREE.TorusGeometry(.067,.009,12,32),glow,[0,.134,.224*b]);
+  add('chest',new THREE.IcosahedronGeometry(.041,2),glow,[0,.134,.229*b]);
+  for(const sign of [-1,1])for(let k=0;k<3;k++){
+    add('hips',plate(.065*b,.12,.025),k%2?trim:def.primaryColor,[sign*(.055+k*.052)*b,-.045,.14*b],[.15,sign*.12,0]);
+  }
+  if(def.visorStyle==='hood'){
+    // Mystic crown and high, split collar; no flexible cape that clips legs.
+    add('head',new THREE.TorusGeometry(.144,.018,12,32),trim,[0,.205,0],[Math.PI/2,0,0]);
+    for(const sign of [-1,1]) add('chest',plate(.07,.16,.045),trim,[sign*.19*b,.213,-.065],[.12,0,sign*.35]);
+  }
+  if(def.visorStyle==='horns'){
+    for(const sign of [-1,1])add('head',new THREE.ConeGeometry(.043,.19,16),trim,[sign*.128,.29,-.015],[.18,0,-sign*.38]);
+  }
+
+  }
+
   const geometry = buildSkinnedBodyGeometry(parts, boneWorldPositions);
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -487,7 +563,7 @@ export async function createPresetVrmBuffer(presetId: VrmPresetId): Promise<Arra
   geometry.dispose();
   material.dispose();
 
-  return injectVrm1ExtensionIntoGlb(glbBuffer, def);
+  return injectVrm1ExtensionIntoGlb(glbBuffer, def, armored);
 }
 
 /**
@@ -497,6 +573,7 @@ export async function createPresetVrmBuffer(presetId: VrmPresetId): Promise<Arra
 function injectVrm1ExtensionIntoGlb(
   glb: ArrayBuffer,
   def: VrmPresetDef,
+  armored: boolean,
 ): ArrayBuffer {
   const view = new DataView(glb);
   if (view.getUint32(0, true) !== 0x46546c67) {
@@ -540,6 +617,7 @@ function injectVrm1ExtensionIntoGlb(
       authors: ['PalmStrike Studio'],
       licenseUrl: 'https://vrm.dev/licenses/1.0/',
       avatarPermission: 'everyone',
+      ...(armored ? {allowExcessivelyViolentUsage: true, commercialUsage: 'corporation', creditNotation: 'unnecessary'} : {}),
       allowRedistribution: true,
       modification: 'allowModificationRedistribution',
     },

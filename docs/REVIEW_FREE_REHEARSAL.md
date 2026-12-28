@@ -13,16 +13,15 @@ PALMSTRIKE_HAND_AI_OFFLINE=1 VITE_ARENA_URL=same-origin bun run build:rehearsal
 NODE_ENV=production PALMSTRIKE_REHEARSAL=1 PORT=4173 bun server.ts
 ```
 
-This separate local-only output is `dist-rehearsal/`, not `dist/`. It uses
-original procedural fighters, all five arenas and Training Village, local
+This separate local-only output is `dist-rehearsal/`, not `dist/`. It uses two generated project-original armored VRM 1.0 fighters, Ronin Zero and Arcane Shade (with the lightweight procedural fighters as fallback), all five arenas and Training Village, local
 MediaPipe, the same match server and all normal gameplay. Custom authorized
 VRMs can still be loaded locally by the player. The bundled model catalog,
-automatic defaults and bundled replay lookup omit the four held assets.
+automatic defaults and bundled replay lookup omit the four held assets and use only the exact generated original models.
 A recorded replay requiring an unavailable model cannot claim exact identity.
 
 Vite disables its normal public directory copy and emits only documented,
 hash-checked public assets plus freshly generated credits. The output
-checker rejects held file digests even if renamed, VRM files, unknown public
+checker rejects held file digests even if renamed, VRM files outside the two pinned original paths, unknown public
 paths, missing/changed original assets and stale credits. The hand-tracker
 inventory and bundle limits are still verified. The local server returns
 404 for /vrm in rehearsal mode.
@@ -37,3 +36,9 @@ from the creator under the required commercial, combat, and redistribution
 permissions, confirm matching SHA-256, record the exact source and licensing
 evidence, then update its manifest review status. The current files remain
 unchanged and private in the meantime.
+
+## Original champion alternative (Dec 29)
+
+The existing visual models are preserved privately; source research reconfirmed the three creator pages but Retro 26 and exact original file matches are still unverified. The separate rehearsal now builds two original layered armor fighters from src/vrmPresets.ts, with 14,476 and 15,396 triangles, a single skinned primitive each, and no external textures. The locked Three.js exporter deterministically generates 2.70 and 2.87 MB VRM files. The catalog pins exact SHA-256; build-time checks reject changed bytes rather than silently replacing replay identities. No generated binaries are committed. The original armor is a stylized alternative, not a claim of equivalent detail to the existing anime rigs.
+
+When an independently obtained creator file is available, run node scripts/compare-vrm-source.mjs dress-style.vrm /path/to/independent-download.vrm (use the matching held filename for the other characters). It reports exact byte identity and embedded permissions without changing release status. The repository file itself is rejected as input; a matching copy still requires a credible source record.
