@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {CinematicImpactPool, type ImpactEvent} from './game/cinematicImpact.ts';
+import type { GamePackId } from './platform/gamePack.ts';
 import type { FinisherBranchId } from './types.ts';
 
 type ParticleMode = 'burst' | 'vortex' | 'pillar';
@@ -35,6 +37,7 @@ const MAX_RINGS = 18;
 
 export class CombatParticles {
   public readonly group = new THREE.Group();
+  private readonly cinematic = new CinematicImpactPool();
   private readonly instanced: THREE.InstancedMesh<
     THREE.OctahedronGeometry,
     THREE.MeshBasicMaterial
@@ -54,6 +57,8 @@ export class CombatParticles {
     });
     this.instanced = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
     this.instanced.frustumCulled = false;
+    this.instanced.count=0;
+    this.instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.push({
@@ -78,7 +83,7 @@ export class CombatParticles {
     if (this.instanced.instanceColor) {
       this.instanced.instanceColor.needsUpdate = true;
     }
-    this.group.add(this.instanced);
+    this.group.add(this.instanced, this.cinematic.group);
 
     const ringGeo = new THREE.RingGeometry(0.24, 0.34, 32);
     for (let i = 0; i < MAX_RINGS; i++) {
@@ -103,6 +108,11 @@ export class CombatParticles {
         tiltZ: 0,
       });
     }
+  }
+
+  public spawnCinematicImpact(event: ImpactEvent, origin: THREE.Vector3, pack: GamePackId,
+    dark: boolean, color?: number): void {
+    this.cinematic.spawn(event, origin, pack, dark, color);
   }
 
   public spawnBurst(
@@ -343,7 +353,9 @@ export class CombatParticles {
   }
 
   public update(dt: number, cameraPos?: THREE.Vector3): void {
+    this.cinematic.update(dt, cameraPos);
     let anyDirty = false;
+    let lastActive = -1;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
@@ -354,6 +366,7 @@ export class CombatParticles {
         anyDirty = true;
         continue;
       }
+      lastActive = i;
       const ratio = 1 - p.life / p.maxLife;
       if (p.mode === 'vortex') {
         this._vortexOffset.subVectors(p.pos, p.vortexCenter);
@@ -393,6 +406,7 @@ export class CombatParticles {
       this.instanced.setMatrixAt(i, this.dummy.matrix);
       anyDirty = true;
     }
+    this.instanced.count=lastActive+1;
     if (anyDirty) {
       this.instanced.instanceMatrix.needsUpdate = true;
     }
@@ -424,7 +438,20 @@ export class CombatParticles {
     }
   }
 
+  public clear(): void {
+    this.cinematic.clear();
+    for(let i=0;i<MAX_PARTICLES;i++) {
+      this.particles[i].active=false;
+      this.instanced.setMatrixAt(i,this.zeroMatrix);
+    }
+    this.instanced.count=0;
+    this.instanced.instanceMatrix.needsUpdate=true;
+    for(const ring of this.rings){ring.mesh.visible=false;ring.delay=0;}
+  }
+
   public dispose(): void {
+    this.cinematic.dispose();
+    this.instanced.dispose();
     this.instanced.geometry.dispose();
     this.instanced.material.dispose();
     for (const r of this.rings) {

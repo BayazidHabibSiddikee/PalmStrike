@@ -98,5 +98,52 @@ scene.render.resolution_x=900;scene.render.resolution_y=560;scene.render.resolut
 scene.view_settings.view_transform="AgX";scene.view_settings.exposure=.45
 scene.render.image_settings.file_format="PNG"
 bpy.ops.object.camera_add(location=(7.7,-10.5,3.5));cam=bpy.context.object;cam.data.lens=29;aim(cam,(0,5,2));scene.camera=cam
+# Optional runtime effect fixture. In Blender we use transparent emissive
+# surfaces instead of WebGL additive blend, so this is art review only.
+impact_file=os.environ.get("PALMSTRIKE_IMPACT_JSON")
+if impact_file:
+    d=json.loads(pathlib.Path(impact_file).read_text())
+    convert=Matrix(((1,0,0,0),(0,0,-1,0),(0,1,0,0),(0,0,0,1)))
+    def convert_matrix(values):
+        m=Matrix(tuple(tuple(values[col*4+row] for col in range(4)) for row in range(4)))
+        return convert @ m @ convert.inverted()
+    def fx_material(name,color,alpha=None,opacity=1.0):
+        mat=bpy.data.materials.new(name);mat.use_nodes=True
+        nodes=mat.node_tree.nodes;nodes.clear();links=mat.node_tree.links
+        out=nodes.new("ShaderNodeOutputMaterial")
+        emission=nodes.new("ShaderNodeEmission")
+        emission.inputs["Color"].default_value=(*color,1)
+        emission.inputs["Strength"].default_value=3.8
+        if alpha:
+            img=alpha;tex=nodes.new("ShaderNodeTexImage");tex.image=img
+            trans=nodes.new("ShaderNodeBsdfTransparent");mix=nodes.new("ShaderNodeMixShader")
+            mul=nodes.new("ShaderNodeMath");mul.operation="MULTIPLY";mul.inputs[1].default_value=opacity
+            links.new(tex.outputs["Alpha"],mul.inputs[0]);links.new(mul.outputs[0],mix.inputs[0])
+            links.new(trans.outputs[0],mix.inputs[1]);links.new(emission.outputs[0],mix.inputs[2]);links.new(mix.outputs[0],out.inputs[0])
+        else:links.new(emission.outputs[0],out.inputs[0])
+        return mat
+    for i,plane in enumerate(d["planes"]):
+        img=bpy.data.images.new("Runtime impact alpha "+str(i),width=plane["width"],height=plane["height"],alpha=True)
+        img.colorspace_settings.name="Non-Color"
+        rgba=[v for alpha in plane["alpha"] for v in (1,1,1,alpha/255)]
+        img.pixels.foreach_set(rgba)
+        mesh=bpy.data.meshes.new("Runtime impact plane")
+        mesh.from_pydata([(-1,0,-1),(1,0,-1),(1,0,1),(-1,0,1)],[],[(0,1,2,3)]);mesh.update()
+        uv=mesh.uv_layers.new()
+        for j,coord in enumerate(((0,0),(1,0),(1,1),(0,1))):uv.data[j].uv=coord
+        mesh.materials.append(fx_material("Runtime flare "+str(i),plane["color"],img,plane["opacity"]))
+        obj=bpy.data.objects.new("Runtime billboard "+str(i),mesh);scene.collection.objects.link(obj)
+        obj.matrix_world=convert_matrix(plane["matrix"])
+    coords=d["sparkGeometry"]["positions"];verts=[(coords[k],-coords[k+2],coords[k+1]) for k in range(0,len(coords),3)]
+    indices=d["sparkGeometry"]["indices"] or list(range(len(verts)))
+    faces=[tuple(indices[k:k+3]) for k in range(0,len(indices),3)]
+    sparkmesh=bpy.data.meshes.new("Runtime spark octahedron");sparkmesh.from_pydata(verts,[],faces);sparkmesh.update()
+    for i,sp in enumerate(d["sparks"]):
+        mesh=sparkmesh.copy();mesh.materials.append(fx_material("Runtime spark material "+str(i),sp["color"]))
+        obj=bpy.data.objects.new("Runtime spark "+str(i),mesh);scene.collection.objects.link(obj);obj.matrix_world=convert_matrix(sp["matrix"])
+    lp=d["light"]["position"];bpy.ops.object.light_add(type="POINT",location=(lp[0],-lp[2],lp[1]))
+    light=bpy.context.object;light.data.color=d["light"]["color"];light.data.energy=d["light"]["intensity"]*12;light.data.shadow_soft_size=.4
+    cp=d["camera"];cam.location=(cp[0],-cp[2],cp[1]);aim(cam,(0,0,1.0));cam.data.lens=42
+    print("Imported runtime effect",len(d["planes"]),"planes,",len(d["sparks"]),"sparks",flush=True)
 scene.render.filepath=os.environ.get("PALMSTRIKE_ART_PREVIEW","/tmp/obsidian-courtyard-review.png")
 bpy.ops.render.render(write_still=True)

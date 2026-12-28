@@ -5188,3 +5188,37 @@ canvas {
     bottom: max(96px, calc(env(safe-area-inset-bottom) + 84px));
   }
 }
+
+/* Replay-only clean frame for manual capture. The keyboard always restores
+   controls; on touch devices the explicit restore button stays visible. */
+.ps-replay-top-actions {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:6px;
+}
+.ps-capture-view > :not(.ps-capture-return) {
+  display:none !important;
+}
+.ps-capture-return {
+  position:absolute;
+  top:16px;
+  right:16px;
+  pointer-events:auto;
+  padding:11px 15px;
+  color:#f7e9dc;
+  background:rgba(16,12,18,.92);
+  border:1px solid rgba(255,255,255,.35);
+  border-radius:8px;
+  opacity:0;
+  cursor:pointer;
+  transition:opacity .15s;
+  z-index:80;
+}
+.ps-capture-return:hover,
+.ps-capture-return:focus-visible {
+  opacity:1;
+}
+@media (hover:none), (pointer:coarse) {
+  .ps-capture-return { opacity:1; }
+}

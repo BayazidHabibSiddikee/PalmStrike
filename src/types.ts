@@ -265,6 +265,7 @@ export interface ReplayHudState {
   replayId: string;
   title: string;
   playing: boolean;
+  cleanView: boolean;
   currentTime: number;
   duration: number;
   speed: number;

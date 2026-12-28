@@ -31,6 +31,8 @@ import { RoomVoiceChat } from './voiceChat.ts';
 import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
+import type { ImpactEvent } from './game/cinematicImpact.ts';
+import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum } from './game/renderer.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
@@ -267,6 +269,7 @@ class PalmStrikeScript extends xb.Script {
   private replayReturnArenaId: ArenaId = ArenaId.TRAINING_VILLAGE;
   private replayTime = 0;
   private replayPlaying = true;
+  private readonly replayCapture = new ReplayCaptureMode();
   private replaySpeed = 1;
   private replayCameraAngle: ReplayCameraAngle = 'director';
   private replayLastFrameIdx = -1;
@@ -879,6 +882,10 @@ class PalmStrikeScript extends xb.Script {
         this.replayDirectorTimer = 0;
         this.pushHud();
       },
+      onReplayCaptureToggle: () => {
+        this.replayCapture.toggle(this.phase === GamePhase.REPLAY);
+        this.pushHud();
+      },
       onReplayExit: () => {
         this.exitReplayPlayback();
       },
@@ -914,6 +921,8 @@ class PalmStrikeScript extends xb.Script {
 
   // XR Pinch parity for desktop click or headset pinch
   private loadArena(id: ArenaId): void {
+    this.particles?.clear();
+    this.packVfx?.clear();
     this.arenaSky?.clear();
     if (this.arena) {
       this.remove(this.arena.group);
@@ -1393,6 +1402,7 @@ class PalmStrikeScript extends xb.Script {
     this.customProgressSnap = null;
     this.customSeqTimeoutTimer = 0;
     this.packVfx?.clear();
+    this.particles?.clear();
     this.ai.reset(ARENAS[this.arenaId].difficulty, preserveAiRead);
     this.resetPositions();
   }
@@ -1509,7 +1519,11 @@ class PalmStrikeScript extends xb.Script {
     // Keyboard shortcuts only navigate the replay and pause UI; they never control a fighter.
     if (this.phase === GamePhase.REPLAY) {
       if (code === 'Escape') {
-        this.exitReplayPlayback();
+        if (this.replayCapture.restore()) this.pushHud();
+        else this.exitReplayPlayback();
+      } else if (code === 'KeyH' && !e.repeat) {
+        this.replayCapture.toggle(true);
+        this.pushHud();
       } else if (code === 'Space') {
         e.preventDefault();
         if (this.activeReplay && this.replayTime >= this.activeReplay.durationSec - 0.02 && !this.replayPlaying) {
@@ -2058,6 +2072,11 @@ class PalmStrikeScript extends xb.Script {
     this.applyDirectSpecialHit(18, ability.name, ability.colorHex, this.enemyPos.clone().setY(1.25), true);
   }
 
+  private cinematicImpact(event: ImpactEvent, pos: THREE.Vector3, color?: number,
+    pack: GamePackId = this.gamePack): void {
+    this.particles.spawnCinematicImpact(event, pos, pack, this.arenaId === ArenaId.DARK_ARENA, color);
+  }
+
   private applyDirectSpecialHit(
     rawDamage: number,
     label: string,
@@ -2085,6 +2104,7 @@ class PalmStrikeScript extends xb.Script {
       if (this.mode === 'solo' || this.mode === 'arcade') this.ai.forceHitstun(0.32);
     }
     this.sound.playPackStrike(this.gamePack, 'heavy', this.comboCount, 0);
+    this.cinematicImpact(isBreak ? 'break' : 'finisher', impactPos, colorHex);
     this.particles.spawnBurst(impactPos, colorHex, 20, 4.8, 1.15);
     this.particles.spawnRing(impactPos, colorHex, 3.8);
     this.spawnWorldPopup(impactPos, `-${dmg}`, isBreak ? 'break' : 'finisher', label);
@@ -2123,7 +2143,7 @@ class PalmStrikeScript extends xb.Script {
           owner: 'p1',
           origin: offsetOrigin,
           speed: move === MoveType.SPECIAL ? 12.2 : move === MoveType.HEAVY_STRIKE ? 9.2 : 11.0,
-          colorHex: move === MoveType.SPECIAL ? 0xfff0b3 : pack.accentHex,
+          colorHex: this.arenaId === ArenaId.DARK_ARENA ? 0xff3150 : move === MoveType.SPECIAL ? 0xfff0b3 : pack.accentHex,
           scale: move === MoveType.SPECIAL ? 1.35 : move === MoveType.HEAVY_STRIKE ? 1.2 : 0.95,
           onImpact: (hitPos) => {
             this.resolvePlayerStrikeImpact(move, isFinisher, hitPos, branch);
@@ -2188,6 +2208,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerMove = MoveType.NONE;
       this.sound.playParry(0.25);
       this.camZoomBoost = Math.max(this.camZoomBoost, 5.2);
+      this.cinematicImpact('parry', impactPos);
       this.particles.spawnBurst(impactPos, 0xfff0b3, 18, 4.4, 1.0);
       this.particles.spawnRing(impactPos, 0xfff0b3, 3.4);
       this.spawnWorldPopup(impactPos, 'PARRY!', 'parry', 'COUNTER!');
@@ -2221,6 +2242,7 @@ class PalmStrikeScript extends xb.Script {
         if (this.mode === 'solo' || this.mode === 'arcade') this.ai.forceHitstun(0.9);
         this.sound.playGuardBreak();
         this.camZoomBoost = Math.max(this.camZoomBoost, 6.2);
+        this.cinematicImpact('break', impactPos);
         this.particles.spawnBurst(impactPos, 0xff8f3a, 24, 5.2, 1.2);
         this.particles.spawnRing(impactPos, 0xff8f3a, 4.2);
         this.spawnWorldPopup(impactPos, 'CRUSH!', 'break', 'GUARD CRUSH');
@@ -2246,6 +2268,7 @@ class PalmStrikeScript extends xb.Script {
             ? 0.25
             : 0;
       this.sound.playBlock(isStrongBlock, blockPan);
+      this.cinematicImpact('block', impactPos);
       this.particles.spawnBurst(impactPos, 0x70d0ff, 12, 3.4, 0.85);
       this.particles.spawnRing(impactPos, 0x70d0ff, 2.2);
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.06);
@@ -2432,6 +2455,7 @@ class PalmStrikeScript extends xb.Script {
           : strikeMove === MoveType.SPECIAL
             ? style.auraColor
             : 0xffbe55;
+    this.cinematicImpact(hitKind, impactPos, burstColor);
     if (!isFinisher) {
       this.particles.spawnBurst(
         impactPos,
@@ -2541,6 +2565,7 @@ class PalmStrikeScript extends xb.Script {
       this.hitstopTimer = 0.065;
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
       this.camZoomBoost = Math.max(this.camZoomBoost, 5.4);
+      this.cinematicImpact('parry', impactPos);
       this.particles.spawnBurst(impactPos, 0xfff0b3, 22, 4.8, 1.1);
       this.particles.spawnRing(impactPos, 0xfff0b3, 3.8);
       this.spawnWorldPopup(impactPos, 'PARRY!', 'parry', 'COUNTER!');
@@ -2579,6 +2604,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerHeldStrongGuard = false;
         this.playerDamageFlash = Math.max(this.playerDamageFlash, 0.55);
         this.sound.playGuardBreak();
+        this.cinematicImpact('break', impactPos);
         this.particles.spawnBurst(impactPos, 0xff8f3a, 20, 4.8, 1.1);
         this.spawnWorldPopup(impactPos, 'CRUSH!', 'break', 'GUARD CRUSH');
         this.triggerCallout('YOUR GUARD SHATTERED!');
@@ -2593,6 +2619,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerChi + (isStrong ? 14 : 9) * style.chiGainMult * statBoost.chiMult,
       );
       this.sound.playBlock(isStrong, 0);
+      this.cinematicImpact('block', impactPos);
       this.particles.spawnBurst(impactPos, isStrong ? 0xf7dc9b : 0x5fb8ff, 14, 3.6, 0.9);
       this.particles.spawnRing(impactPos, isStrong ? 0xf7dc9b : 0x5fb8ff, 2.4);
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.06);
@@ -2672,7 +2699,7 @@ class PalmStrikeScript extends xb.Script {
         isP2Finisher ? 'FINISHER!' : undefined,
       );
       this.replayRecorder.pushEvent({
-        kind: isP2Finisher ? 'finisher' : isCrit ? 'crit' : 'enemy',
+        kind: isP2Finisher ? 'finisher' : isCrit || move === MoveType.SPECIAL || move === MoveType.HEAVY_STRIKE ? 'crit' : 'enemy',
         x: impactPos.x,
         y: impactPos.y,
         z: impactPos.z,
@@ -2682,6 +2709,9 @@ class PalmStrikeScript extends xb.Script {
         pan: enemyPan,
       });
     }
+    this.cinematicImpact(guardBroken ? 'break' : isP2Finisher ? 'finisher' :
+      isCrit || move === MoveType.SPECIAL || move === MoveType.HEAVY_STRIKE ? 'crit' : 'enemy',
+      impactPos, 0xff5a3c);
     this.particles.spawnBurst(impactPos, 0xff5a3c, 16, 4.4, 1.0);
 
     if (this.phase === GamePhase.PLAYING && this.mode !== 'daily' && this.playerHp <= 0) {
@@ -2694,6 +2724,7 @@ class PalmStrikeScript extends xb.Script {
     this.enemyTelegraphKind = 'none';
     this.camZoomBoost = Math.max(this.camZoomBoost, 8.0);
     const koPos = winner === 'p1' ? this.enemyPos : this.playerPos;
+    this.cinematicImpact('ko', this._scratchA.copy(koPos).setY(1.25), 0xffd166);
     this.replayRecorder.pushEvent({
       kind: 'ko',
       x: koPos.x,
@@ -2963,6 +2994,7 @@ class PalmStrikeScript extends xb.Script {
     const srv = this.authClient.getSnapshot();
     for (const ev of events) {
       this._scratchA.set(ev.x, 1.32, ev.z);
+      this.cinematicImpact(ev.kind, this._scratchA, GAME_PACKS[srv.gamePack]?.accentHex, srv.gamePack);
       const popupKind: FloatingPopupEvent['kind'] =
         ev.kind === 'ko'
           ? 'finisher'
@@ -3646,7 +3678,8 @@ class PalmStrikeScript extends xb.Script {
         this.sound.setAmbianceIntensity('boss');
         this.sound.playBossSurge();
         this.triggerCallout('PHASE 2 · OBSIDIAN RAGE!');
-        this.particles.spawnRing(this._scratchA.copy(this.enemyPos).setY(1.2), 0xff4a2a, 6.2);
+        this.cinematicImpact('boss_surge', this._scratchA.copy(this.enemyPos).setY(1.2), 0xff4a2a);
+        this.particles.spawnRing(this._scratchA, 0xff4a2a, 6.2);
         this.particles.spawnBurst(this._scratchA, 0xff6a2a, 34, 6.0, 1.4);
         this.replayRecorder.pushEvent({
           kind: 'boss_surge',
@@ -3821,8 +3854,11 @@ class PalmStrikeScript extends xb.Script {
         ? this.phase
         : GamePhase.TITLE;
     this.replayReturnArenaId = this.arenaId;
+    this.particles.clear();
+    this.packVfx.clear();
     this.activeReplay = replay;
     this.replayTime = 0;
+    this.replayCapture.restore();
     this.replayPlaying = true;
     this.replaySpeed = 1;
     this.replayCameraAngle = 'director';
@@ -3893,6 +3929,7 @@ class PalmStrikeScript extends xb.Script {
 
   private seekReplay(timeSec: number): void {
     if (!this.activeReplay || this.phase !== GamePhase.REPLAY) return;
+    this.particles.clear();
     this.replayTime = Math.max(0, Math.min(this.activeReplay.durationSec, timeSec));
     const sampled = sampleReplayAt(this.activeReplay, this.replayTime);
     this.replayLastFrameIdx = sampled.index;
@@ -3902,6 +3939,8 @@ class PalmStrikeScript extends xb.Script {
 
   private exitReplayPlayback(): void {
     if (this.phase !== GamePhase.REPLAY) return;
+    this.particles.clear();
+    this.replayCapture.restore();
     this.activeReplay = null;
     this.replayMarkers = [];
     this.sound.setAmbianceIntensity('calm');
@@ -3918,6 +3957,7 @@ class PalmStrikeScript extends xb.Script {
 
   private triggerReplayEvent(ev: ReplayEvent): void {
     this._scratchA.set(ev.x, ev.y, ev.z);
+    this.cinematicImpact(ev.kind, this._scratchA, ev.color, this.activeReplay?.gamePack ?? this.gamePack);
     if (ev.kind === 'gong') {
       this.sound.playGong(true);
       if (ev.callout) this.triggerCallout(ev.callout);
@@ -4409,6 +4449,7 @@ class PalmStrikeScript extends xb.Script {
             replayId: this.activeReplay.id,
             title: `${this.activeReplay.playerName} vs ${this.activeReplay.opponentName} · ${this.activeReplay.playerRounds}-${this.activeReplay.enemyRounds}`,
             playing: this.replayPlaying,
+            cleanView: this.replayCapture.active,
             currentTime: this.replayTime,
             duration: this.activeReplay.durationSec,
             speed: this.replaySpeed,

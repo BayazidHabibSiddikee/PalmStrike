@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CombatParticles } from './particles.ts';
+import { makeCrescentGeometry, createArcaneGlowTexture } from './game/cinematicImpact.ts';
 
 export interface ProjectileLaunchOpts {
   owner: 'p1' | 'p2';
@@ -15,6 +16,7 @@ interface PooledProjectile {
   coreMat: THREE.MeshBasicMaterial;
   haloMat: THREE.MeshBasicMaterial;
   halo: THREE.Mesh;
+  glow: THREE.Sprite;
   active: boolean;
   owner: 'p1' | 'p2';
   speed: number;
@@ -26,7 +28,7 @@ interface PooledProjectile {
 }
 
 interface PooledSlashArc {
-  mesh: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   active: boolean;
   life: number;
   maxLife: number;
@@ -43,13 +45,14 @@ export class PackVfxEngine {
   private readonly slashes: PooledSlashArc[] = [];
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
   private readonly ownedMats: THREE.Material[] = [];
+  private readonly glowTexture = createArcaneGlowTexture();
   private readonly _dir = new THREE.Vector3();
   private readonly _target = new THREE.Vector3();
 
   constructor() {
-    const coreGeo = new THREE.OctahedronGeometry(0.11, 1);
+    const coreGeo = new THREE.SphereGeometry(0.105, 12, 8);
     const haloGeo = new THREE.TorusGeometry(0.18, 0.022, 6, 18);
-    const slashGeo = new THREE.TorusGeometry(0.88, 0.042, 6, 22, Math.PI * 0.78);
+    const slashGeo = makeCrescentGeometry();
     this.ownedGeos.push(coreGeo, haloGeo, slashGeo);
 
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -58,14 +61,21 @@ export class PackVfxEngine {
       const haloMat = new THREE.MeshBasicMaterial({
         color: 0xc084fc,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
       });
-      this.ownedMats.push(coreMat, haloMat);
+      const glowMat = new THREE.SpriteMaterial({
+        map: this.glowTexture, color: 0xc084fc, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: .72,
+      });
+      const glow = new THREE.Sprite(glowMat);
+      glow.scale.set(.83,.83,1);
+      this.ownedMats.push(coreMat, haloMat, glowMat);
 
       const core = new THREE.Mesh(coreGeo, coreMat);
       const halo = new THREE.Mesh(haloGeo, haloMat);
       grp.add(core);
-      grp.add(halo);
+      grp.add(halo, glow);
       grp.visible = false;
       this.group.add(grp);
 
@@ -74,6 +84,7 @@ export class PackVfxEngine {
         coreMat,
         haloMat,
         halo,
+        glow,
         active: false,
         owner: 'p1',
         speed: 9.5,
@@ -92,6 +103,7 @@ export class PackVfxEngine {
         opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
+        vertexColors:true, blending:THREE.AdditiveBlending, toneMapped:false,
       });
       this.ownedMats.push(sMat);
       const mesh = new THREE.Mesh(slashGeo, sMat);
@@ -123,7 +135,11 @@ export class PackVfxEngine {
     slot.group.scale.setScalar(opts.scale ?? 1.0);
     slot.coreMat.color.setHex(0xffffff);
     slot.haloMat.color.setHex(opts.colorHex);
-    slot.haloMat.opacity = 0.9;
+    slot.haloMat.opacity = 0.78;
+    slot.halo.rotation.set(0,0,0);
+    slot.glow.material.color.setHex(opts.colorHex);
+    slot.glow.material.rotation=0;slot.glow.scale.set(.83,.83,1);
+    slot.glow.material.opacity=.72;
     slot.group.visible = true;
   }
 
@@ -195,6 +211,10 @@ export class PackVfxEngine {
       p.group.position.addScaledVector(this._dir, p.speed * dt);
       p.halo.rotation.z += dt * 11;
       p.halo.rotation.x += dt * 7;
+      const pulse=.88+.12*Math.sin(p.life*17);
+      p.glow.scale.set(.83*pulse,.83*pulse,1);
+      p.glow.material.rotation=p.life*2.8;
+      p.glow.material.opacity=.64+.08*pulse;
 
       p.trailTimer -= dt;
       if (p.trailTimer <= 0) {
@@ -223,5 +243,6 @@ export class PackVfxEngine {
     this.clear();
     for (const g of this.ownedGeos) g.dispose();
     for (const m of this.ownedMats) m.dispose();
+    this.glowTexture.dispose();
   }
 }

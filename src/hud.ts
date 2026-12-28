@@ -99,6 +99,7 @@ export interface HudCallbacks {
   onReplaySpeed: (speed: number) => void;
   onReplayCameraAngle: (angle: ReplayCameraAngle) => void;
   onReplayExit: () => void;
+  onReplayCaptureToggle: () => void;
 }
 
 type CalWizardPhase = 'idle' | 'fist' | 'punch' | 'done';
@@ -796,7 +797,10 @@ export class GameHUD {
             <span class="ps-replay-title" id="ps-rep-bar-title">Challenger vs Ren</span>
             <span class="ps-replay-shot" id="ps-rep-bar-shot">Director's Cut</span>
           </div>
-          <button class="ps-dock-btn" id="ps-rep-exit">Exit Replay (Esc)</button>
+          <div class="ps-replay-top-actions">
+            <button class="ps-dock-btn" id="ps-rep-clean" type="button">Clean view (H)</button>
+            <button class="ps-dock-btn" id="ps-rep-exit" type="button">Exit Replay (Esc)</button>
+          </div>
         </div>
         <div class="ps-replay-scrubber-row">
           <button class="ps-btn-secondary ps-rep-play-btn" id="ps-rep-play">Pause</button>
@@ -815,6 +819,7 @@ export class GameHUD {
           </div>
         </div>
       </div>
+      <button class="ps-capture-return hidden" id="ps-rep-return" type="button" aria-label="Show replay controls">Show controls (H / Esc)</button>
     `;
     this.root.appendChild(this.hudLayerEl);
 
@@ -864,6 +869,8 @@ export class GameHUD {
 
     this.replayPlayBtn.addEventListener('click', () => this.callbacks.onReplayTogglePlay());
     this.hudLayerEl.querySelector('#ps-rep-exit')!.addEventListener('click', () => this.callbacks.onReplayExit());
+    this.hudLayerEl.querySelector('#ps-rep-clean')!.addEventListener('click', () => this.callbacks.onReplayCaptureToggle());
+    this.hudLayerEl.querySelector('#ps-rep-return')!.addEventListener('click', () => this.callbacks.onReplayCaptureToggle());
     this.replaySeekEl.addEventListener('pointerdown', () => {
       this.replaySeeking = true;
     });
@@ -2103,6 +2110,9 @@ export class GameHUD {
     this.pipCardEl.classList.toggle('hidden', !this.pipVisible || isTitle || isReplay);
     this.dockAnchorEl.classList.toggle('hidden', isReplay);
     this.replayBarEl.classList.toggle('hidden', !isReplay || !snap.replayState);
+    const cleanView = isReplay && !!snap.replayState?.cleanView;
+    this.hudLayerEl.classList.toggle('ps-capture-view', cleanView);
+    this.hudLayerEl.querySelector('#ps-rep-return')!.classList.toggle('hidden', !cleanView);
     if (this.pipVisible) {
       this.pipStatusEl.textContent = snap.cameraStatus === 'loading' ? 'INITIALIZING' : 'TRACKING';
       this.pipHandsEl.textContent = `${snap.handsDetected} ${snap.handsDetected === 1 ? 'HAND' : 'HANDS'}`;

@@ -1,0 +1,121 @@
+import {test,expect} from 'bun:test';
+import * as THREE from 'three';
+import {CinematicImpactPool,impactProfile,impactSpritePixels,makeCrescentGeometry,MAX_IMPACT_SLOTS,MAX_SPARKS_PER_IMPACT} from '../src/game/cinematicImpact.ts';
+import {CombatParticles} from '../src/particles.ts';
+import {PackVfxEngine} from '../src/packVfx.ts';
+
+test('confirmed impacts retain distinct visual language; no effects for misses/cast-only events',()=>{
+  const c=impactProfile('crit','sorcery_clash',true)!;
+  expect(c.style).toBe('crimson');expect(c.color).toBe(0xff3150);
+  expect(impactProfile('crit','sorcery_clash',false)!.style).toBe('arcane');
+  expect(impactProfile('block','sorcery_clash',true)!.color).toBe(0x67bfff);
+  expect(impactProfile('parry','hand_combat',true)!.style).toBe('parry');
+  expect(impactProfile('finisher','hand_combat',false)!.sparks).toBeGreaterThan(impactProfile('hit','hand_combat',false)!.sparks);
+  expect(impactProfile('finisher','hand_combat',false)!.floor).toBe(true);
+  expect(impactProfile('hit','hand_combat',false)!.floor).toBe(false);
+  for(const event of ['slip','special','gong'] as const)expect(impactProfile(event,'sorcery_clash',true)).toBeNull();
+});
+
+test('three distinct original impact textures have transparent edges and structured alpha',()=>{
+  const arrays=['flare','wave','ground'].map(x=>impactSpritePixels(x as any,128));
+  for(const a of arrays){
+    expect(a.length).toBe(128*128*4);expect(a[3]).toBe(0);
+    expect(a[(127*128+127)*4+3]).toBe(0);
+    const alpha=a.filter((_,i)=>i%4===3);
+    expect(new Set(alpha).size).toBeGreaterThan(64);
+    expect(Math.max(...alpha)).toBeGreaterThan(80);
+  }
+  expect(arrays[0][(64*128+64)*4+3]).toBeGreaterThan(200);
+  expect(arrays[1][(64*128+64)*4+3]).toBeLessThan(10);
+  expect(arrays[0]).not.toEqual(arrays[1]);expect(arrays[1]).not.toEqual(arrays[2]);
+  expect(()=>impactSpritePixels('flare',1024)).toThrow();
+});
+
+test('pool is bounded, immediate visible at hitstop, and expires completely',()=>{
+  const vfx=new CinematicImpactPool(),a=new THREE.Vector3(0,1.3,0);
+  expect(vfx.streaks.count).toBe(0);
+  const children=vfx.group.children.length;
+  expect(vfx.spawn('slip',a,'hand_combat',false)).toBe(false);
+  expect(vfx.spawn('hit',new THREE.Vector3(NaN,1,0),'hand_combat',false)).toBe(false);
+  expect(vfx.spawn('boss_surge',a,'sorcery_clash',true)).toBe(true);
+  expect(vfx.streaks.count).toBe(16);expect(vfx.light.intensity).toBeGreaterThan(0);
+  expect(vfx.light.castShadow).toBe(false);
+  expect(vfx.group.children.filter(o=>(o as THREE.Mesh).isMesh&&o.visible).length).toBe(4);
+  for(let i=0;i<40;i++)vfx.spawn('finisher',a,'sorcery_clash',true);
+  expect(vfx.group.children.length).toBe(children);
+  expect(vfx.streaks.count).toBeLessThanOrEqual(MAX_IMPACT_SLOTS*MAX_SPARKS_PER_IMPACT);
+  const matrix=new THREE.Matrix4();
+  for(let i=0;i<vfx.streaks.count;i++){
+    vfx.streaks.getMatrixAt(i,matrix); expect(matrix.elements.every(Number.isFinite)).toBe(true);
+  }
+  vfx.update(.2,new THREE.Vector3(4,3,7));
+  expect(vfx.light.intensity).toBeLessThan(10);
+  vfx.update(1);expect(vfx.streaks.count).toBe(0);expect(vfx.light.intensity).toBe(0);
+  expect(vfx.group.children.filter(o=>(o as THREE.Mesh).isMesh&&o!==vfx.streaks&&o.visible).length).toBe(0);
+  vfx.dispose();
+  expect(vfx.spawn('hit',a,'hand_combat',false)).toBe(false);
+});
+
+test('world spark trajectories are independent of frame partition, and clear handles seeking',()=>{
+  const a=new CinematicImpactPool(),b=new CinematicImpactPool(),v=new THREE.Vector3(.3,1.2,-.2);
+  a.spawn('finisher',v,'sorcery_clash',true);b.spawn('finisher',v,'sorcery_clash',true);
+  a.update(.18);for(let i=0;i<9;i++)b.update(.02);
+  expect(a.streaks.count).toBe(b.streaks.count);
+  const m=new THREE.Matrix4(),n=new THREE.Matrix4();
+  for(let i=0;i<a.streaks.count;i++){
+    a.streaks.getMatrixAt(i,m);b.streaks.getMatrixAt(i,n);
+    for(let j=0;j<16;j++)expect(m.elements[j]).toBeCloseTo(n.elements[j],5);
+  }
+  b.clear();expect(b.streaks.count).toBe(0);expect(b.light.intensity).toBe(0);
+  a.dispose();b.dispose();
+});
+
+test('energy crescent uses tapered vertex alpha, finite indexed geometry and shared texture pool',()=>{
+  const g=makeCrescentGeometry();const p=g.getAttribute('position'),c=g.getAttribute('color');
+  expect(p.count).toBe(164);expect(c.itemSize).toBe(4);expect(g.index!.count).toBe(720);
+  expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
+  expect(c.getW(0)).toBe(0);expect(c.getW(c.count-1)).toBe(0);
+  expect(c.getW(20*4+1)).toBeGreaterThan(.8);expect(c.getW(20*4)).toBe(0);
+  g.dispose();
+});
+
+test('arcane presentation still hits once, clears callbacks and disposes sprite texture',()=>{
+  const p=new PackVfxEngine(),particles=new CombatParticles();
+  const start=new THREE.Vector3(0,1.24,0),target=new THREE.Vector3(0,0,-2);
+  let hits=0;
+  p.launchProjectile({owner:'p1',origin:start,speed:9.5,colorHex:0xc084fc,onImpact:()=>hits++});
+  p.spawnSlashArc(start,0,0,0x80d8ff);
+  const projectile=p.group.children.find(c=>c.isGroup&&c.visible)!;
+  expect(projectile.children.some(c=>(c as THREE.Sprite).isSprite)).toBe(true);
+  const sprite=projectile.children.find(c=>(c as THREE.Sprite).isSprite) as THREE.Sprite;
+  let disposed=0;sprite.material.map!.addEventListener('dispose',()=>disposed++);
+  for(let i=0;i<40;i++)p.update(.016,start,target,particles);
+  expect(hits).toBe(1);expect(projectile.visible).toBe(false);
+  p.launchProjectile({owner:'p1',origin:start,speed:9.5,colorHex:0xff3150,onImpact:()=>hits++});
+  p.clear();for(let i=0;i<40;i++)p.update(.016,start,target,particles);expect(hits).toBe(1);
+  p.dispose();particles.dispose();expect(disposed).toBe(1);
+});
+
+test('actual CombatParticles integration clears both legacy and cinematic pools',()=>{
+  const p=new CombatParticles(),origin=new THREE.Vector3(0,1.25,0);
+  const streaks=p.group.getObjectByName('Cinematic impact effects')!.children.find(o=>(o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+  const legacy=p.group.children.find(o=>(o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+  expect(legacy.count).toBe(0);
+  p.spawnBurst(origin,0xff6600,10);p.spawnCinematicImpact('finisher',origin,'hand_combat',true);
+  p.update(.05);expect(streaks.count).toBe(16);expect(legacy.count).toBe(10);
+  p.clear();expect(legacy.count).toBe(0);expect(streaks.count).toBe(0);
+  p.update(1);expect(streaks.count).toBe(0);expect(legacy.count).toBe(0);p.dispose();
+});
+
+import {ReplayCaptureMode} from '../src/game/replayCapture.ts';
+test('clean replay capture is opt-in and first Escape restores controls',()=>{
+  const mode=new ReplayCaptureMode();
+  expect(mode.active).toBe(false);
+  expect(mode.toggle(false)).toBe(false);
+  expect(mode.toggle(true)).toBe(true);
+  expect(mode.restore()).toBe(true);expect(mode.active).toBe(false);
+  expect(mode.restore()).toBe(false);
+  expect(mode.toggle(true)).toBe(true);
+  expect(mode.toggle(true)).toBe(false);
+  expect(mode.toggle(true)).toBe(true);expect(mode.toggle(false)).toBe(false);
+});
