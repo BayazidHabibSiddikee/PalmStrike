@@ -623,6 +623,7 @@ export class GameHUD {
         </div>
         <div class="ps-pack-card-weapon">${def.weaponLabel}</div>
         <div class="ps-pack-card-mech">${def.signatureMechanic}</div>
+        ${pId==='sorcery_clash' ? '<div class="ps-pack-card-weapon">Ember Bolt · Arcane Lance · Rune Shatter · Astral Nova</div>' : ''}
       `;
       card.addEventListener('click', () => this.callbacks.onSelectGamePack(pId));
       packGrid.appendChild(card);
@@ -782,6 +783,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
+        <div class="ps-vrm-meta hidden" id="ps-spell-heavy-hint">Both fists thrust together · Rune Shatter</div>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -2597,6 +2599,14 @@ export class GameHUD {
 
     // Training checklist
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING || !!snap.manualPractice);
+    if(snap.phase===GamePhase.TRAINING){
+      const magic=snap.gamePack==='sorcery_clash';
+      this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.classList.toggle('hidden',!magic);
+      for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Both fists raised · Astral Nova':'Both fists raised · Special']]){
+        const item=this.trainingCardEl.querySelector<HTMLElement>('[data-drill="'+drill+'"] span');
+        if(item&&item.textContent!==label)item.textContent=label;
+      }
+    }
     if (snap.phase === GamePhase.TRAINING) {
       const checks: Array<[keyof typeof snap.training, string]> = [
         ['leftPunch', 'leftPunch'],

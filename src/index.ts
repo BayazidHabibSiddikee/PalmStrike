@@ -34,6 +34,7 @@ import { CombatParticles } from './particles.ts';
 import type { ImpactEvent } from './game/cinematicImpact.ts';
 import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
+import { isSpellMove, spellColor } from './game/spellArt.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum, applyGraphicsBudget } from './game/renderer.ts';
 import { graphicsBudget, normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
@@ -2248,6 +2249,7 @@ class PalmStrikeScript extends xb.Script {
           origin: launchPos,
           speed: spd,
           colorHex: ability.colorHex,
+          spell: MoveType.SPECIAL, dark: this.arenaId === ArenaId.DARK_ARENA,
           scale: 1.05,
           onImpact: (hitPos) => {
             this.applyDirectSpecialHit(10, ability.name, ability.colorHex, hitPos, false);
@@ -2345,7 +2347,7 @@ class PalmStrikeScript extends xb.Script {
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
 
-    if (pack.projectileMode && move !== MoveType.NONE) {
+    if (pack.projectileMode && isSpellMove(move)) {
       const handSide = move === MoveType.LEFT_PUNCH ? 'left' : 'right';
       const origin = this.playerRig.getGloveWorldPosition(handSide, new THREE.Vector3());
       const launchCount = move === MoveType.SPECIAL ? 2 : 1;
@@ -2358,7 +2360,8 @@ class PalmStrikeScript extends xb.Script {
           owner: 'p1',
           origin: offsetOrigin,
           speed: move === MoveType.SPECIAL ? 12.2 : move === MoveType.HEAVY_STRIKE ? 9.2 : 11.0,
-          colorHex: this.arenaId === ArenaId.DARK_ARENA ? 0xff3150 : move === MoveType.SPECIAL ? 0xfff0b3 : pack.accentHex,
+          spell: move, dark: this.arenaId === ArenaId.DARK_ARENA,
+          colorHex: spellColor(move, this.arenaId === ArenaId.DARK_ARENA),
           scale: move === MoveType.SPECIAL ? 1.35 : move === MoveType.HEAVY_STRIKE ? 1.2 : 0.95,
           onImpact: (hitPos) => {
             this.resolvePlayerStrikeImpact(move, isFinisher, hitPos, branch);
@@ -2379,7 +2382,7 @@ class PalmStrikeScript extends xb.Script {
     impactOverride?: THREE.Vector3,
     branch: FinisherBranchId = 'none',
   ): void {
-    if (strikeMove === MoveType.NONE) return;
+    if (strikeMove === MoveType.NONE || (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING)) return;
     const data = MOVE_DATA[strikeMove];
     const pack = GAME_PACKS[this.gamePack];
     const style = STYLES[this.styleId];
@@ -2730,14 +2733,26 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private resolveEnemyAttack(move: MoveType, isP2Finisher = false): void {
+  private resolveEnemyAttack(move: MoveType, isP2Finisher = false, spellImpact?: THREE.Vector3): void {
     if (this.mode === 'online' && this.net.role === 'guest') return;
+    if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING) return;
     const dist = this.playerPos.distanceTo(this.enemyPos);
     const data = MOVE_DATA[move];
-    if (dist > data.range + 0.4) return;
+    const pack = GAME_PACKS[this.gamePack];
+    if (!spellImpact && pack.projectileMode && isSpellMove(move)) {
+      if (dist > data.range * pack.rangeMult + .4) return;
+      const origin=this.enemyRig.getGloveWorldPosition(move===MoveType.LEFT_PUNCH?'left':'right',new THREE.Vector3());
+      const dark=this.arenaId===ArenaId.DARK_ARENA;
+      this.packVfx.launchProjectile({owner:'p2',origin,spell:move,dark,colorHex:spellColor(move,dark),
+        speed:move===MoveType.SPECIAL?12.2:move===MoveType.HEAVY_STRIKE?9.2:11,
+        scale:move===MoveType.SPECIAL?1.35:move===MoveType.HEAVY_STRIKE?1.2:.95,
+        onImpact:pos=>this.resolveEnemyAttack(move,isP2Finisher,pos)});
+      return;
+    }
+    if (!spellImpact && dist > data.range + 0.4) return;
 
     const style = STYLES[this.styleId];
-    const impactPos = this._scratchA
+    const impactPos = spellImpact ? this._scratchA.copy(spellImpact) : this._scratchA
       .copy(this.playerPos)
       .lerp(this.enemyPos, 0.32)
       .setY(1.28);
@@ -3258,6 +3273,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private leaveServerRoom(): void {
+    this.packVfx.clearServerSpells();
     this.pendingCameraAction = null;
     this.cameraPausePhase = null;
     void this.voiceChat?.leave();
@@ -3272,6 +3288,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    if (!srv.connected || srv.phase !== 'fighting' || srv.roundCountdown > 0 || srv.roundTransitionTimer > 0 || this.phase === GamePhase.PAUSED) { this.packVfx.clearServerSpells(); this.packVfx.beginCastFrame(); }
     if ((!srv.connected || srv.phase === 'ended') && this.voiceChat?.isJoined) {
       void this.voiceChat.leave();
     }
@@ -3400,6 +3417,7 @@ class PalmStrikeScript extends xb.Script {
     const input = this.inputHub.poll(dt, performance.now());
     const srv = this.authClient.getSnapshot();
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
+    this.packVfx.beginCastFrame();
     this.roundTimer = srv.roundTimer;
     if (srv.mode === '1v1') {
       this.roundNumber = srv.roundNumber;
@@ -3516,6 +3534,9 @@ class PalmStrikeScript extends xb.Script {
       rig.setMoveState(anim, f.moveProgress || 0, 0);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
+      if(pack.projectileMode&&!f.ko&&!f.hitstun&&isSpellMove(f.move)&&f.moveProgress<=.36){
+        this.packVfx.showCastSigil(f.move,rig.getGloveWorldPosition(f.move===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),f.moveProgress,this.arenaId===ArenaId.DARK_ARENA);
+      }
 
       const dx = f.x - this.playerPos.x;
       const dz = f.z - this.playerPos.z;
@@ -3565,6 +3586,9 @@ class PalmStrikeScript extends xb.Script {
       this.playerRig.setMoveState(selfAnim, selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ));
       this.playerRig.setChiAura(selfFighter.chi / MAX_CHI);
       this.playerRig.update(dt);
+      if(pack.projectileMode&&!selfFighter.ko&&!selfFighter.hitstun&&isSpellMove(selfFighter.move)&&selfFighter.moveProgress<=.36){
+        this.packVfx.showCastSigil(selfFighter.move,this.playerRig.getGloveWorldPosition(selfFighter.move===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),selfFighter.moveProgress,this.arenaId===ArenaId.DARK_ARENA);
+      }
     } else {
       this.playerRig.root.visible = false;
     }
@@ -3581,6 +3605,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerDamageFlash = Math.max(0, this.playerDamageFlash - dt * 2.4);
     }
 
+    this.packVfx.syncServerSpells(srv.spells??[],srv.fighters,dt,this.arenaId===ArenaId.DARK_ARENA);
     this.particles.update(dt, xb.core.camera.position);
     this.updateCamera(dt);
     this.hudThrottle += dt;
@@ -4159,6 +4184,12 @@ class PalmStrikeScript extends xb.Script {
 
     this.playerRig.update(dt);
     this.enemyRig.update(dt);
+    this.packVfx.beginCastFrame();
+    if(GAME_PACKS[this.gamePack].projectileMode){
+      const dark=this.arenaId===ArenaId.DARK_ARENA;
+      if(!this.playerMoveHitDone&&isSpellMove(this.playerMove))this.packVfx.showCastSigil(this.playerMove,this.playerRig.getGloveWorldPosition(this.playerMove===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),this.p1AnimP,dark);
+      if(!this.enemyMoveHitDone&&isSpellMove(this.enemyMove))this.packVfx.showCastSigil(this.enemyMove,this.enemyRig.getGloveWorldPosition(this.enemyMove===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),this.p2AnimP,dark);
+    }
     this.packVfx.update(dt, this.playerPos, this.enemyPos, this.particles);
     this.particles.update(dt, xb.core.camera.position);
     this.updateCamera(dt);
@@ -4192,6 +4223,7 @@ class PalmStrikeScript extends xb.Script {
         camZoom: this.camZoomBoost,
         shake: this.shakeIntensity,
         bossPhase2: this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2,
+        spells: this.packVfx.captureSpellFrames(),
         p1: {
           x: this.playerPos.x,
           z: this.playerPos.z,
@@ -4477,6 +4509,7 @@ class PalmStrikeScript extends xb.Script {
 
   private exitReplayPlayback(): void {
     if (this.phase !== GamePhase.REPLAY) return;
+    this.packVfx.clear();
     this.particles.clear();
     this.replayCapture.restore();
     this.releaseReplayCast(true);
@@ -4601,6 +4634,7 @@ class PalmStrikeScript extends xb.Script {
 
     this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed, timeSec, replayFootworkAt(this.activeReplay,index,timeSec,'p2',frame.p2.yaw));
     this.enemyRig.setChiAura(frame.bossPhase2 ? 1.0 : frame.p2.chi / MAX_CHI);
+    this.packVfx.syncReplaySpells(frame.spells,this.playerPos,this.enemyPos);
     if (frame.p2.hitFlash && !suppressEvents) this.enemyRig.triggerHitFlash(1.0);
 
     this.replayP1Hp = frame.p1.hp;

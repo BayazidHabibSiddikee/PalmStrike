@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CombatParticles } from './particles.ts';
 import { makeCrescentGeometry, createArcaneGlowTexture } from './game/cinematicImpact.ts';
+import { SPELL_APPEARANCE, SPELL_MOVES, spellGlyphTexture, spellColor, MAX_SERVER_SPELLS, type SpellMove, type ServerSpellView, type ReplaySpellFrame, parseReplaySpells } from './game/spellArt.ts';
 
 export interface ProjectileLaunchOpts {
   owner: 'p1' | 'p2';
@@ -8,12 +9,19 @@ export interface ProjectileLaunchOpts {
   speed: number;
   colorHex: number;
   scale?: number;
+  spell?: SpellMove;
+  dark?: boolean;
   onImpact: (impactPos: THREE.Vector3) => void;
 }
 
 interface PooledProjectile {
   group: THREE.Group;
   coreMat: THREE.MeshBasicMaterial;
+  core: THREE.Mesh;
+  glyph: THREE.Sprite;
+  spell: SpellMove | null;
+  dark: boolean;
+  launchId:number;
   haloMat: THREE.MeshBasicMaterial;
   halo: THREE.Mesh;
   glow: THREE.Sprite;
@@ -46,56 +54,21 @@ export class PackVfxEngine {
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
   private readonly ownedMats: THREE.Material[] = [];
   private readonly glowTexture = createArcaneGlowTexture();
+  private readonly glyphTextures = new Map(SPELL_MOVES.map(move=>[move,spellGlyphTexture(move)]));
+  private readonly coreGeo = new THREE.SphereGeometry(0.105,12,8);
+  private readonly haloGeo = new THREE.TorusGeometry(0.18,0.022,6,18);
+  private readonly remoteSlots: Array<{id:number|null; projectile:PooledProjectile}> = [];
+  private readonly zAxis = new THREE.Vector3(0,0,1);
+  private launchSeq=0;
+  private readonly castSigils:THREE.Sprite[]=[];
+  private castCount=0;
   private readonly _dir = new THREE.Vector3();
   private readonly _target = new THREE.Vector3();
 
   constructor() {
-    const coreGeo = new THREE.SphereGeometry(0.105, 12, 8);
-    const haloGeo = new THREE.TorusGeometry(0.18, 0.022, 6, 18);
     const slashGeo = makeCrescentGeometry();
-    this.ownedGeos.push(coreGeo, haloGeo, slashGeo);
-
-    for (let i = 0; i < MAX_PROJECTILES; i++) {
-      const grp = new THREE.Group();
-      const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const haloMat = new THREE.MeshBasicMaterial({
-        color: 0xc084fc,
-        transparent: true,
-        opacity: 0.78,
-        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-      });
-      const glowMat = new THREE.SpriteMaterial({
-        map: this.glowTexture, color: 0xc084fc, transparent: true,
-        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: .72,
-      });
-      const glow = new THREE.Sprite(glowMat);
-      glow.scale.set(.83,.83,1);
-      this.ownedMats.push(coreMat, haloMat, glowMat);
-
-      const core = new THREE.Mesh(coreGeo, coreMat);
-      const halo = new THREE.Mesh(haloGeo, haloMat);
-      grp.add(core);
-      grp.add(halo, glow);
-      grp.visible = false;
-      this.group.add(grp);
-
-      this.projectiles.push({
-        group: grp,
-        coreMat,
-        haloMat,
-        halo,
-        glow,
-        active: false,
-        owner: 'p1',
-        speed: 9.5,
-        life: 0,
-        maxLife: 1.35,
-        trailTimer: 0,
-        colorHex: 0xc084fc,
-        onImpact: null,
-      });
-    }
-
+    this.ownedGeos.push(this.coreGeo, this.haloGeo, slashGeo);
+    for(let i=0;i<MAX_PROJECTILES;i++)this.projectiles.push(this.makeProjectile());
     for (let i = 0; i < MAX_SLASHES; i++) {
       const sMat = new THREE.MeshBasicMaterial({
         color: 0x80d8ff,
@@ -120,10 +93,146 @@ export class PackVfxEngine {
     }
   }
 
+  private makeProjectile(): PooledProjectile {
+    const group=new THREE.Group();
+    const coreMat=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false});
+    const haloMat=new THREE.MeshBasicMaterial({color:0xc084fc,transparent:true,opacity:.78,
+      blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
+    const glowMat=new THREE.SpriteMaterial({map:this.glowTexture,color:0xc084fc,transparent:true,
+      blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,opacity:.72});
+    const glyphMat=new THREE.SpriteMaterial({map:this.glyphTextures.get(SPELL_MOVES[0]),color:0xffffff,transparent:true,
+      blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,opacity:.8});
+    const core=new THREE.Mesh(this.coreGeo,coreMat),halo=new THREE.Mesh(this.haloGeo,haloMat);
+    const glow=new THREE.Sprite(glowMat),glyph=new THREE.Sprite(glyphMat);glyph.visible=false;
+    this.ownedMats.push(coreMat,haloMat,glowMat,glyphMat);
+    group.add(core,halo,glow,glyph);group.visible=false;this.group.add(group);
+    return {group,coreMat,core,haloMat,halo,glow,glyph,spell:null,dark:false,launchId:0,active:false,owner:'p1',
+      speed:9.5,life:0,maxLife:1.35,trailTimer:0,colorHex:0xc084fc,onImpact:null};
+  }
+
+  private configureVisual(p:PooledProjectile,move:SpellMove|null,dark:boolean,colorHex:number,scale:number):void {
+    p.spell=move;p.dark=dark;p.colorHex=colorHex;p.life=0;
+    p.group.scale.setScalar(scale);p.group.quaternion.identity();p.group.visible=true;
+    p.halo.rotation.set(0,0,0);p.glow.material.rotation=0;p.glyph.material.rotation=0;
+    const art=move?SPELL_APPEARANCE[move]:null;
+    const secondary=art?(dark?art.darkSecondary:art.secondary):0xffffff;
+    p.coreMat.color.setHex(secondary);
+    p.haloMat.color.setHex(colorHex);p.haloMat.opacity=.78;
+    p.glow.material.color.setHex(colorHex);p.glow.material.opacity=.72;
+    p.core.scale.set(...(art?.core??[1,1,1]));
+    p.halo.scale.set(...(art?.ring??[1,1,1]));
+    p.glow.scale.set(art?.glowSize??.83,art?.glowSize??.83,1);
+    p.glyph.visible=!!art;
+    if(art&&move){
+      p.glyph.material.map=this.glyphTextures.get(move)!;
+      p.glyph.material.color.setHex(secondary);
+      p.glyph.scale.set(art.glyphSize,art.glyphSize,1);
+    }
+  }
+
+  private animateVisual(p:PooledProjectile,dt:number,direction:THREE.Vector3):void {
+    const art=p.spell?SPELL_APPEARANCE[p.spell]:null,spin=art?.spin??11;
+    if(direction.lengthSq()>1e-8)p.group.quaternion.setFromUnitVectors(this.zAxis,direction.normalize());
+    p.halo.rotation.z=p.life*spin;p.halo.rotation.x=p.life*spin*.52;
+    const pulse=.88+.12*Math.sin(p.life*17);
+    const size=(art?.glowSize??.83)*pulse;p.glow.scale.set(size,size,1);
+    p.glow.material.rotation=p.life*2.8;p.glow.material.opacity=.64+.08*pulse;
+    if(art){p.glyph.material.rotation=-p.life*spin*.34;p.glyph.material.opacity=.67+.14*pulse;}
+  }
+
+  /** Render only the positions reported by the authoritative server. No local
+   * onImpact callback, damage, projectile spawning from inputs, or new network. */
+  public syncServerSpells(spells:readonly ServerSpellView[],fighters:readonly {id:string;x:number;z:number}[],dt:number,dark:boolean):void {
+    const accepted=spells.slice(0,MAX_SERVER_SPELLS);
+    for(const slot of this.remoteSlots){
+      if(slot.id!==null&&!accepted.some(s=>s.id===slot.id)){
+        slot.id=null;slot.projectile.group.visible=false;
+      }
+    }
+    for(const s of accepted){
+      let slot=this.remoteSlots.find(r=>r.id===s.id);
+      if(!slot){
+        slot=this.remoteSlots.find(r=>r.id===null);
+        if(!slot&&this.remoteSlots.length<MAX_SERVER_SPELLS){
+          slot={id:null,projectile:this.makeProjectile()};this.remoteSlots.push(slot);
+        }
+        if(!slot)continue;
+        slot.id=s.id;
+        this.configureVisual(slot.projectile,s.move,dark,spellColor(s.move,dark),s.move===SPELL_MOVES[3]?1.25:1);
+        slot.projectile.group.position.set(s.x,1.24,s.z);
+      }
+      const p=slot.projectile;
+      p.life+=Math.max(0,dt);
+      this._target.set(s.x,1.24,s.z);
+      p.group.position.lerp(this._target,1-Math.exp(-24*Math.max(0,dt)));
+      const target=fighters.find(f=>f.id===s.targetId);
+      if(target)this._dir.set(target.x-p.group.position.x,0,target.z-p.group.position.z);
+      else this._dir.set(0,0,0);
+      this.animateVisual(p,dt,this._dir);
+    }
+  }
+
+  public captureSpellFrames():ReplaySpellFrame[]|undefined {
+    const list=this.projectiles.filter(p=>p.active&&p.spell).map(p=>({
+      id:p.launchId,move:p.spell!,owner:p.owner,x:p.group.position.x,y:p.group.position.y,z:p.group.position.z,
+      age:p.life,color:p.colorHex,dark:p.dark,scale:p.group.scale.x,
+    }));
+    return list.length?list:undefined;
+  }
+
+  /** Replay uses recorded positions and age. It never re-simulates a hit. */
+  public syncReplaySpells(frames:unknown,p1:THREE.Vector3,p2:THREE.Vector3):void {
+    const accepted=parseReplaySpells(frames);
+    for(const slot of this.remoteSlots)if(slot.id!==null&&!accepted.some(s=>s.id===slot.id)){
+      slot.id=null;slot.projectile.group.visible=false;
+    }
+    for(const s of accepted){
+      let slot=this.remoteSlots.find(r=>r.id===s.id);
+      if(!slot){
+        slot=this.remoteSlots.find(r=>r.id===null);
+        if(!slot&&this.remoteSlots.length<MAX_SERVER_SPELLS){
+          slot={id:null,projectile:this.makeProjectile()};this.remoteSlots.push(slot);
+        }
+        if(!slot)continue;
+        slot.id=s.id;this.configureVisual(slot.projectile,s.move,s.dark,s.color,s.scale);
+      }
+      const p=slot.projectile;p.life=s.age;p.group.position.set(s.x,s.y,s.z);
+      const target=s.owner==='p1'?p2:p1;
+      this._dir.set(target.x-s.x,1.24-s.y,target.z-s.z);
+      this.animateVisual(p,0,this._dir);
+    }
+  }
+
+  public beginCastFrame():void {
+    this.castCount=0;for(const sigil of this.castSigils)sigil.visible=false;
+  }
+  public showCastSigil(move:SpellMove,origin:THREE.Vector3,progress:number,dark:boolean):void {
+    if(this.castCount>=8||!Number.isFinite(progress)||progress<0||progress>.42)return;
+    let sigil=this.castSigils[this.castCount];
+    if(!sigil){
+      const material=new THREE.SpriteMaterial({map:this.glyphTextures.get(move),transparent:true,
+        blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
+      sigil=new THREE.Sprite(material);sigil.name='Casting sigil';
+      this.ownedMats.push(material);this.castSigils.push(sigil);this.group.add(sigil);
+    }
+    this.castCount++;
+    const art=SPELL_APPEARANCE[move],t=progress/.42;
+    sigil.material.map=this.glyphTextures.get(move)!;
+    sigil.material.color.setHex(dark?art.darkSecondary:art.secondary);
+    sigil.material.opacity=.26+.6*t;sigil.material.rotation=t*Math.PI*.9;
+    sigil.position.copy(origin);const scale=art.glyphSize*(.5+.6*t);
+    sigil.scale.set(scale,scale,1);sigil.visible=true;
+  }
+
+  public clearServerSpells():void{
+    for(const slot of this.remoteSlots){slot.id=null;slot.projectile.group.visible=false;}
+  }
+
   public launchProjectile(opts: ProjectileLaunchOpts): void {
     const slot =
       this.projectiles.find((p) => !p.active) ?? this.projectiles[0];
     slot.active = true;
+    slot.launchId=++this.launchSeq;
     slot.owner = opts.owner;
     slot.speed = opts.speed;
     slot.life = 0;
@@ -132,15 +241,7 @@ export class PackVfxEngine {
     slot.colorHex = opts.colorHex;
     slot.onImpact = opts.onImpact;
     slot.group.position.copy(opts.origin);
-    slot.group.scale.setScalar(opts.scale ?? 1.0);
-    slot.coreMat.color.setHex(0xffffff);
-    slot.haloMat.color.setHex(opts.colorHex);
-    slot.haloMat.opacity = 0.78;
-    slot.halo.rotation.set(0,0,0);
-    slot.glow.material.color.setHex(opts.colorHex);
-    slot.glow.material.rotation=0;slot.glow.scale.set(.83,.83,1);
-    slot.glow.material.opacity=.72;
-    slot.group.visible = true;
+    this.configureVisual(slot,opts.spell??null,!!opts.dark,opts.colorHex,opts.scale??1);
   }
 
   public spawnSlashArc(
@@ -166,6 +267,8 @@ export class PackVfxEngine {
   }
 
   public clear(): void {
+    this.clearServerSpells();
+    this.beginCastFrame();
     for (const p of this.projectiles) {
       p.active = false;
       p.group.visible = false;
@@ -209,12 +312,7 @@ export class PackVfxEngine {
 
       this._dir.divideScalar(dist);
       p.group.position.addScaledVector(this._dir, p.speed * dt);
-      p.halo.rotation.z += dt * 11;
-      p.halo.rotation.x += dt * 7;
-      const pulse=.88+.12*Math.sin(p.life*17);
-      p.glow.scale.set(.83*pulse,.83*pulse,1);
-      p.glow.material.rotation=p.life*2.8;
-      p.glow.material.opacity=.64+.08*pulse;
+      this.animateVisual(p,dt,this._dir);
 
       p.trailTimer -= dt;
       if (p.trailTimer <= 0) {
@@ -244,5 +342,6 @@ export class PackVfxEngine {
     for (const g of this.ownedGeos) g.dispose();
     for (const m of this.ownedMats) m.dispose();
     this.glowTexture.dispose();
+    for(const tex of this.glyphTextures.values())tex.dispose();
   }
 }

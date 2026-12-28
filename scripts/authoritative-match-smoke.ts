@@ -118,6 +118,23 @@ try {
     await waitUntil(()=>a.getSnapshot().roundCountdown===0,'pack active');
     const until=performance.now()+7000;
     const opponentId=b.getSnapshot().selfId;
+    if(gamePack==='sorcery_clash'){
+      // Start within the existing Rune Shatter cast range, before any HP loss.
+      input(a,MoveType.NONE,1);
+      await waitUntil(()=>{const snap=a.getSnapshot(),me=fighter(snap,snap.selfId),rival=fighter(snap,opponentId);return Math.hypot(me.x-rival.x,me.z-rival.z)<2.8;},'move into spell cast range');
+      input(a,MoveType.HEAVY_STRIKE,0);
+      let spellId:number|undefined;
+      await waitUntil(()=>{
+        const snap=a.getSnapshot();
+        const spell=snap.spells.find(s=>s.ownerId===snap.selfId&&s.targetId===opponentId&&s.move===MoveType.HEAVY_STRIKE);
+        if(!spell)return false;
+        assert.equal(fighter(snap,opponentId).hp,100);
+        spellId=spell.id;return true;
+      },'visible authoritative spell before damage');
+      await waitUntil(()=>b.getSnapshot().spells.some(x=>x.id===spellId),'remote client receives same spell');
+      await waitUntil(()=>fighter(a.getSnapshot(),opponentId).hp<100,'authoritative spell impact');
+      console.log('PASS: real client receives synchronized Rune Shatter flight before authoritative damage');
+    }
     while(performance.now()<until&&fighter(a.getSnapshot(),opponentId).hp===100) {
       input(a,MoveType.HEAVY_STRIKE,1);
       await sleep(110);

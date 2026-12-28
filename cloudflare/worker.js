@@ -5,6 +5,8 @@ const RING_RADIUS = 5.6;
 const KNOCKBACK_DECAY = 9;
 // A room listing does not contain the clock or fighter poses.
 const DIRECTORY_HEARTBEAT_MS = 30_000;
+const MAX_ROOM_SPELLS = 24;
+const SPELL_LIFETIME = 1.35;
 function clampToRing(fighter) {
   const len = Math.hypot(fighter.x, fighter.z);
   if (len > RING_RADIUS) {
@@ -170,6 +172,8 @@ function makeRoom(code, mode, gamePack, hostId) {
     blueScore: 0,
     winnerText: "",
     nextEventId: 1,
+    nextSpellId: 1,
+    spells: [],
     matchId: "",
     matchStartedAt: 0,
     matchRecorded: false,
@@ -302,6 +306,8 @@ function serializeRoom(room) {
     blueScore: room.blueScore,
     winnerText: room.winnerText,
     nextEventId: room.nextEventId,
+    nextSpellId: room.nextSpellId,
+    spells: room.spells,
     matchId: room.matchId || "",
     matchStartedAt: room.matchStartedAt || 0,
     matchRecorded: room.matchRecorded === true,
@@ -310,6 +316,7 @@ function serializeRoom(room) {
   };
 }
 function restoreRoom(data) {
+  const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) && data.gamePack==="sorcery_clash" ? restoreSpells(data.spells) : [];
   return {
     ...data,
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
@@ -326,6 +333,8 @@ function restoreRoom(data) {
     }])),
     clients: new Map(),
     events: Array.isArray(data.events) ? data.events : [],
+    nextSpellId: Math.max(Number.isSafeInteger(data.nextSpellId) && data.nextSpellId > 0 ? data.nextSpellId : 1,...spells.map(s=>s.id+1)),
+    spells,
   };
 }
 function broadcastRoom(room) {
@@ -370,6 +379,7 @@ function broadcastRoom(room) {
       deaths: fighter.deaths,
     })),
     events: room.events.map(({ ttl: _ttl, ...event }) => event),
+    spells: (room.phase === "fighting" && room.roundCountdown === 0 && room.roundTransitionTimer === 0 ? room.spells : []).map(({ id, move, ownerId, targetId, x, z }) => ({ id, move, ownerId, targetId, x: Number(x.toFixed(3)), z: Number(z.toFixed(3)) })),
   });
   for (const conn of room.clients.values()) {
     if (conn.ws.readyState === WebSocket.OPEN) {
@@ -377,20 +387,74 @@ function broadcastRoom(room) {
     }
   }
 }
-function resolveHit(room, attacker, pack) {
-  const spec = MOVE_SPECS[attacker.move];
+function spellSpeed(move) {
+  return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
+}
+function restoreSpells(values) {
+  if (!Array.isArray(values)) return [];
+  const seen=new Set();
+  return values.slice(0,MAX_ROOM_SPELLS).filter(s => s && Number.isSafeInteger(s.id) && s.id > 0 && s.id < Number.MAX_SAFE_INTEGER &&
+    typeof s.ownerId === "string" && typeof s.targetId === "string" &&
+    ["left_punch", "right_punch", "heavy_strike", "special"].includes(s.move) &&
+    [s.x, s.z, s.age].every(Number.isFinite) && Math.hypot(s.x,s.z) <= RING_RADIUS + .01 &&
+    s.age >= 0 && s.age < SPELL_LIFETIME && Number.isInteger(s.ownerDeaths) && Number.isInteger(s.targetDeaths))
+    .filter(s=>{if(seen.has(s.id))return false;seen.add(s.id);return true;}).map(s => ({id:s.id,move:s.move,ownerId:s.ownerId,targetId:s.targetId,
+      x:s.x,z:s.z,age:s.age,ownerDeaths:s.ownerDeaths,targetDeaths:s.targetDeaths}));
+}
+function castRoomSpell(room, attacker, pack) {
+  const move = attacker.move, spec = MOVE_SPECS[move];
+  if (!spec || spec.dmg <= 0) return;
+  const candidates = [];
+  for (const target of room.fighters.values()) {
+    if (target === attacker || target.ko || room.mode !== "royale" && target.team === attacker.team) continue;
+    const dx = target.x - attacker.x, dz = target.z - attacker.z, distance = Math.hypot(dx, dz);
+    if (distance > spec.range * pack.range + .35) continue;
+    if (distance > .2 && move !== "special" && (dx*Math.sin(attacker.yaw)+dz*Math.cos(attacker.yaw))/distance < .25) continue;
+    candidates.push({target,distance});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance || (a.target.id < b.target.id ? -1 : a.target.id > b.target.id ? 1 : 0));
+  const targets = candidates.slice(0, move === "special" ? 3 : 1);
+  for (const {target} of targets) {
+    if (room.spells.length >= MAX_ROOM_SPELLS) break;
+    room.spells.push({id:room.nextSpellId++,move,ownerId:attacker.id,targetId:target.id,
+      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths});
+  }
+}
+function advanceRoomSpells(room,dt,pack) {
+  if (room.gamePack !== "sorcery_clash" || room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
+    room.spells.length=0;return;
+  }
+  const surviving=[];
+  for (const s of room.spells) {
+    if (room.roundTransitionTimer > 0) break;
+    const owner=room.fighters.get(s.ownerId),target=room.fighters.get(s.targetId);
+    if (!owner||!target||owner.ko||target.ko||owner.deaths!==s.ownerDeaths||target.deaths!==s.targetDeaths||
+        (room.mode!=="royale"&&owner.team===target.team)) continue;
+    // A new cast is visible in one authoritative snapshot before advancing.
+    if(s.age===0){s.age=dt;surviving.push(s);continue;}
+    s.age+=dt;if(s.age>=SPELL_LIFETIME)continue;
+    const dx=target.x-s.x,dz=target.z-s.z,d=Math.hypot(dx,dz);
+    const step=spellSpeed(s.move)*dt;
+    if(d<=.42+step){resolveHit(room,owner,pack,target,s.move);continue;}
+    s.x+=dx/d*step;s.z+=dz/d*step;surviving.push(s);
+  }
+  room.spells=room.roundTransitionTimer>0?[]:surviving;
+}
+function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
+  const move = spellMove ?? attacker.move;
+  const spec = MOVE_SPECS[move];
   if (!spec || spec.dmg <= 0) return;
   const maxRange = spec.range * pack.range + 0.35;
   for (const target of room.fighters.values()) {
-    if (target.id === attacker.id || target.ko) continue;
+    if (target.id === attacker.id || target.ko || (onlyTarget && target !== onlyTarget)) continue;
     if (room.mode !== "royale" && target.team === attacker.team) continue;
     const dx = target.x - attacker.x;
     const dz = target.z - attacker.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > maxRange) continue;
-    if (distance > 0.2) {
+    if (!onlyTarget && distance > maxRange) continue;
+    if (!onlyTarget && distance > 0.2) {
       const dot = (dx / distance) * Math.sin(attacker.yaw) + (dz / distance) * Math.cos(attacker.yaw);
-      if (dot < 0.25 && attacker.move !== "special") continue;
+      if (dot < 0.25 && move !== "special") continue;
     }
     if (target.dodgeTimer > 0) {
       target.chi = Math.min(100, target.chi + 14);
@@ -398,7 +462,7 @@ function resolveHit(room, attacker, pack) {
       continue;
     }
     const blocking = target.blocking || target.strongGuard;
-    if (blocking && target.parryTimer > 0 && attacker.move !== "special") {
+    if (blocking && target.parryTimer > 0 && move !== "special") {
       target.parryTimer = 0;
       target.chi = Math.min(100, target.chi + 22);
       attacker.hitstunTimer = 0.5;
@@ -409,7 +473,7 @@ function resolveHit(room, attacker, pack) {
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
       const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
-      target.guard = Math.min(100, target.guard + (attacker.move === "heavy_strike" ? 35 : 18));
+      target.guard = Math.min(100, target.guard + (move === "heavy_strike" ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
         target.hitstunTimer = 0.72;
@@ -429,7 +493,7 @@ function resolveHit(room, attacker, pack) {
     target.move = "none";
     attacker.chi = Math.min(100, attacker.chi + spec.chi * pack.chi);
     if (distance > 0.05) {
-      const push = attacker.move === "special" ? 0.65 : 0.28;
+      const push = move === "special" ? 0.65 : 0.28;
       target.vx += (dx / distance) * push * KNOCKBACK_DECAY;
       target.vz += (dz / distance) * push * KNOCKBACK_DECAY;
     }
@@ -453,13 +517,15 @@ function stepRoom(room, dt) {
     room.events[index].ttl -= dt;
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
   }
-  if (room.phase !== "fighting") return;
+  if (room.phase !== "fighting") { room.spells.length=0; return; }
   if (room.roundCountdown > 0) {
+    room.spells.length=0;
     room.roundCountdown = Math.max(0, room.roundCountdown - dt);
     if (room.roundCountdown < 1e-6) room.roundCountdown = 0;
     return;
   }
   if (room.mode === "1v1" && room.roundTransitionTimer > 0) {
+    room.spells.length=0;
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
     if (room.roundTransitionTimer > 0) return;
     if (room.redScore >= 2 || room.blueScore >= 2) {
@@ -541,7 +607,8 @@ function stepRoom(room, dt) {
       const progress = fighter.moveDur > 0 ? fighter.moveTimer / fighter.moveDur : 1;
       if (!fighter.hitDone && progress >= 0.36) {
         fighter.hitDone = true;
-        resolveHit(room, fighter, pack);
+        if(room.gamePack==="sorcery_clash")castRoomSpell(room,fighter,pack);
+        else resolveHit(room, fighter, pack);
       }
       if (fighter.moveTimer >= fighter.moveDur) {
         fighter.move = "none";
@@ -550,6 +617,7 @@ function stepRoom(room, dt) {
       }
     }
   }
+  advanceRoomSpells(room,dt,pack);
   // Integrate knockback once all attacks for this tick have resolved.
   // Analytic integration preserves the intended slide distance at different tick rates.
   for (const fighter of fighters) {
@@ -624,6 +692,7 @@ function stepRoom(room, dt) {
     room.winnerText = room.redScore > room.blueScore ? "TEAM RED VICTORY!" :
       room.blueScore > room.redScore ? "TEAM BLUE VICTORY!" : "DRAW MATCH!";
   }
+  if(room.phase!=="fighting"||room.roundTransitionTimer>0)room.spells.length=0;
 }
 
 export class RoomHub extends DurableObject {
@@ -1265,6 +1334,7 @@ export class RoomHub extends DurableObject {
       room.winnerText = "";
       room.roundTimer = room.mode === "1v1" ? 99 : 120;
       room.events = [];
+      room.spells = [];
       room.matchId = crypto.randomUUID();
       room.matchStartedAt = Date.now();
       room.matchRecorded = false;

@@ -1,4 +1,5 @@
 import { GamePackId } from './platform/gamePack.ts';
+import { parseServerSpells, type ServerSpellView } from './game/spellArt.ts';
 import { FighterStyleId, MoveType } from './types.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
@@ -71,6 +72,7 @@ export interface AuthRoomSnapshot {
   rttMs: number;
   fighters: AuthFighterState[];
   recentEvents: AuthCombatEvent[];
+  spells: ServerSpellView[];
 }
 
 export interface AuthoritativeInputPayload {
@@ -163,6 +165,7 @@ export class AuthoritativeRoomClient {
     rttMs: 0,
     fighters: [],
     recentEvents: [],
+    spells: [],
   };
 
   private readonly onSnapshot: (snap: AuthRoomSnapshot) => void;
@@ -370,6 +373,7 @@ export class AuthoritativeRoomClient {
                 typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 0,
               fighters,
               recentEvents: fresh,
+              spells: parseServerSpells(msg.spells),
             };
             this.onSnapshot(this.state);
             if (fresh.length > 0) this.onEvents?.(fresh);
@@ -482,6 +486,7 @@ export class AuthoritativeRoomClient {
       voiceToken: '',
       fighters: [],
       recentEvents: [],
+      spells: [],
       winnerText: '',
       error: '',
     };

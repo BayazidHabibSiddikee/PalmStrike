@@ -87,6 +87,10 @@ interface ClientConn {
   messageCount: number;
 }
 
+interface RoomSpell {
+  id:number; move:string; ownerId:string; targetId:string; x:number; z:number; age:number; ownerDeaths:number; targetDeaths:number;
+}
+
 interface ArenaRoom {
   code: string;
   mode: RoomMode;
@@ -101,6 +105,8 @@ interface ArenaRoom {
   blueScore: number;
   winnerText: string;
   nextEventId: number;
+  nextSpellId:number;
+  spells:RoomSpell[];
   fighters: Map<string, ServerFighter>;
   clients: Map<string, ClientConn>;
   events: RoomEvent[];
@@ -109,6 +115,8 @@ interface ArenaRoom {
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RING_RADIUS = 5.6;
 const KNOCKBACK_DECAY = 9; // exponential velocity decay, in 1/s
+const MAX_ROOM_SPELLS = 24;
+const SPELL_LIFETIME = 1.35;
 
 function clampToRing(f: { x: number; z: number }): void {
   const len = Math.hypot(f.x, f.z);
@@ -253,6 +261,7 @@ function broadcastRoom(room: ArenaRoom): void {
       deaths: f.deaths,
     })),
     events: room.events.map(({ ttl: _ttl, ...rest }) => rest),
+    spells: (room.phase === 'fighting' && room.roundCountdown === 0 && room.roundTransitionTimer === 0 ? room.spells : []).map(({id, move, ownerId, targetId, x, z})=>({id,move,ownerId,targetId,x:Number(x.toFixed(3)),z:Number(z.toFixed(3))})),
   });
 
   for (const c of room.clients.values()) {
@@ -269,14 +278,16 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     if (room.events[i].ttl <= 0) room.events.splice(i, 1);
   }
 
-  if (room.phase !== 'fighting') return;
+  if (room.phase !== 'fighting') { room.spells.length=0; return; }
   if (room.roundCountdown > 0) {
+    room.spells.length=0;
     room.roundCountdown = Math.max(0, room.roundCountdown - dt);
     if (room.roundCountdown < 1e-6) room.roundCountdown = 0;
     return;
   }
 
   if (room.mode === '1v1' && room.roundTransitionTimer > 0) {
+    room.spells.length=0;
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
     if (room.roundTransitionTimer > 0) return;
     if (room.redScore >= 2 || room.blueScore >= 2) {
@@ -377,7 +388,8 @@ function stepRoom(room: ArenaRoom, dt: number): void {
       const prog = f.moveDur > 0 ? f.moveTimer / f.moveDur : 1;
       if (!f.hitDone && prog >= 0.36) {
         f.hitDone = true;
-        resolveAuthoritativeHit(room, f, pack);
+        if(room.gamePack==="sorcery_clash")castRoomSpell(room,f,pack);
+        else resolveAuthoritativeHit(room, f, pack);
       }
       if (f.moveTimer >= f.moveDur) {
         f.move = 'none';
@@ -387,6 +399,7 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     }
   }
 
+  advanceRoomSpells(room,dt,pack);
   // Advance all knockback after attacks have been resolved for this tick.
   // Analytic integration keeps the total slide distance stable across tick rates.
   for (const f of list) {
@@ -477,30 +490,76 @@ function stepRoom(room: ArenaRoom, dt: number): void {
             : 'DRAW MATCH!';
     }
   }
+  if(room.phase!=="fighting"||room.roundTransitionTimer>0)room.spells.length=0;
 }
 
+function spellSpeed(move:string):number {
+  return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
+}
+function castRoomSpell(room:ArenaRoom, attacker:ServerFighter, pack:PackTuning):void {
+  const move = attacker.move, spec = MOVE_SPECS[move];
+  if (!spec || spec.dmg <= 0) return;
+  const candidates: {target:ServerFighter;distance:number}[] = [];
+  for (const target of room.fighters.values()) {
+    if (target === attacker || target.ko || room.mode !== "royale" && target.team === attacker.team) continue;
+    const dx = target.x - attacker.x, dz = target.z - attacker.z, distance = Math.hypot(dx, dz);
+    if (distance > spec.range * pack.range + .35) continue;
+    if (distance > .2 && move !== "special" && (dx*Math.sin(attacker.yaw)+dz*Math.cos(attacker.yaw))/distance < .25) continue;
+    candidates.push({target,distance});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance || (a.target.id < b.target.id ? -1 : a.target.id > b.target.id ? 1 : 0));
+  const targets = candidates.slice(0, move === "special" ? 3 : 1);
+  for (const {target} of targets) {
+    if (room.spells.length >= MAX_ROOM_SPELLS) break;
+    room.spells.push({id:room.nextSpellId++,move,ownerId:attacker.id,targetId:target.id,
+      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths});
+  }
+}
+function advanceRoomSpells(room:ArenaRoom,dt:number,pack:PackTuning):void {
+  if (room.gamePack !== "sorcery_clash" || room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
+    room.spells.length=0;return;
+  }
+  const surviving:RoomSpell[]=[];
+  for (const s of room.spells) {
+    if (room.roundTransitionTimer > 0) break;
+    const owner=room.fighters.get(s.ownerId),target=room.fighters.get(s.targetId);
+    if (!owner||!target||owner.ko||target.ko||owner.deaths!==s.ownerDeaths||target.deaths!==s.targetDeaths||
+        (room.mode!=="royale"&&owner.team===target.team)) continue;
+    // A new cast is visible in one authoritative snapshot before advancing.
+    if(s.age===0){s.age=dt;surviving.push(s);continue;}
+    s.age+=dt;if(s.age>=SPELL_LIFETIME)continue;
+    const dx=target.x-s.x,dz=target.z-s.z,d=Math.hypot(dx,dz);
+    const step=spellSpeed(s.move)*dt;
+    if(d<=.42+step){resolveAuthoritativeHit(room,owner,pack,target,s.move);continue;}
+    s.x+=dx/d*step;s.z+=dz/d*step;surviving.push(s);
+  }
+  room.spells=room.roundTransitionTimer>0?[]:surviving;
+}
 function resolveAuthoritativeHit(
   room: ArenaRoom,
   attacker: ServerFighter,
   pack: PackTuning,
+  onlyTarget?: ServerFighter,
+  spellMove?: string,
 ): void {
-  const spec = MOVE_SPECS[attacker.move];
+  const move = spellMove ?? attacker.move;
+  const spec = MOVE_SPECS[move];
   if (!spec || spec.dmg <= 0) return;
   const maxRange = spec.range * pack.range + 0.35;
 
   for (const target of room.fighters.values()) {
-    if (target.id === attacker.id || target.ko) continue;
+    if (target.id === attacker.id || target.ko || (onlyTarget && target !== onlyTarget)) continue;
     if (room.mode !== 'royale' && target.team === attacker.team) continue;
 
     const dx = target.x - attacker.x;
     const dz = target.z - attacker.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > maxRange) continue;
+    if (!onlyTarget && dist > maxRange) continue;
 
     // Require target roughly in front of attacker's facing cone (~115 deg)
-    if (dist > 0.2) {
+    if (!onlyTarget && dist > 0.2) {
       const dot = (dx / dist) * Math.sin(attacker.yaw) + (dz / dist) * Math.cos(attacker.yaw);
-      if (dot < 0.25 && attacker.move !== 'special') continue;
+      if (dot < 0.25 && move !== 'special') continue;
     }
 
     if (target.dodgeTimer > 0) {
@@ -517,7 +576,7 @@ function resolveAuthoritativeHit(
     }
 
     const blocking = target.blocking || target.strongGuard;
-    if (blocking && target.parryTimer > 0 && attacker.move !== 'special') {
+    if (blocking && target.parryTimer > 0 && move !== 'special') {
       target.parryTimer = 0;
       target.chi = Math.min(100, target.chi + 22);
       attacker.hitstunTimer = 0.5;
@@ -536,7 +595,7 @@ function resolveAuthoritativeHit(
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
       const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
-      target.guard = Math.min(100, target.guard + (attacker.move === 'heavy_strike' ? 35 : 18));
+      target.guard = Math.min(100, target.guard + (move === 'heavy_strike' ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
         target.hitstunTimer = 0.72;
@@ -572,7 +631,7 @@ function resolveAuthoritativeHit(
     attacker.chi = Math.min(100, attacker.chi + spec.chi * pack.chi);
 
     if (dist > 0.05) {
-      const pushDist = attacker.move === 'special' ? 0.65 : 0.28;
+      const pushDist = move === 'special' ? 0.65 : 0.28;
       target.vx += (dx / dist) * pushDist * KNOCKBACK_DECAY;
       target.vz += (dz / dist) * pushDist * KNOCKBACK_DECAY;
     }
@@ -762,6 +821,8 @@ async function main(): Promise<void> {
             blueScore: 0,
             winnerText: '',
             nextEventId: 1,
+            nextSpellId:1,
+            spells:[],
             fighters: new Map(),
             clients: new Map(),
             events: [],
@@ -890,6 +951,7 @@ async function main(): Promise<void> {
         room.winnerText = '';
         room.roundTimer = room.mode === '1v1' ? 99 : 120;
         room.events = [];
+        room.spells = [];
         for (const f of room.fighters.values()) {
           resetFighterForFight(f);
         }

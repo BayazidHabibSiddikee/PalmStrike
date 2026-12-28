@@ -1,3 +1,4 @@
+import { interpolateReplaySpells, parseReplaySpells, type ReplaySpellFrame } from './game/spellArt.ts';
 import { measureFootwork, STATIONARY_FOOTWORK, type Footwork } from './game/footwork.ts';
 import { intersectCast, type ReplayCast } from './game/replayCast.ts';
 import { FighterAnimState } from './fighterRig.ts';
@@ -78,6 +79,7 @@ export interface ReplayKeyframe {
   p1: ReplayFighterFrame;
   p2: ReplayFighterFrame;
   events?: ReplayEvent[];
+  spells?: ReplaySpellFrame[];
 }
 
 export interface SavedReplay {
@@ -262,6 +264,7 @@ export class ReplayRecorder {
       camZoom: roundNum(frame.camZoom, 2),
       shake: roundNum(frame.shake, 3),
       bossPhase2: frame.bossPhase2 || undefined,
+      spells: frame.spells?.length ? parseReplaySpells(frame.spells).map(s=>({...s,x:roundNum(s.x),y:roundNum(s.y),z:roundNum(s.z),age:roundNum(s.age)})) : undefined,
       p1: {
         x: roundNum(frame.p1.x, 3),
         z: roundNum(frame.p1.z, 3),
@@ -624,6 +627,7 @@ export function sampleReplayAt(
       camZoom: a.camZoom + (b.camZoom - a.camZoom) * alpha,
       shake: a.shake + (b.shake - a.shake) * alpha,
       bossPhase2: a.bossPhase2 || b.bossPhase2,
+      spells: interpolateReplaySpells(a.spells,b.spells,alpha,a.round===b.round),
       p1: interpFighter(a.p1, b.p1, snapP1),
       p2: interpFighter(a.p2, b.p2, snapP2),
     },
