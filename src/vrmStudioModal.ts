@@ -124,6 +124,7 @@ export class VrmStudioModal {
 
         <div class="ps-studio-err hidden" id="ps-vrm-err"></div>
         <p class="ps-studio-note">
+          <a href="/asset-credits.html" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">Asset credits and usage conditions</a>. Only use custom models you have permission to use. <br>
           Drop any <strong>.vrm</strong> file onto either card (saved locally on your device via IndexedDB). VRM 0.x &amp; 1.0 humanoid bones are retargeted with 2-bone arm IK, finger clench, spring bones, look-at gaze, facial expressions, and Game Pack weapons (Katanas, Gauntlets, Focus Orbs).
         </p>
       </div>

@@ -5,14 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build",
+    "build": "node scripts/check-assets.mjs && vite build",
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "check:bundle": "node scripts/check-bundle-size.mjs",
-    "test:visual-quality": "bun test tests/vrm-quality.test.ts tests/blood-quality-kick.test.ts tests/vrm-kick-skeleton.test.ts tests/terrain-texture.test.ts tests/arena-art.test.ts tests/arena-detail.test.ts tests/cinematic-impact.test.ts tests/replay-cast.test.ts tests/replay-download.test.ts tests/round-countdown.test.ts tests/peer-bout.test.ts",
-    "test:local-match": "bun scripts/authoritative-match-smoke.ts"
+    "test:visual-quality": "bun test tests/vrm-quality.test.ts tests/blood-quality-kick.test.ts tests/vrm-kick-skeleton.test.ts tests/terrain-texture.test.ts tests/arena-art.test.ts tests/arena-detail.test.ts tests/cinematic-impact.test.ts tests/replay-cast.test.ts tests/replay-download.test.ts tests/round-countdown.test.ts tests/peer-bout.test.ts tests/asset-release.test.ts",
+    "test:local-match": "bun scripts/authoritative-match-smoke.ts",
+    "check:assets": "node scripts/check-assets.mjs",
+    "check:release-assets": "node scripts/check-assets.mjs --strict",
+    "build:release": "node scripts/check-assets.mjs --strict && vite build"
   },
   "dependencies": {
     "@dimforge/rapier3d-simd-compat": "^0.19.3",

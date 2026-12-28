@@ -1,0 +1,147 @@
+{
+  "reviewedOn": "2026-12-28",
+  "assets": [
+    {
+      "path": "public/vrm/dress-style.vrm",
+      "sha256": "11c6fa7dcd8d5b1d7a83e863ee5fb3b24336e1498f721ec37ac899162744212a",
+      "name": "Dress Style",
+      "creator": "白い白米",
+      "license": "VRoid Hub custom usage conditions",
+      "sources": [
+        "https://hub.vroid.com/en/characters/1245908975744054638/models/4502686513672574798"
+      ],
+      "status": "review",
+      "vrmTitle": "【Free model】dress style",
+      "remaining": "Match the original downloaded binary to the creator source."
+    },
+    {
+      "path": "public/vrm/long-hair.vrm",
+      "sha256": "592e2946d8edb244fcc81529b0858025f712bdca21d28178136b9bf2ef0b8d24",
+      "name": "Long Hair",
+      "creator": "siroihakumai",
+      "license": "VRoid Hub custom usage conditions",
+      "sources": [
+        "https://hub.vroid.com/en/characters/1245908975744054638/models/8534999798317965556"
+      ],
+      "status": "review",
+      "vrmTitle": "long hair",
+      "remaining": "Match the original downloaded binary to the creator source."
+    },
+    {
+      "path": "public/vrm/retro-26.vrm",
+      "sha256": "84afcc2af4238570cd11bc3d1dbc26bf3c3e478aa48718d9e6bc2ad3d73d5897",
+      "name": "Retro 26",
+      "creator": "siroihakumai",
+      "license": "VRoid Hub custom usage conditions",
+      "sources": [],
+      "status": "review",
+      "vrmTitle": "26",
+      "remaining": "Locate original creator listing/download and confirm exact binary."
+    },
+    {
+      "path": "public/vrm/space-suit.vrm",
+      "sha256": "9589c956013410361264d961e973243c903a82fff281cbb3879cf00dfa048c65",
+      "name": "Space Suit",
+      "creator": "siroihakumai",
+      "license": "VRoid Hub custom usage conditions",
+      "sources": [
+        "https://hub.vroid.com/en/characters/1245908975744054638/models/6772996051660461137"
+      ],
+      "status": "review",
+      "vrmTitle": "space suit",
+      "remaining": "Match the original downloaded binary to the creator source."
+    },
+    {
+      "path": "public/models/village-dojo.glb",
+      "sha256": "dd4e480c2fe90090fe3633b9a5f398438303d82a60162997afb67870bf4e4e40",
+      "name": "Training Village dojo",
+      "creator": "PalmStrike",
+      "license": "Project-original",
+      "sources": [
+        "assets/blender/generate_village_dojo.py",
+        "docs/BLENDER_ASSETS.md"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/models/obsidian-courtyard.glb",
+      "sha256": "db0fc0870a42f599b1666325c221a371725c1198d10f0e3559444b48440c8e29",
+      "name": "Obsidian Courtyard",
+      "creator": "PalmStrike; Dimitrios Savva; Amal Kumar",
+      "license": "Project-original mesh; CC0 textures",
+      "sources": [
+        "assets/blender/generate_obsidian_courtyard.py",
+        "https://polyhaven.com/a/rock_wall_09",
+        "https://polyhaven.com/a/dark_rock"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/models/obsidian/floor-diff.jpg",
+      "sha256": "88f37ed2ffe45ea87e0b0c1b912aa66530f5aaaecb01e4c10a6d783cb0af9c82",
+      "name": "Cobblestone Floor 08 (albedo)",
+      "creator": "Rob Tuytel",
+      "license": "CC0",
+      "sources": [
+        "https://polyhaven.com/a/cobblestone_floor_08"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/models/obsidian/floor-normal.jpg",
+      "sha256": "1b538b4a9f49dd0c411751eb764e25efe40a0c6eee54c33c350f6f56d9f746df",
+      "name": "Cobblestone Floor 08 (normal)",
+      "creator": "Rob Tuytel",
+      "license": "CC0",
+      "sources": [
+        "https://polyhaven.com/a/cobblestone_floor_08"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/models/obsidian/floor-rough.jpg",
+      "sha256": "6bd7c0cab14438abb4a7fbd29b068354487d85a0d5b573014558678cdb71f56e",
+      "name": "Cobblestone Floor 08 (roughness)",
+      "creator": "Rob Tuytel",
+      "license": "CC0",
+      "sources": [
+        "https://polyhaven.com/a/cobblestone_floor_08"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/models/obsidian/wasteland-sky.hdr",
+      "sha256": "cb5729bca3698ed59078c909a5afea746b198cec30b16be958b2489b4de50702",
+      "name": "Wasteland Clouds (Pure Sky)",
+      "creator": "Sergej Majboroda; Jarod Guest",
+      "license": "CC0",
+      "sources": [
+        "https://polyhaven.com/a/wasteland_clouds_puresky"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "public/favicon.ico",
+      "sha256": "2994d0c4ad7f2a7ed09b03d761a689997e1f7be60b718236f2bf290befe04504",
+      "name": "PalmStrike hand icon",
+      "creator": "PalmStrike",
+      "license": "Project-original",
+      "sources": [
+        "assets/blender/palmstrike-icon.svg",
+        "index.html"
+      ],
+      "status": "documented"
+    },
+    {
+      "path": "src/game/render-quality.wasm",
+      "sha256": "faf5c268b1e49c80085ddcf42e40079e9daab0a43e8e017a87d17bc6f1151b4b",
+      "name": "Blood render-quality policy",
+      "creator": "PalmStrike",
+      "license": "Project-original",
+      "sources": [
+        "blood-render-quality"
+      ],
+      "status": "documented"
+    }
+  ]
+}
