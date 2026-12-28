@@ -543,6 +543,8 @@ export function buildArenaEnvironment(
   } else if (arenaId === ArenaId.AMBER_AQUEDUCT || arenaId === ArenaId.FROSTBELL_MONASTERY) {
     const amber = arenaId === ArenaId.AMBER_AQUEDUCT;
     const scenery = buildHeritageScenery(amber ? 'aqueduct' : 'monastery', textures, geometries, materials);
+    // Frame the principal facade behind the default three-quarter combat camera.
+    scenery.group.rotation.y = amber ? .66 : .58;
     group.add(scenery.group);
     courtyardDetail = buildCourtyardDetail(cfg.ringRadius, textures.outerTerrainMap, textures.outerTerrainBump);
     group.add(courtyardDetail.group);

@@ -3624,6 +3624,11 @@ class PalmStrikeScript extends xb.Script {
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
     this.arena?.update(this.simTime, dt);
+    // Realm gates are navigation for exploration only. Keep combat sightlines open.
+    if (this.arena) for (const portal of this.arena.portals) {
+      const arch = portal.ringMesh.parent;
+      if (arch) arch.visible = this.phase === GamePhase.EXPLORE;
+    }
 
     if (this.mode === 'online' && this.net.role === 'host' && this.net.bout.ready) {
       this.netSyncTimer -= dt;

@@ -23,6 +23,11 @@ async function check() {
       assert.ok(before>0);
       await page.waitForFunction(()=>performance.getEntriesByType('resource').some(e=>e.name.endsWith('/obsidian-courtyard.glb')&&e.responseEnd>0));
       await page.evaluate(async()=>{for(let i=0;i<8;i++)await new Promise(r=>requestAnimationFrame(r))});
+      await page.waitForFunction(()=>[...document.querySelectorAll('#ps-practice-pad button')].every(el=>{
+        const box=el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+      }),null,{timeout:30000});
+      assert.ok((await page.locator('#ps-title-summary').textContent()).includes(name.toUpperCase()));
       await page.screenshot({path:'arena-captures/'+id+'.png'});
       await page.keyboard.down('w');
       await page.evaluate(async()=>{for(let i=0;i<26;i++)await new Promise(r=>requestAnimationFrame(r))});

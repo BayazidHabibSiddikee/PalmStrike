@@ -26,7 +26,7 @@ test('terrain profiles have valid indexed triangles and continuous seams',()=>{
     assert.equal(vertices.length/3,uv.length/2);
     assert.ok(vertices.every(Number.isFinite));
     assert.ok(indices.every(i=>Number.isInteger(i)&&i>=0&&i<vertices.length/3));
-    const sides=peak?13:12;
+    const sides=peak?23:12;
     for(let j=0;j<vertices.length;j+=(sides+1)*3)
       assert.deepEqual(vertices.slice(j,j+3),vertices.slice(j+sides*3,j+sides*3+3));
   }
