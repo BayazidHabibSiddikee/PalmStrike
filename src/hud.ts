@@ -485,6 +485,7 @@ export class GameHUD {
           </div>
 
           <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
+          <p class="ps-landscape-hint">Phone players: turn your phone sideways for combat.</p>
           <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.</p>
 
           <div class="ps-title-features" aria-label="Game features">

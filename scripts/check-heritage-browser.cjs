@@ -71,6 +71,11 @@ async function check() {
       if(await details.getAttribute('open')===null)await details.locator('summary').click();
       const initialCopies=await page.evaluate(()=>window.arenaStats.copies);
       if(mobile)await page.locator('#ps-start-practice').tap();else await page.locator('#ps-start-practice').click();
+      if(mobile&&width<height){
+        await page.locator('#ps-landscape-gate').waitFor();
+        await page.setViewportSize({width:height,height:width});
+        await page.locator('#ps-landscape-continue').tap();
+      }
       await page.locator('#ps-practice-pad').waitFor();
       console.log(name,'practice started');
       // The fight viewpoint switch is distinct from webcam login/pause and
@@ -108,7 +113,7 @@ async function check() {
       assert.ok(stats.surface,'Expected real arena material shader');
       if(profile==='cinematic')assert.ok(stats.shutter && stats.copies>initialCopies,'Expected active cinematic frame capture');
       else assert.equal(stats.copies,initialCopies,'Smooth mode must avoid cinematic framebuffer copy');
-      await page.screenshot({path:path.join(outputDir,id+'-'+width+'x'+height+'-'+profile+'.png')});
+      await page.screenshot({path:path.join(outputDir,id+'-'+page.viewportSize().width+'x'+page.viewportSize().height+'-'+profile+'.png')});
       const samples=Number(process.env.PALMSTRIKE_SAMPLE_FRAMES||0);
       if(samples>1){
         const timing=await page.evaluate(async n=>{
@@ -124,12 +129,23 @@ async function check() {
         console.log(name,'headless frame timing (not device FPS)',timing);
       }
       if(process.env.PALMSTRIKE_ROTATE==='1'){
-        await page.setViewportSize({width:height,height:width});
+        if(mobile){
+          // Landscape-first: portrait rotation must suspend input, not move
+          // the practice pad into a playable portrait layout.
+          const current=page.viewportSize();
+          if(current.width>current.height){
+            await page.setViewportSize({width:current.height,height:current.width});
+            await page.locator('#ps-landscape-gate').waitFor();
+            assert.equal(await page.locator('#ps-ui-root').evaluate(el=>el.inert),true);
+            await page.setViewportSize(current);
+            await page.locator('#ps-landscape-gate').waitFor({state:'hidden'});
+          }
+        } else await page.setViewportSize({width:height,height:width});
         await page.waitForFunction(()=>[...document.querySelectorAll('#ps-practice-pad button')].every(el=>{
           const box=el.getBoundingClientRect();
           return box.width>0&&box.height>=34&&el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
         }));
-        await page.screenshot({path:path.join(outputDir,id+'-'+height+'x'+width+'-'+profile+'-rotated.png')});
+        await page.screenshot({path:path.join(outputDir,id+'-'+page.viewportSize().width+'x'+page.viewportSize().height+'-'+profile+'-rotated.png')});
         console.log(name,'rotated layout: all control centers reachable');
       }
       if(!sweep){
@@ -143,6 +159,7 @@ async function check() {
       console.log(name,'practice jab reduced HP',before,'to',await hp());
       }
       if(mobile)await page.locator('#ps-practice-exit').tap();else await page.locator('#ps-practice-exit').click();
+      if(mobile&&width<height)await page.setViewportSize({width,height});
       await page.locator('.ps-title-screen').waitFor();
     }
     assert.deepEqual(errors,[]);

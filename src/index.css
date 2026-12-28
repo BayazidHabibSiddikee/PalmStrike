@@ -5361,3 +5361,30 @@ canvas {
     #ps-practice-pad button, #ps-practice-pad .ps-practice-head button { min-height: 44px; }
   }
 }
+
+/* Phone gameplay is landscape-first; menu/settings remain readable upright. */
+.ps-landscape-hint { display: none; }
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 820px) {
+  .ps-landscape-hint { display: block; margin: 0; color: var(--ps-gold); font-size: 12px; text-align: center; }
+}
+.ps-landscape-gate[hidden] { display:none; }
+.ps-landscape-gate {
+  position: fixed; z-index: 2147483647; inset: 0; display: grid; place-items: center;
+  padding: max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right))
+    max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background: radial-gradient(ellipse at center,#2c2224,var(--ps-bg) 75%);
+  color: var(--ps-ink); overflow: auto;
+}
+.ps-landscape-card { width: min(380px,100%); display:flex; flex-direction:column;
+  align-items:center; text-align:center; gap:12px; padding:22px 16px;
+  border:1px solid var(--ps-border); border-radius:16px; background:var(--ps-panel-strong); }
+.ps-landscape-icon { color: var(--ps-gold-bright); max-height:66px; }
+.ps-landscape-card h2 { margin:0; color:var(--ps-gold-bright); font:700 24px var(--font-display); }
+.ps-landscape-card p { margin:0; font: 14px/1.5 var(--font-ui); }
+.ps-landscape-actions { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; }
+.ps-landscape-actions button { min-height:44px; flex:1; }
+.ps-landscape-actions button[hidden] { display:none; }
+@media (max-height:400px) {
+  .ps-landscape-card { padding:12px 16px; gap:8px; }
+  .ps-landscape-icon { max-height:36px; }
+}

@@ -1,0 +1,90 @@
+const {chromium}=require(process.env.PALMSTRIKE_PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+
+async function check(){
+ const output=process.env.PALMSTRIKE_CAPTURE_DIR||'arena-captures';
+ const base=process.env.PALMSTRIKE_BROWSER_URL||'http://127.0.0.1:4173/';
+ const origin=new URL(base).origin;
+ const args=process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
+ fs.mkdirSync(output,{recursive:true});
+ const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:740},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(60000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(/PalmStrike initialization error|An error occurred in script|GL_INVALID|WebGLProgram: Shader Error/.test(m.text()))errors.push(m.text().slice(0,1000));});
+  await page.route('**/*',r=>r.request().url().startsWith('http')&&new URL(r.request().url()).origin!==origin?r.abort('blockedbyclient'):r.continue());
+  await page.addInitScript(()=>{
+   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'mountain_dojo'}));
+   window.cameraRequests=0;
+   if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=async()=>{window.cameraRequests++;throw new DOMException('camera denied for test','NotAllowedError');};
+  });
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  await page.locator('#ps-boot').waitFor({state:'detached',timeout:60000});
+  const gate=page.locator('#ps-landscape-gate');
+  const cancel=page.locator('#ps-landscape-cancel');
+  const proceed=page.locator('#ps-landscape-continue');
+  const practice=page.locator('#ps-practice-pad');
+  const title=page.locator('.ps-title-screen');
+  await title.waitFor();
+  await page.locator('#ps-start-duel').tap();
+  await gate.waitFor();
+  assert.equal(await proceed.isVisible(),false);
+  assert.equal(await page.evaluate(()=>window.cameraRequests),0);
+  assert.equal(await page.locator('#ps-ui-root').evaluate(el=>el.inert),true);
+  await cancel.tap();
+  await gate.waitFor({state:'hidden'});
+  assert.equal(await title.isVisible(),true);
+  assert.equal(await page.evaluate(()=>window.cameraRequests),0);
+  console.log('Portrait duel: no camera permission or match start before rotation.');
+  const details=page.locator('.ps-optional-practice');
+  if(await details.getAttribute('open')===null)await details.locator('summary').tap();
+  await page.locator('#ps-start-practice').tap();
+  await gate.waitFor();
+  assert.equal(await practice.isVisible(),false);
+  await page.screenshot({path:path.join(output,'rotate-gate-portrait.png')});
+  await page.setViewportSize({width:740,height:390});
+  await proceed.waitFor();
+  assert.equal(await practice.isVisible(),false,'Rotation alone must not start match');
+  await proceed.tap();
+  await gate.waitFor({state:'hidden'});
+  await practice.waitFor();
+  assert.equal(await page.locator('#ps-ui-root').evaluate(el=>el.inert),false);
+  const reachable=()=>page.waitForFunction(()=>[...document.querySelectorAll('#ps-practice-pad button')].every(el=>{
+   const b=el.getBoundingClientRect();
+   return b.width>0&&b.height>=34&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+  }));
+  await reachable();
+  await page.screenshot({path:path.join(output,'landscape-play.png')});
+  console.log('Landscape confirmation: practice started and every control center is reachable.');
+  await page.setViewportSize({width:390,height:740});
+  await gate.waitFor();
+  const before=await page.locator('#ps-e-hp').textContent();
+  const pBefore=await page.locator('#ps-p-hp').textContent();
+  await page.keyboard.press('j');
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator('#ps-e-hp').textContent(),before);
+  assert.equal(await page.locator('#ps-p-hp').textContent(),pBefore);
+  assert.equal(await page.locator('#ps-ui-root').evaluate(el=>el.inert),true);
+  assert.match(await gate.innerText(),/local match is paused/i);
+  await page.setViewportSize({width:740,height:390});
+  await gate.waitFor({state:'hidden'});
+  await reachable();
+  assert.equal(await practice.isVisible(),true);
+  assert.equal(await page.evaluate(()=>window.cameraRequests),0);
+  console.log('Rotated mid-match: local state paused; returning to landscape restores controls.');
+  await page.setViewportSize({width:390,height:740});
+  await gate.waitFor();
+  await cancel.tap();
+  await title.waitFor();
+  await gate.waitFor({state:'hidden'});
+  assert.equal(await page.locator('#ps-ui-root').evaluate(el=>el.inert),false);
+  console.log('Exit from portrait gate safely returns to responsive title.');
+  assert.deepEqual(errors,[]);
+ } finally {await browser.close();}
+}
+
+check().catch(error=>{console.error(error);process.exitCode=1;});
