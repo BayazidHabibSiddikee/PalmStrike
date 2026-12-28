@@ -2891,6 +2891,8 @@ export class GameHUD {
     }
   }
 
+  public closeOnlineLobby(): void { this.onlineModal.close(); }
+
   public openServerLobby(): void {
     this.onlineModal.setArchTab('server');
     this.onlineModal.show();

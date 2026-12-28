@@ -223,3 +223,21 @@ test('actual keyboard presentation shortcut saves once, respects editing focus a
   expect(game.hp).toBe(82);expect(game.save.wins).toBe(42);
   expect(game.phase).toBe(GamePhase.PLAYING);expect(game.mode).toBe('server_arena');
 });
+
+test('Escape closes an online lobby without leaving the connected room or acting in combat',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const start=source.indexOf('  private handleKeyDown('),end=source.indexOf('  private releaseNetworkInput',start);
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class LobbyFixture { '+source.slice(start,end)+' }');
+  const Fixture=new Function(js+';return LobbyFixture;')();
+  let closed=0,settings=0,prevented=0;
+  const game=Object.assign(new Fixture(),{
+    settingsOpen:false,studioOpen:true,onlineRoomOpen:true,mode:'solo',phase:'title',
+    hud:{closeOnlineLobby:()=>closed++,closeSettings:()=>settings++},
+  });
+  const escape=()=>game.handleKeyDown({code:'Escape',preventDefault:()=>prevented++});
+  escape();expect([closed,settings,prevented]).toEqual([1,0,1]);
+  game.settingsOpen=true;escape();expect([closed,settings,prevented]).toEqual([1,1,1]);
+  game.settingsOpen=false;game.onlineRoomOpen=false;escape();
+  expect([closed,settings,prevented]).toEqual([1,1,1]);
+  expect(game.mode).toBe('solo');expect(game.phase).toBe('title');
+});

@@ -1809,6 +1809,7 @@ class PalmStrikeScript extends xb.Script {
 
     if (this.settingsOpen || this.studioOpen) {
       if (code === 'Escape' && this.settingsOpen) this.hud.closeSettings();
+      else if (code === 'Escape' && this.onlineRoomOpen) { e.preventDefault(); this.hud.closeOnlineLobby(); }
       return;
     }
 
