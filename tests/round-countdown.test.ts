@@ -65,12 +65,13 @@ test('actual game snapshot handler clears effects and snaps spawns only at new r
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GameFixture { '+text.slice(start,end)+' }');
   const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100);
   const rig=()=>({root:{position:new THREE.Vector3(),rotation:{y:0},visible:false},setMoveState:()=>{},setChiAura:()=>{}});
-  let clears=0,inputs=0,popups=0,lobbyOpens=0;
+  let clears=0,inputs=0,popups=0,lobbyOpens=0,cameraResets=0;
   const game=Object.assign(new Fixture(),{
     mode:'server_arena',phase:GamePhase.VICTORY,previousServerMatchId:'first',previousServerRound:2,
     score:999,hitsLanded:8,hitsBlocked:2,playerRounds:2,enemyRounds:0,playerDamageFlash:.8,camZoomBoost:5,
     playerRig:rig(),enemyRig:rig(),playerPos:new THREE.Vector3(4,0,4),enemyPos:new THREE.Vector3(-4,0,-4),
     remoteRigs:new Map([['b',rig()]]),remotePositions:new Map([['b',new THREE.Vector3(-4,0,-4)]]),
+    fightCamera:{reset:()=>cameraResets++},
     packVfx:{clearServerSpells:()=>{},beginCastFrame:()=>{},clear:()=>clears++},
     particles:{clear:()=>{}},hud:{clearCombatPopups:()=>popups++,openServerLobby:()=>lobbyOpens++},practiceInput:{clear:()=>{}},
     applyStagedVrms:()=>{},cameraUsable:()=>true,releaseNetworkInput:()=>inputs++,triggerCallout:()=>{},
@@ -85,11 +86,11 @@ test('actual game snapshot handler clears effects and snaps spawns only at new r
   game.handleServerRoomSnapshot(fresh);
   expect(game.phase).toBe(GamePhase.PLAYING);expect(game.score).toBe(0);expect(game.playerRounds).toBe(0);
   expect(game.playerDamageFlash).toBe(0);expect(game.playerPos.toArray()).toEqual([0,0,1]);
-  expect(game.remotePositions.get('b').toArray()).toEqual([0,0,-1]);expect([clears,inputs,popups]).toEqual([1,1,1]);
+  expect(game.remotePositions.get('b').toArray()).toEqual([0,0,-1]);expect([clears,inputs,popups,cameraResets]).toEqual([1,1,1,1]);
   game.score=60;game.handleServerRoomSnapshot({...fresh,roundCountdown:1});
-  expect([clears,inputs,popups]).toEqual([1,1,1]);expect(game.score).toBe(60);
+  expect([clears,inputs,popups,cameraResets]).toEqual([1,1,1,1]);expect(game.score).toBe(60);
   game.handleServerRoomSnapshot({...fresh,roundNumber:2,redScore:1});
-  expect(game.score).toBe(60);expect(game.playerRounds).toBe(1);expect([clears,inputs,popups]).toEqual([2,2,2]);
+  expect(game.score).toBe(60);expect(game.playerRounds).toBe(1);expect([clears,inputs,popups,cameraResets]).toEqual([2,2,2,2]);
   game.phase=GamePhase.VICTORY;game.cameraUsable=()=>false;
   game.handleServerRoomSnapshot({...fresh,matchId:'third'});
   expect(game.phase).toBe(GamePhase.PAUSED);expect(game.cameraPausePhase).toBe(GamePhase.PLAYING);

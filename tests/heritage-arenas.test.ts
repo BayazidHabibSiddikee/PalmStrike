@@ -74,6 +74,10 @@ test('all five stone arenas support profile switches, cuts and safe teardown',()
     render('auto');expect(pass.visible).toBe(false);
     render('cinematic');expect(pass.visible).toBe(true);
     x+=.05;render('cinematic');expect(pass.material.uniforms.psHands.value[0].z).toBeGreaterThan(0);
+    camera.position.set(.6,.15,.5);camera.lookAt(0,0,-2);camera.fov=65;camera.updateProjectionMatrix();
+    render('cinematic');expect(pass.material.uniforms.psHands.value[0].z).toBe(0);
+    expect(pass.material.uniforms.psHands.value[0].w).toBe(0);
+    x+=.05;render('cinematic');expect(Math.abs(pass.material.uniforms.psHands.value[0].z)).toBeGreaterThan(0);
     fx.reset();x+=.04;render('cinematic');expect(pass.material.uniforms.psHands.value[0].z).toBe(0);
     render('cinematic',true);expect(pass.visible).toBe(false);
     render('smooth');expect(pass.visible).toBe(false);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { FightCamera, type FighterCameraPoint } from './game/fightCamera.ts';
 import { hasArenaFinish } from './game/arenaFinish.ts';
 import { ArenaSkyLifecycle, OBSIDIAN_SKY } from './game/arenaArt.ts';
 import * as xb from 'xrblocks';
@@ -173,6 +174,7 @@ class PalmStrikeScript extends xb.Script {
   private shakeIntensity = 0;
   private simTime = 0;
   private lastFrameMs = 0;
+  private cameraFrameDt = 1/60;
   private camZoomBoost = 0;
   private baseCamFov = 50;
   private bossCutsceneTimer = 0;
@@ -366,6 +368,9 @@ class PalmStrikeScript extends xb.Script {
   private tutPreviewDuration = 0.55;
 
   // Scratch vectors (zero GC in update loop)
+  private readonly fightCamera = new FightCamera();
+  private readonly cameraPoints: FighterCameraPoint[] = [];
+  private readonly cameraMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly _camTarget = new THREE.Vector3();
   private readonly _camLook = new THREE.Vector3();
   private readonly _scratchA = new THREE.Vector3();
@@ -1513,6 +1518,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private resetPositions(): void {
+    this.fightCamera.reset();
     this.playerPos.set(0, 0, 1.35);
     this.enemyPos.set(0, 0, -1.05);
     this.playerRig.root.position.copy(this.playerPos);
@@ -3380,6 +3386,7 @@ class PalmStrikeScript extends xb.Script {
         this.pendingCameraAction = null;
       }
       if (newRound) {
+        this.fightCamera.reset();
         // Clear celebration, hit effects and old inputs instead of interpolating
         // old KO positions into the next round. Keep loaded character rigs.
         this.packVfx.clear();
@@ -3734,6 +3741,7 @@ class PalmStrikeScript extends xb.Script {
     const nowMs = performance.now();
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
+    this.cameraFrameDt = rawDt;
     const qualityActive = this.save.graphicsProfile === 'auto' && !document.hidden &&
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
        this.phase === GamePhase.EXPLORE || this.phase === GamePhase.REPLAY) &&
@@ -3745,17 +3753,6 @@ class PalmStrikeScript extends xb.Script {
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
     this.arena?.update(this.simTime, dt);
-    if (this.arena?.finish) {
-      const renderer=xb.core.renderer;
-      const pixels=renderer instanceof THREE.WebGLRenderer&&this.save.graphicsProfile==='cinematic'
-        ? renderer.getDrawingBufferSize(this.finishBufferSize).x*this.finishBufferSize.y : 0;
-      const rival = this.mode === 'server_arena' ? this.remoteRigs.values().next().value : this.enemyRig;
-      this.arena.finish.update(this.simTime, rawDt, this.save.graphicsProfile, xb.core.camera,
-        this.playerRig, rival, !document.hidden && !this.settingsOpen &&
-          (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
-           this.phase === GamePhase.REPLAY || this.phase === GamePhase.EXPLORE),
-        !(renderer instanceof THREE.WebGLRenderer) || renderer.xr.isPresenting,pixels);
-    }
     // Realm gates are navigation for exploration only. Keep combat sightlines open.
     if (this.arena) for (const portal of this.arena.portals) {
       const arch = portal.ringMesh.parent;
@@ -4614,6 +4611,8 @@ class PalmStrikeScript extends xb.Script {
     this.arena?.finish?.reset();
     if (!this.activeReplay || this.phase !== GamePhase.REPLAY || this.replayCastLoading) return;
     this.particles.clear();
+    this.fightCamera.reset();
+    this.shakeIntensity = this.camZoomBoost = 0;
     this.replayTime = Math.max(0, Math.min(this.activeReplay.durationSec, timeSec));
     const sampled = sampleReplayAt(this.activeReplay, this.replayTime);
     this.replayLastFrameIdx = sampled.index;
@@ -4887,18 +4886,28 @@ class PalmStrikeScript extends xb.Script {
 
   private updateCamera(dt: number): void {
     const cam = xb.core.camera;
-    const damp = 1 - Math.exp(-5.5 * dt);
-
+    if (!(cam instanceof THREE.PerspectiveCamera)) return;
+    const reduced = this.cameraMotionPreference.matches;
+    const effects = { zoom: this.camZoomBoost, shake: this.shakeIntensity, reduced,
+      smooth: this.save.graphicsProfile === 'smooth' };
+    this.camZoomBoost = Math.max(0, this.camZoomBoost - dt * 14);
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.15);
+    let shotKind = 'combat';
+    let adaptive = false;
+    this.cameraPoints.length = 0;
     if (this.phase === GamePhase.REPLAY) {
       const midX = (this.playerPos.x + this.enemyPos.x) * 0.5;
       const midZ = (this.playerPos.z + this.enemyPos.z) * 0.5;
-      const span = Math.max(2.1, this.playerPos.distanceTo(this.enemyPos));
       const mode: string =
         this.replayCameraAngle === 'director'
           ? this.replayDirectorMode
           : this.replayCameraAngle;
 
-      if (mode === 'low_hero' || mode === 'push_p1') {
+      shotKind = 'replay';
+      if (reduced || mode === 'broadcast' || mode === 'sideline') {
+        this.cameraPoints.push(this.playerPos, this.enemyPos);
+        adaptive = true;
+      } else if (mode === 'low_hero' || mode === 'push_p1') {
         // Dramatic low-angle push-in beside Player 1 looking past into opponent
         this._scratchA.subVectors(this.enemyPos, this.playerPos).setY(0).normalize();
         this._scratchB.set(-this._scratchA.z, 0, this._scratchA.x);
@@ -4937,14 +4946,24 @@ class PalmStrikeScript extends xb.Script {
         this._camLook.set(this.enemyPos.x, 1.28, this.enemyPos.z);
       } else {
         // Sideline Broadcast / Director Neutral
-        this._camTarget.set(midX + 3.45 + span * 0.38, 2.35, midZ + 2.75 + span * 0.42);
-        this._camLook.set(midX, 1.2, midZ);
+        this.cameraPoints.push(this.playerPos, this.enemyPos);
+        adaptive = true;
       }
+    } else if (this.phase === GamePhase.TITLE && (reduced || cam.aspect < .8)) {
+      shotKind = 'title';
+      this.cameraPoints.push(this.playerPos, this.enemyPos);
+      adaptive = true;
     } else if (this.phase === GamePhase.TITLE) {
+      shotKind = 'title';
       const orbitA = this.simTime * 0.22;
       this._camTarget.set(Math.sin(orbitA) * 5.6, 2.55, Math.cos(orbitA) * 5.6);
       this._camLook.set(0, 1.2, 0);
+    } else if (this.phase === GamePhase.VICTORY && (reduced || cam.aspect < .8)) {
+      shotKind = 'victory';
+      this.cameraPoints.push(this.playerPos);
+      adaptive = true;
     } else if (this.phase === GamePhase.VICTORY) {
+      shotKind = 'victory';
       // Sweeping slow-motion low-angle hero orbit framing both the winner and skyward fireworks
       const orbitA = this.victoryOrbitAngle + this.victoryTime * 0.34;
       const radius = 4.6 + Math.sin(this.victoryTime * 0.6) * 0.45;
@@ -4955,65 +4974,47 @@ class PalmStrikeScript extends xb.Script {
         this.playerPos.z + Math.cos(orbitA) * radius,
       );
       this._camLook.set(this.playerPos.x, 2.05, this.playerPos.z);
-    } else if (this.bossCutsceneTimer > 0) {
+    } else if (this.bossCutsceneTimer > 0 && !reduced) {
+      shotKind = 'boss';
       // Dramatic low-angle push-in onto Boss Vaelor entering Phase 2
       this._camTarget.set(this.enemyPos.x + 2.4, 1.85, this.enemyPos.z + 2.6);
       this._camLook.set(this.enemyPos.x, 1.45, this.enemyPos.z);
     } else if (this.phase === GamePhase.EXPLORE) {
+      shotKind = 'explore';
       this._camTarget.set(this.playerPos.x, 3.3, this.playerPos.z + 5.8);
       this._camLook.set(this.playerPos.x, 1.1, this.playerPos.z - 0.8);
     } else if (this.mode === 'server_arena') {
-      // Tactical wide arena view framing up to 8 simultaneous fighters
+      // Frame the rendered positions, not the jittery network snapshots.
+      // Include every surviving fighter, including for spectator cameras.
       const srv = this.authClient.getSnapshot();
-      let cx = 0;
-      let cz = 0;
-      let count = 0;
       for (const f of srv.fighters) {
-        if (!f.ko) {
-          cx += f.x;
-          cz += f.z;
-          count++;
-        }
+        if (f.ko) continue;
+        this.cameraPoints.push(f.id === srv.selfId ? this.playerPos :
+          this.remotePositions.get(f.id) ?? f);
       }
-      if (count > 0) {
-        cx /= count;
-        cz /= count;
-      }
-      const wideSpan = Math.max(3.6, count > 2 ? 6.2 : 3.8);
-      this._camTarget.set(cx + 3.8, 3.35 + (count > 2 ? 0.8 : 0), cz + wideSpan * 1.05);
-      this._camLook.set(cx, 1.15, cz);
+      adaptive = true;
     } else {
-      // Dynamic side-three-quarter fighting camera keeping both fighters cleanly framed
-      const midX = (this.playerPos.x + this.enemyPos.x) * 0.5;
-      const midZ = (this.playerPos.z + this.enemyPos.z) * 0.5;
-      const span = Math.max(2.2, this.playerPos.distanceTo(this.enemyPos));
-      this._camTarget.set(midX + 3.25 + span * 0.35, 2.18, midZ + 2.65 + span * 0.42);
-      this._camLook.set(midX, 1.18, midZ);
+      this.cameraPoints.push(this.playerPos, this.enemyPos);
+      adaptive = true;
     }
 
-    cam.position.lerp(this._camTarget, damp);
-
-    // Dynamic FOV zoom punch on heavy hits, parries, finishers, specials & boss surge
-    if (this.camZoomBoost > 0.01) {
-      this.camZoomBoost = Math.max(0, this.camZoomBoost - dt * 14);
+    if (adaptive) {
+      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed');
+    } else {
+      this.fightCamera.shot(cam, this._camTarget, this._camLook, dt, this.baseCamFov, effects, shotKind);
     }
-    if (cam instanceof THREE.PerspectiveCamera) {
-      const targetFov = this.baseCamFov - this.camZoomBoost;
-      if (Math.abs(cam.fov - targetFov) > 0.08) {
-        cam.fov += (targetFov - cam.fov) * (1 - Math.exp(-10 * dt));
-        cam.updateProjectionMatrix();
-      }
-    }
-
-    // Decaying camera shake on heavy strikes
-    if (this.shakeIntensity > 0.002) {
-      cam.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-      cam.position.y += (Math.random() - 0.5) * this.shakeIntensity;
-      this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.15);
-    }
-
-    cam.lookAt(this._camLook);
     this.handTrails?.update(dt, cam);
+    if (this.arena?.finish) {
+      const renderer=xb.core.renderer;
+      const pixels=renderer instanceof THREE.WebGLRenderer&&this.save.graphicsProfile==='cinematic'
+        ? renderer.getDrawingBufferSize(this.finishBufferSize).x*this.finishBufferSize.y : 0;
+      const rival = this.mode === 'server_arena' ? this.remoteRigs.values().next().value : this.enemyRig;
+      this.arena.finish.update(this.simTime, this.cameraFrameDt, this.save.graphicsProfile, xb.core.camera,
+        this.playerRig, rival, !document.hidden && !this.settingsOpen &&
+          (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+           this.phase === GamePhase.REPLAY || this.phase === GamePhase.EXPLORE),
+        !(renderer instanceof THREE.WebGLRenderer) || renderer.xr.isPresenting,pixels);
+    }
   }
 
   private launchVictoryFirework(openingSalvo: boolean): void {

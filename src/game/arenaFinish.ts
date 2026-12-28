@@ -111,6 +111,9 @@ export class ArenaFinish {
   private readonly seen=new WeakSet<THREE.MeshStandardMaterial>();
   private readonly hands=Array.from({length:4},()=>new THREE.Vector4(-1,-1,0,0));
   private readonly point=new THREE.Vector3();
+  private readonly priorWorld=Array.from({length:4},()=>new THREE.Vector3());
+  private readonly world=new THREE.Vector3();
+  private readonly projectedPrevious=new THREE.Vector3();
   private readonly size=new THREE.Vector2();
   private readonly pass:THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;
   private frame:THREE.FramebufferTexture|null=null;
@@ -199,15 +202,21 @@ export class ArenaFinish {
     for(let i=0;i<4;i++){
       const rig=i<2?player:rival,hand=this.hands[i];
       if(!rig?.root.visible){hand.set(-1,-1,0,0);continue;}
-      rig.getGloveWorldPosition(i%2?'right':'left',this.point).project(camera);
+      rig.getGloveWorldPosition(i%2?'right':'left',this.world);
+      this.point.copy(this.world).project(camera);
       const x=.5+.5*this.point.x,y=.5+.5*this.point.y;
       if(!(this.point.z>=-1&&this.point.z<=1&&x>=0&&x<=1&&y>=0&&y<=1)){
         hand.set(-1,-1,0,0);continue;
       }
-      const dx=x-hand.x,dy=y-hand.y;
-      const k=this.previous&&hand.x>=0&&(i<2||this.lastRival===rival)&&dt>0?
+      // Project both world samples through the current camera: camera pan,
+      // dolly, orientation and shake alone must not create a glove trail.
+      this.projectedPrevious.copy(this.priorWorld[i]).project(camera);
+      const dx=x-(.5+.5*this.projectedPrevious.x),dy=y-(.5+.5*this.projectedPrevious.y);
+      const k=this.previous&&hand.x>=0&&(i<2||this.lastRival===rival)&&dt>0&&
+        Number.isFinite(dx+dy)&&this.projectedPrevious.z>=-1&&this.projectedPrevious.z<=1?
         shutterScale(dt,Math.hypot(dx,dy)/dt)/dt:0;
-      hand.set(x,y,dx*k,dy*k);
+      hand.set(x,y,k?dx*k:0,k?dy*k:0);
+      this.priorWorld[i].copy(this.world);
     }
     this.lastRival=rival;this.previous=true;
   }
