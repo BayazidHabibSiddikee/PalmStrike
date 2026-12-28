@@ -5305,3 +5305,7 @@ canvas {
   color: #e9d4ad;
 }
 .ps-camera-ready[data-ready="true"] { border-color: #55c6a2; color: #83dfbd; }
+
+/* Keep the local practice panel above the renderer's initial mouse/keyboard hint. */
+#ps-ui-root:has(#ps-practice-pad:not(.hidden)) { z-index: 2147483646; }
+#ps-practice-pad { background: #10151f; }
