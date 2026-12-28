@@ -520,7 +520,7 @@ class PalmStrikeScript extends xb.Script {
         this.cameraPausePhase = null;
         this.cancelCamera();
         this.mode = 'solo';
-        this.loadArena(ArenaId.TRAINING_VILLAGE);
+        this.loadArena(BONUS_ARENAS.includes(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING, true);
       },
       onPracticeControl: (owner, action, down) => {
@@ -530,7 +530,7 @@ class PalmStrikeScript extends xb.Script {
       onStartTraining: () => {
         this.sound.unlock();
         this.mode = 'solo';
-        this.loadArena(ArenaId.TRAINING_VILLAGE);
+        this.loadArena(BONUS_ARENAS.includes(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING);
       },
       onStartDailyTrial: () => {

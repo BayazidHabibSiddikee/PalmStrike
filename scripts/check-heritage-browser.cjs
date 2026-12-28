@@ -1,0 +1,45 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+
+async function check() {
+  fs.mkdirSync('arena-captures',{recursive:true});
+  const browser = await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+  const page = await browser.newPage({viewport:{width:1120,height:700}});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(120000);
+  try {
+    await page.goto('http://127.0.0.1:4173/');
+    for(const [id,name] of [['amber_aqueduct','Amber Aqueduct'],['frostbell_monastery','Frostbell Monastery']]){
+      await page.locator('.ps-arena-chip').filter({hasText:name}).click();
+      await page.waitForFunction(label=>document.querySelector('#ps-title-summary')?.textContent.includes(label),name.toUpperCase());
+      const details=page.locator('.ps-optional-practice');
+      if(await details.getAttribute('open')===null)await details.locator('summary').click();
+      await page.locator('#ps-start-practice').click();
+      await page.locator('#ps-practice-pad').waitFor();
+      const hp=()=>page.locator('#ps-e-hp').evaluate(el=>Number(el.textContent));
+      const before=await hp();
+      assert.ok(before>0);
+      await page.waitForFunction(()=>performance.getEntriesByType('resource').some(e=>e.name.endsWith('/obsidian-courtyard.glb')&&e.responseEnd>0));
+      await page.evaluate(async()=>{for(let i=0;i<8;i++)await new Promise(r=>requestAnimationFrame(r))});
+      await page.screenshot({path:'arena-captures/'+id+'.png'});
+      await page.keyboard.down('w');
+      await page.evaluate(async()=>{for(let i=0;i<26;i++)await new Promise(r=>requestAnimationFrame(r))});
+      await page.keyboard.up('w');
+      await page.keyboard.down('j');
+      try {
+        await page.waitForFunction(h=>Number(document.querySelector('#ps-e-hp').textContent)<h,before,{polling:250,timeout:45000});
+      } finally { await page.keyboard.up('j'); }
+      console.log(name,'practice jab reduced HP',before,'to',await hp());
+      await page.locator('#ps-practice-exit').click();
+      await page.locator('.ps-title-screen').waitFor();
+    }
+    assert.deepEqual(errors,[]);
+  } catch(error) {
+    console.error(errors);
+    await page.screenshot({path:'arena-captures/failure.png'}).catch(()=>{});
+    throw error;
+  } finally { await browser.close(); }
+}
+check().catch(error=>{console.error(error);process.exitCode=1});
