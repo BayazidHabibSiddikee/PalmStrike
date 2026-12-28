@@ -11,7 +11,8 @@ export interface BoutClock extends BoutStamp { roundPhase: BoutPhase; countdown:
 const PACKS = new Set(['hand_combat','sword_duel','wrestling_brawl','sorcery_clash']);
 const ARENAS = new Set<string>(Object.values(ArenaId));
 const PHASES = new Set<BoutPhase>(['waiting','countdown','fighting','round_end','paused','ended']);
-export const DIRECT_P2P_BETA = (import.meta as ImportMeta & {env?: Record<string,string|undefined>}).env?.VITE_DIRECT_P2P_BETA === '1';
+// Offline LAN edition uses the host's local authoritative server, not external ICE/signaling.
+export const DIRECT_P2P_BETA = false;
 
 function validId(id: unknown): id is string { return typeof id === 'string' && /^[a-f0-9]{32}$/.test(id); }
 export function validPrepare(msg: BoutPrepare): boolean {

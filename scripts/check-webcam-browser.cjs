@@ -139,6 +139,7 @@ async function check(){
   assert.ok(model&&model.status===200,'Missing local task');
   assert.ok(wasm&&wasm.status===200&&wasm.mime?.includes('application/wasm'),'Missing local WASM or incorrect MIME');
   assert.ok(!blocked.some(u=>u.includes('mediapipe')||u.includes('hand_landmarker')),'Unexpected model CDN network call');
+  if(process.env.PALMSTRIKE_EXPECT_OFFLINE==='1')assert.deepEqual(blocked,[],'LAN edition attempted an external HTTP request');
   assert.deepEqual(errors,[]);
   console.log({localAssets:assets.map(a=>a.url.split('/hand-ai/')[1]),ready,externalRequestsBlocked:blocked.length});
  }finally{await browser.close();}

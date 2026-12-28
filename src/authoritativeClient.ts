@@ -126,14 +126,9 @@ function getStablePlayerId(): string {
 
 const PLAYER_ID = getStablePlayerId();
 
-const ARENA_BASE_URL = (() => {
-  const configured =
-    (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
-      ?.VITE_ARENA_URL ?? 'https://palmstrike-arena.palmstrike-bhs04.workers.dev';
-  let normalized = configured === 'same-origin' ? globalThis.location.origin : configured;
-  while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
-  return normalized;
-})();
+// LAN edition: never fall back to a remote Cloudflare room service.
+const ARENA_BASE_URL = typeof globalThis.location !== 'undefined'
+  ? globalThis.location.origin : 'http://127.0.0.1:3000';
 
 /**
  * WebSocket client for the server-authoritative multi-room arena engine.

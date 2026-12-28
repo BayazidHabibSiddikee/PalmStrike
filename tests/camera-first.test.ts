@@ -167,7 +167,7 @@ test('source connection keeps camera data local and permission only from explici
   expect(source).toContain('this.cameraCapture?.cancel()');
   expect(source).toContain("window.addEventListener('pagehide', this.onPageHideBound)");
   expect(hud).toContain('<summary>Optional local controls</summary>');
-  expect(hud).toContain('opponents see your fighter, not your video');
+  expect(hud).toContain('friends see your fighter, not your video');
 });
 
 test('actual multiplayer input serializer never sends extra video, landmarks or microphone fields',()=>{

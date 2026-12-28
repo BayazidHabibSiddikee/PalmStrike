@@ -486,12 +486,12 @@ export class GameHUD {
 
           <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
           <p class="ps-landscape-hint">Phone players: turn your phone sideways for combat.</p>
-          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.</p>
+          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled local fights. Your camera is processed on your device; friends see your fighter, not your video.</p>
 
           <div class="ps-title-features" aria-label="Game features">
             <span>WEBCAM GESTURES</span>
             <span>ADAPTIVE AI</span>
-            <span>ONLINE ROOMS</span>
+            <span>LAN ROOMS</span>
           </div>
         </section>
 
@@ -554,11 +554,11 @@ export class GameHUD {
                 <span>ROOMS &amp; COMMUNITY</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>4v4 / 8-player Royale</span></button>
+                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">LAN Rooms <span>4v4 / 8-player Royale</span></button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
                 <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
               </div>
-              <p class="ps-hub-note">Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.</p>
+              <p class="ps-hub-note">Connect to the same Wi-Fi or hotspot, open the host’s LAN address, and join using a room code.</p>
             </div>
           </div>
         </section>

@@ -13,3 +13,6 @@ assets/godot/art-validation/.godot/
 
 # Locally pinned MediaPipe model, emitted into dist by Vite.
 .hand-ai-cache/
+
+# Private LAN test package (not a public release)
+/lan-bundle/
