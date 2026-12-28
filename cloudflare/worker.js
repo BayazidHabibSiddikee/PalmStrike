@@ -316,6 +316,7 @@ function serializeRoom(room) {
   };
 }
 function restoreRoom(data) {
+  const events = Array.isArray(data.events) ? data.events.slice(-24) : [];
   const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) && data.gamePack==="sorcery_clash" ? restoreSpells(data.spells) : [];
   return {
     ...data,
@@ -332,7 +333,8 @@ function restoreRoom(data) {
       vz: Number.isFinite(fighter.vz) ? fighter.vz : 0,
     }])),
     clients: new Map(),
-    events: Array.isArray(data.events) ? data.events : [],
+    events,
+    nextEventId: Math.max(Number.isSafeInteger(data.nextEventId) && data.nextEventId > 0 ? data.nextEventId : 1, ...events.filter(e=>e && Number.isSafeInteger(e.id) && e.id>0).map(e=>e.id+1)),
     nextSpellId: Math.max(Number.isSafeInteger(data.nextSpellId) && data.nextSpellId > 0 ? data.nextSpellId : 1,...spells.map(s=>s.id+1)),
     spells,
   };
@@ -346,6 +348,7 @@ function broadcastRoom(room) {
     mode: room.mode,
     gamePack: room.gamePack,
     phase: room.phase,
+    matchId: room.matchId,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
@@ -702,6 +705,7 @@ export class RoomHub extends DurableObject {
     this.env = env;
     this.room = null;
     this.tickTimer = null;
+    this.finishingMatch = null;
     this.voiceJoinPromises = new Map();
     this.lastTickAt = 0;
     this.lastPersistAt = 0;
@@ -1315,7 +1319,12 @@ export class RoomHub extends DurableObject {
       }
       return;
     }
-    if (msg.type === "start_match" && conn.id === room.hostId && room.phase === "lobby") {
+    if (msg.type === "start_match" && conn.id === room.hostId && (room.phase === "lobby" || room.phase === "ended") &&
+        (msg.matchId === undefined || msg.matchId === room.matchId)) {
+      if (this.finishingMatch === room) {
+        conn.ws.send(JSON.stringify({type:"error",message:"Finishing previous match. Please retry in a moment."}));
+        return;
+      }
       if (room.fighters.size < 2) {
         conn.ws.send(JSON.stringify({ type: "error", message: "At least two fighters must join before the match can start." }));
         return;
@@ -1347,7 +1356,9 @@ export class RoomHub extends DurableObject {
       return;
     }
     if (msg.type === "input" && !conn.spectator && room.phase === "fighting" &&
-      room.roundCountdown <= 0 && room.roundTransitionTimer <= 0) {
+      room.roundCountdown <= 0 && room.roundTransitionTimer <= 0 &&
+        (msg.matchId === undefined || msg.matchId === room.matchId) &&
+        (msg.roundNumber === undefined || msg.roundNumber === room.roundNumber)) {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
       const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
@@ -1425,20 +1436,13 @@ export class RoomHub extends DurableObject {
       };
     });
     const directory = this.env.ROOMS.getByName("__directory__");
+    const body = JSON.stringify({matchId:room.matchId || crypto.randomUUID(),roomCode:room.code,mode:room.mode,gamePack:room.gamePack,winnerTeam,durationSeconds,players});
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const response = await directory.fetch(new Request("https://internal/_directory/record-match", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            matchId: room.matchId || crypto.randomUUID(),
-            roomCode: room.code,
-            mode: room.mode,
-            gamePack: room.gamePack,
-            winnerTeam,
-            durationSeconds,
-            players,
-          }),
+          body,
         }));
         if (response.ok) return true;
       } catch (error) {
@@ -1459,17 +1463,28 @@ export class RoomHub extends DurableObject {
     const dt = Math.max(0.001, Math.min(0.1, (now - this.lastTickAt) / 1000));
     this.lastTickAt = now;
     stepRoom(room, dt);
-    if (room.phase === "ended" && !room.matchRecorded) {
-      room.matchRecorded = await this.recordMatch(room);
-    }
-    broadcastRoom(room);
     if (room.phase !== "fighting") {
+      // Stop this generation synchronously. No old tick may clear a new timer,
+      // or overwrite its matchRecorded flag after an awaited directory write.
       if (this.tickTimer !== null) clearInterval(this.tickTimer);
       this.tickTimer = null;
-      await this.persistRoom();
-      await this.updateDirectory();
+      this.finishingMatch = room;
+      try {
+        if (room.phase === "ended" && !room.matchRecorded) {
+          try { room.matchRecorded = await this.recordMatch(room); }
+          catch (error) { console.warn("PalmStrike match history recording failed", error); }
+        }
+        if (this.room === room) {
+          await this.persistRoom();
+          if (this.room === room) await this.updateDirectory();
+        }
+      } finally {
+        if (this.finishingMatch === room) this.finishingMatch = null;
+        if (this.room === room) broadcastRoom(room);
+      }
       return;
     }
+    broadcastRoom(room);
     if (now - this.lastPersistAt >= 1000) {
       this.lastPersistAt = now;
       await this.persistRoom();

@@ -54,6 +54,7 @@ export interface AuthRoomSnapshot {
   status: 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
   error: string;
   roomCode: string;
+  matchId: string;
   mode: ServerRoomMode;
   gamePack: GamePackId;
   phase: 'lobby' | 'fighting' | 'ended';
@@ -147,6 +148,7 @@ export class AuthoritativeRoomClient {
     status: 'idle',
     error: '',
     roomCode: '',
+    matchId: '',
     mode: '4v4',
     gamePack: 'hand_combat',
     phase: 'lobby',
@@ -359,6 +361,7 @@ export class AuthoritativeRoomClient {
               status: 'connected',
               error: '',
               roomCode: String(msg.roomCode ?? this.state.roomCode),
+              matchId: typeof msg.matchId === 'string' && msg.matchId.length <= 64 ? msg.matchId : '',
               mode: (msg.mode as ServerRoomMode) ?? this.state.mode,
               gamePack: (msg.gamePack as GamePackId) ?? this.state.gamePack,
               phase: (msg.phase as 'lobby' | 'fighting' | 'ended') ?? 'lobby',
@@ -423,7 +426,7 @@ export class AuthoritativeRoomClient {
 
   public startRoomMatch(): void {
     if (!this.isConnected) return;
-    this.ws!.send(JSON.stringify({ type: 'start_match' }));
+    this.ws!.send(JSON.stringify({ type: 'start_match', matchId: this.state.matchId }));
   }
 
   public updateRoomSettings(mode: ServerRoomMode, gamePack: GamePackId): void {
@@ -442,6 +445,7 @@ export class AuthoritativeRoomClient {
       JSON.stringify({
         type: 'input',
         seq: this.seq++,
+        ...(this.state.matchId ? { matchId: this.state.matchId, roundNumber: this.state.roundNumber } : {}),
         moveX: Number(payload.moveX.toFixed(3)),
         moveZ: Number(payload.moveZ.toFixed(3)),
         action: payload.action,
@@ -484,6 +488,8 @@ export class AuthoritativeRoomClient {
       connected: false,
       status: 'idle',
       roomCode: '',
+      matchId: '',
+      roundNumber: 1,
       phase: 'lobby',
       roundCountdown: 0,
       roundTransitionTimer: 0,

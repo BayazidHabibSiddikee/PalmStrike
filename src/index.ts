@@ -156,6 +156,8 @@ class PalmStrikeScript extends xb.Script {
   private localRoundCountdown = 0;
   private peerFightRound = 0;
   private previousServerCountdown = 0;
+  private previousServerMatchId = "";
+  private previousServerRound = 0;
   private pendingRoundWinner: 'p1' | 'p2' | null = null;
   private roundTimer = ROUND_DURATION_SECONDS;
   private comboCount = 0;
@@ -899,9 +901,12 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         const srv = this.authClient.getSnapshot();
         const code = srv.roomCode;
+        const expectedMatch = srv.matchId;
+        const expectedPhase = srv.phase;
         const start = () => {
           const current = this.authClient.getSnapshot();
-          if (current.connected && current.roomCode === code && current.selfId === current.hostId) this.authClient.startRoomMatch();
+          if (current.connected && current.roomCode === code && current.selfId === current.hostId &&
+              current.matchId === expectedMatch && current.phase === expectedPhase && expectedPhase !== "fighting") this.authClient.startRoomMatch();
         };
         if (srv.selfTeam === 'spectator') start();
         else this.requestCameraThen(start);
@@ -3294,6 +3299,8 @@ class PalmStrikeScript extends xb.Script {
     void this.voiceChat?.leave();
     this.authClient?.disconnect();
     this.previousServerCountdown = 0;
+    this.previousServerMatchId = "";
+    this.previousServerRound = 0;
     this.clearRemoteRigs();
     if (this.mode === 'server_arena') {
       this.mode = 'solo';
@@ -3308,31 +3315,19 @@ class PalmStrikeScript extends xb.Script {
       void this.voiceChat.leave();
     }
     this.gamePack = srv.gamePack;
-    if (srv.mode === '1v1') {
-      const nextPlayerRounds = srv.selfTeam === 'blue' ? srv.blueScore : srv.redScore;
-      const nextEnemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
-      if (this.mode === 'server_arena') {
-        if (nextPlayerRounds !== this.playerRounds || nextEnemyRounds !== this.enemyRounds) {
-          this.triggerCallout(nextPlayerRounds > this.playerRounds ? 'ROUND WON' : 'ROUND LOST');
-        } else if (srv.roundNumber !== this.roundNumber && srv.roundTransitionTimer <= 0 && srv.roundCountdown <= 0) {
-          this.sound.playGong(true);
-          this.triggerCallout(`ROUND ${srv.roundNumber} · FIGHT!`);
-        }
-      }
-      this.roundNumber = srv.roundNumber;
-      this.playerRounds = nextPlayerRounds;
-      this.enemyRounds = nextEnemyRounds;
-    }
     if (srv.connected && srv.phase === 'fighting') {
-      if (this.mode !== 'server_arena' || this.phase === GamePhase.VICTORY || this.phase === GamePhase.DEFEAT) {
+      const newMatch = this.mode !== 'server_arena' || this.phase === GamePhase.VICTORY ||
+        this.phase === GamePhase.DEFEAT || (!!srv.matchId && srv.matchId !== this.previousServerMatchId);
+      const newRound = newMatch || srv.roundNumber !== this.previousServerRound;
+      if (newMatch) {
         this.applyStagedVrms();
         this.manualPractice = false;
         this.practiceInput.clear();
         this.mode = 'server_arena';
         const spectating = srv.selfTeam === 'spectator';
         this.phase = spectating || this.cameraUsable() ? GamePhase.PLAYING : GamePhase.PAUSED;
-        if (this.phase === GamePhase.PAUSED) this.cameraPausePhase = GamePhase.PLAYING;
-        this.roundNumber = 1;
+        this.cameraPausePhase = this.phase === GamePhase.PAUSED ? GamePhase.PLAYING : null;
+        this.roundNumber = srv.roundNumber;
         this.playerRounds = 0;
         this.enemyRounds = 0;
         this.score = 0;
@@ -3341,23 +3336,73 @@ class PalmStrikeScript extends xb.Script {
         this.unlockMessage = '';
         this.roundBanner = '';
         this.enemyRig.root.visible = false;
-        this.playerRig.root.visible = srv.selfTeam !== 'spectator';
+        this.playerRig.root.visible = !spectating;
         this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
         if (srv.roundCountdown <= 0) this.sound.playGong(true);
-        this.triggerCallout(
-          this.phase === GamePhase.PLAYING && srv.roundCountdown > 0 ? 'GET READY' :
-          this.phase === GamePhase.PLAYING
-            ? `${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.badge ?? 'FIGHT'}!`
-            : 'ENABLE CAMERA TO FIGHT',
-        );
+        this.triggerCallout(this.phase === GamePhase.PAUSED ? 'ENABLE CAMERA TO FIGHT' :
+          srv.roundCountdown > 0 ? 'GET READY' : `${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.badge ?? 'FIGHT'}!`);
+        this.previousServerCountdown = 0;
+        this.pendingCameraAction = null;
+      }
+      if (newRound) {
+        // Clear celebration, hit effects and old inputs instead of interpolating
+        // old KO positions into the next round. Keep loaded character rigs.
+        this.packVfx.clear();
+        this.particles.clear();
+        this.hud.clearCombatPopups();
+        this.playerDamageFlash = this.shakeIntensity = this.camZoomBoost = this.hitstopTimer = 0;
+        this.victoryTime = this.fireworkTimer = this.fireworkCount = this.playerKoProgress = 0;
+        this.releaseNetworkInput();
+        this.srvInputTimer = 0;
+        for (const f of srv.fighters) {
+          const rig = f.id === srv.selfId ? this.playerRig : this.remoteRigs.get(f.id);
+          const pos = f.id === srv.selfId ? this.playerPos : this.remotePositions.get(f.id);
+          pos?.set(f.x, 0, f.z);
+          if (rig) {
+            rig.root.position.set(f.x, 0, f.z);
+            rig.root.rotation.y = f.yaw;
+            rig.root.visible = !f.ko;
+            rig.setMoveState('idle', 0, 0);
+            rig.setChiAura(f.chi / MAX_CHI);
+          }
+          if (f.id === srv.selfId) {
+            this.playerHp = f.hp;
+            this.playerChi = f.chi;
+            this.playerGuard = f.guard;
+          }
+        }
+        const opponent = srv.fighters.find(f=>f.id!==srv.selfId &&
+          (srv.mode==='royale' || f.team!==srv.selfTeam));
+        if (opponent) {
+          this.enemyHp = opponent.hp;
+          this.enemyMaxHp = opponent.maxHp;
+          this.enemyChi = opponent.chi;
+          this.enemyGuard = opponent.guard;
+          this.enemyPos.set(opponent.x,0,opponent.z);
+        }
+        if (!newMatch && srv.roundCountdown > 0 && this.phase === GamePhase.PLAYING) this.triggerCallout('GET READY');
       }
       if (this.previousServerCountdown > 0 && srv.roundCountdown <= 0) {
         this.sound.playGong(true);
         this.triggerCallout(`ROUND ${srv.roundNumber} · FIGHT!`);
       }
+      this.previousServerMatchId = srv.matchId;
+      this.previousServerRound = srv.roundNumber;
       this.previousServerCountdown = srv.roundCountdown;
       this.roundTimer = srv.roundTimer;
-    } else if (
+    }
+    if (srv.mode === '1v1') {
+      const nextPlayerRounds = srv.selfTeam === 'blue' ? srv.blueScore : srv.redScore;
+      const nextEnemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
+      if (this.mode === 'server_arena' && srv.phase === 'fighting' && srv.roundTransitionTimer > 0 &&
+          (nextPlayerRounds !== this.playerRounds || nextEnemyRounds !== this.enemyRounds)) {
+        this.triggerCallout(nextPlayerRounds > this.playerRounds ? 'ROUND WON' : 'ROUND LOST');
+      }
+      this.roundNumber = srv.roundNumber;
+      this.playerRounds = nextPlayerRounds;
+      this.enemyRounds = nextEnemyRounds;
+    }
+    if (
       this.mode === 'server_arena' &&
       srv.phase === 'ended' &&
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.PAUSED)
@@ -3441,7 +3486,7 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRounds = srv.selfTeam === 'blue' ? srv.redScore : srv.blueScore;
     }
 
-    const ready = srv.roundCountdown <= 0 && srv.roundTransitionTimer <= 0 && srv.selfTeam !== 'spectator';
+    const ready = srv.connected && srv.phase === 'fighting' && srv.roundCountdown <= 0 && srv.roundTransitionTimer <= 0 && srv.selfTeam !== 'spectator';
     // Dispatch immediate action events only after the authoritative countdown.
     let triggeredAction: MoveType = MoveType.NONE;
     for (const ev of ready ? input.actions : []) {

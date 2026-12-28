@@ -2801,7 +2801,7 @@ export class GameHUD {
       });
     } else if (isServer && srv) {
       if (srv.selfId === srv.hostId) {
-        addBtn('Play Again', true, () => this.callbacks.onServerStartMatch());
+        if (srv.fighters.length >= 2) addBtn('Play Again', true, () => this.callbacks.onServerStartMatch());
       }
       addBtn('Room Lobby', srv.selfId !== srv.hostId, () => {
         this.onlineModal.show();
@@ -2854,6 +2854,8 @@ export class GameHUD {
     this.onlineModal.openWithInvite(roomCode, inviteToken);
     if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
   }
+
+  public clearCombatPopups(): void { this.popupLayerEl.replaceChildren(); }
 
   public spawnPopup(ev: FloatingPopupEvent): void {
     const el = document.createElement('div');

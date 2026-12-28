@@ -618,13 +618,14 @@ export class OnlineRoomModal {
           'hidden',
           srv.mode !== '4v4' || srv.selfTeam === 'spectator' || srv.phase !== 'lobby',
         );
-        const canHostStart = srv.selfId === srv.hostId && srv.phase === 'lobby';
+        const canHostStart = srv.selfId === srv.hostId && (srv.phase === 'lobby' || srv.phase === 'ended');
         const waitingForFighter = srv.fighters.length < 2;
         this.srvStartBtn.classList.toggle('hidden', !canHostStart);
         this.srvStartBtn.disabled = waitingForFighter;
         this.srvStartBtn.textContent = waitingForFighter
           ? 'Waiting for another fighter'
           : !snap.cameraReady && srv.selfTeam !== 'spectator' ? 'Enable camera / show hands'
+          : srv.phase === 'ended' ? 'Play Again'
           : srv.mode === '4v4'
             ? 'Start 4v4 Match'
             : 'Start Match';

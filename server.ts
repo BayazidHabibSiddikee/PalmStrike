@@ -105,6 +105,7 @@ interface ArenaRoom {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  matchId: string;
   nextEventId: number;
   nextSpellId:number;
   spells:RoomSpell[];
@@ -229,6 +230,7 @@ function broadcastRoom(room: ArenaRoom): void {
     mode: room.mode,
     gamePack: room.gamePack,
     phase: room.phase,
+    matchId: room.matchId,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
@@ -826,6 +828,7 @@ async function main(): Promise<void> {
             redScore: 0,
             blueScore: 0,
             winnerText: '',
+            matchId: '',
             nextEventId: 1,
             nextSpellId:1,
             spells:[],
@@ -935,7 +938,8 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'start_match' && conn.id === room.hostId && room.phase === 'lobby') {
+      if (msg.type === 'start_match' && conn.id === room.hostId && (room.phase === 'lobby' || room.phase === 'ended') &&
+          (msg.matchId === undefined || msg.matchId === room.matchId)) {
         if (room.fighters.size < 2) {
           ws.send(JSON.stringify({
             type: 'error',
@@ -949,6 +953,7 @@ async function main(): Promise<void> {
           return;
         }
         room.phase = 'fighting';
+        room.matchId = crypto.randomUUID();
         room.redScore = 0;
         room.blueScore = 0;
         room.roundNumber = 1;
@@ -967,7 +972,9 @@ async function main(): Promise<void> {
       }
 
       if (msg.type === 'input' && !conn.spectator && room.phase === 'fighting' &&
-        room.roundCountdown <= 0 && room.roundTransitionTimer <= 0) {
+        room.roundCountdown <= 0 && room.roundTransitionTimer <= 0 &&
+        (msg.matchId === undefined || msg.matchId === room.matchId) &&
+        (msg.roundNumber === undefined || msg.roundNumber === room.roundNumber)) {
         const f = room.fighters.get(conn.id);
         if (!f || f.ko) return;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;

@@ -55,3 +55,44 @@ test('actual Worker simulation functions freeze state and migrate older persiste
   const saved=serializeRoom(room);expect(restoreRoom(saved).roundCountdown).toBe(3);
   delete saved.roundCountdown;expect(restoreRoom(saved).roundCountdown).toBe(0);
 });
+
+import { GamePhase } from '../src/types.ts';
+import { GAME_PACKS } from '../src/platform/gamePack.ts';
+import * as THREE from 'three';
+test('actual game snapshot handler clears effects and snaps spawns only at new rounds/matches',async()=>{
+  const text=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const start=text.indexOf('  private handleServerRoomSnapshot('),end=text.indexOf('  private handleServerEvents(',start);
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GameFixture { '+text.slice(start,end)+' }');
+  const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100);
+  const rig=()=>({root:{position:new THREE.Vector3(),rotation:{y:0},visible:false},setMoveState:()=>{},setChiAura:()=>{}});
+  let clears=0,inputs=0,popups=0;
+  const game=Object.assign(new Fixture(),{
+    mode:'server_arena',phase:GamePhase.VICTORY,previousServerMatchId:'first',previousServerRound:2,
+    score:999,hitsLanded:8,hitsBlocked:2,playerRounds:2,enemyRounds:0,playerDamageFlash:.8,camZoomBoost:5,
+    playerRig:rig(),enemyRig:rig(),playerPos:new THREE.Vector3(4,0,4),enemyPos:new THREE.Vector3(-4,0,-4),
+    remoteRigs:new Map([['b',rig()]]),remotePositions:new Map([['b',new THREE.Vector3(-4,0,-4)]]),
+    packVfx:{clearServerSpells:()=>{},beginCastFrame:()=>{},clear:()=>clears++},
+    particles:{clear:()=>{}},hud:{clearCombatPopups:()=>popups++},practiceInput:{clear:()=>{}},
+    applyStagedVrms:()=>{},cameraUsable:()=>true,releaseNetworkInput:()=>inputs++,triggerCallout:()=>{},
+    sound:{playGong:()=>{},setAmbianceIntensity:()=>{}},pushHud:()=>{}
+  });
+  const fighters=[{id:'a',team:'red',x:0,z:1,yaw:Math.PI,hp:100,maxHp:100,chi:30,guard:0,ko:false},
+    {id:'b',team:'blue',x:0,z:-1,yaw:0,hp:100,maxHp:100,chi:30,guard:0,ko:false}];
+  const fresh={connected:true,phase:'fighting',mode:'1v1',gamePack:'sorcery_clash',matchId:'second',
+    roundNumber:1,roundCountdown:3,roundTransitionTimer:0,roundTimer:99,redScore:0,blueScore:0,
+    selfId:'a',selfTeam:'red',fighters};
+  game.handleServerRoomSnapshot(fresh);
+  expect(game.phase).toBe(GamePhase.PLAYING);expect(game.score).toBe(0);expect(game.playerRounds).toBe(0);
+  expect(game.playerDamageFlash).toBe(0);expect(game.playerPos.toArray()).toEqual([0,0,1]);
+  expect(game.remotePositions.get('b').toArray()).toEqual([0,0,-1]);expect([clears,inputs,popups]).toEqual([1,1,1]);
+  game.score=60;game.handleServerRoomSnapshot({...fresh,roundCountdown:1});
+  expect([clears,inputs,popups]).toEqual([1,1,1]);expect(game.score).toBe(60);
+  game.handleServerRoomSnapshot({...fresh,roundNumber:2,redScore:1});
+  expect(game.score).toBe(60);expect(game.playerRounds).toBe(1);expect([clears,inputs,popups]).toEqual([2,2,2]);
+  game.phase=GamePhase.VICTORY;game.cameraUsable=()=>false;
+  game.handleServerRoomSnapshot({...fresh,matchId:'third'});
+  expect(game.phase).toBe(GamePhase.PAUSED);expect(game.cameraPausePhase).toBe(GamePhase.PLAYING);
+  game.phase=GamePhase.DEFEAT;
+  game.handleServerRoomSnapshot({...fresh,matchId:'fourth',selfTeam:'spectator',selfId:'s'});
+  expect(game.phase).toBe(GamePhase.PLAYING);expect(game.playerRig.root.visible).toBe(false);
+});

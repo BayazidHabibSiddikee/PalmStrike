@@ -105,6 +105,35 @@ try {
   assert(observedEvents.some(e=>e.kind==='hit'));assert(observedEvents.some(e=>e.kind==='ko'));
   assert.equal(guest.getSnapshot().winnerText,final.winnerText);
   console.log('PASS: virtual combat, KO, round-two countdown/reset, best-of-three win and final sync on all three clients');
+  // Same sockets, same room, fresh identity; only the host may rematch.
+  assert(first.matchId);assert.equal(final.matchId,first.matchId);
+  const previousMaxEvent=Math.max(...eventsByClient.get(host)!.map(e=>e.id));
+  guest.startRoomMatch();await sleep(200);assert.equal(host.getSnapshot().phase,'ended');
+  host.startRoomMatch();
+  const rematch=await waitUntil(()=>{const s=host.getSnapshot();return s.phase==='fighting'&&s.matchId!==first.matchId?s:false},'host rematch');
+  assert.equal(rematch.roomCode,first.roomCode);assert(rematch.matchId);
+  assert.equal(rematch.roundNumber,1);assert.equal(rematch.redScore,0);assert.equal(rematch.blueScore,0);
+  assert.equal(rematch.winnerText,'');assert(rematch.roundCountdown>=2.7);assert.deepEqual(rematch.spells,[]);
+  for(const f of rematch.fighters){
+    assert.equal(f.hp,100);assert.equal(f.chi,30);assert.equal(f.guard,0);assert.equal(f.move,MoveType.NONE);
+    assert.equal(f.kills,0);assert.equal(f.deaths,0);assert(!f.ko && !f.blocking && !f.hitstun);
+  }
+  await waitUntil(()=>guest.getSnapshot().matchId===rematch.matchId&&spectator.getSnapshot().matchId===rematch.matchId,'rematch synced to other clients');
+  host.startRoomMatch();await sleep(200);assert.equal(host.getSnapshot().matchId,rematch.matchId);
+  await waitUntil(()=>host.getSnapshot().roundCountdown===0,'rematch countdown');
+  const staleInput={type:'input',matchId:first.matchId,roundNumber:1,moveX:0,moveZ:1,action:MoveType.HEAVY_STRIKE,pressed:true,blocking:true};
+  const ws=(host as unknown as {ws:WebSocket}).ws;
+  ws.send(JSON.stringify(staleInput));
+  ws.send(JSON.stringify({...staleInput,matchId:rematch.matchId,roundNumber:2}));
+  await sleep(350);
+  const rematchClean=host.getSnapshot();
+  assert.equal(fighter(rematchClean,red).z,fighter(rematch,red).z);assert.equal(fighter(rematchClean,red).move,MoveType.NONE);
+  assert.equal(fighter(rematchClean,blue).hp,100);assert(!fighter(rematchClean,red).blocking);
+  const hitDeadline=performance.now()+6000;
+  while(performance.now()<hitDeadline&&fighter(host.getSnapshot(),blue).hp===100){input(host,MoveType.HEAVY_STRIKE,1);await sleep(100);}
+  assert(fighter(host.getSnapshot(),blue).hp<100);
+  for(const c of [host,guest,spectator])await waitUntil(()=>eventsByClient.get(c)!.some(e=>e.kind==='hit'&&e.id>previousMaxEvent),'new hit after rematch');
+  console.log('PASS: host-only same-room rematch, clean state, fresh match ID, stale input rejection and new event on all three clients');
   clients.forEach(c=>c.disconnect());
   // Exercise alternate packs and room modes against the same entry point.
   for (const [gamePack,mode] of [['sword_duel','1v1'],['wrestling_brawl','4v4'],['sorcery_clash','royale']] as const) {

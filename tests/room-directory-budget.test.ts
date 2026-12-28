@@ -161,3 +161,59 @@ test('directory writes remain ordered under delay, failure is contained, deletio
     expect(x.dirCtx.db.query('SELECT phase FROM room_directory').get()).toEqual({phase:'fighting'});
   }finally{x.close();}
 });
+
+test('same-room Worker rematch preserves IDs and refuses stale packets while recording previous match', async()=>{
+  const x=harness();
+  try {
+    const {h,p1,p2,messages}=x.hub();
+    // Valid stable player identities for real local SQLite history assertions.
+    for(const p of [p1,p2]){
+      p.playerId=crypto.randomUUID();h.room.fighters.get(p.id).playerId=p.playerId;
+    }
+    h.room.mode='1v1';h.room.gamePack='sorcery_clash';
+    const send=(p:any,m:any)=>h.handleMessage(p,JSON.stringify(m));
+    await send(p1,{type:'start_match',matchId:''});
+    const old=h.room.matchId;expect(old).toBeTruthy();
+    const a=h.room.fighters.get(p1.id),b=h.room.fighters.get(p2.id);
+    h.room.nextEventId=19;h.room.nextSpellId=7;
+    Object.assign(a,{hp:38,chi:99,guard:45,move:'heavy_strike',inputX:1,inputZ:1,vx:2,vz:1,kills:2});
+    Object.assign(b,{hp:0,ko:true,deaths:2});
+    Object.assign(h.room,{roundCountdown:0,roundTransitionTimer:.05,redScore:2,blueScore:0,roundNumber:2});
+    h.room.events=[{id:18,kind:'ko',ttl:1.5}];
+    let release!:()=>void, entered!:()=>void;
+    const waiting=new Promise<void>(resolve=>{entered=resolve;});
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    const apply=(r:Request)=>x.directory.directoryFetch(r,new URL(r.url));
+    x.setHook(async r=>{if(new URL(r.url).pathname.endsWith('record-match')){entered();await gate;}return apply(r);});
+    x.advance(50);
+    const finishing=h.simulationTick();await waiting;
+    expect(h.room.phase).toBe('ended');expect(h.tickTimer).toBeNull();
+    await send(p1,{type:'start_match',matchId:old});
+    expect(h.room.matchId).toBe(old);expect(h.room.phase).toBe('ended');
+    expect(JSON.parse(messages.at(-1)!).message).toContain('Finishing previous match');
+    // A late timer invocation must not report or clear any future match.
+    await h.simulationTick();release();await finishing;
+    expect(h.room.matchRecorded).toBe(true);
+    expect(x.dirCtx.db.query('SELECT match_id FROM ps_match_history').all()).toEqual([{match_id:old}]);
+    await send(p2,{type:'start_match',matchId:old});expect(h.room.phase).toBe('ended');
+    await send(p1,{type:'start_match',matchId:old});
+    const fresh=h.room.matchId;
+    expect(fresh).not.toBe(old);expect(h.room.phase).toBe('fighting');expect(h.tickTimer).not.toBeNull();
+    expect(h.room).toMatchObject({roundNumber:1,redScore:0,blueScore:0,roundTimer:99,roundCountdown:3,winnerText:'',matchRecorded:false,nextEventId:19,nextSpellId:7,events:[],spells:[]});
+    for(const f of [a,b])expect(f).toMatchObject({hp:100,chi:30,guard:0,move:'none',inputX:0,inputZ:0,vx:0,vz:0,kills:0,deaths:0,ko:false});
+    await send(p1,{type:'start_match',matchId:old});expect(h.room.matchId).toBe(fresh);
+    h.room.roundCountdown=0;
+    const action={type:'input',action:'heavy_strike',pressed:true,moveX:1,moveZ:1,blocking:true};
+    await send(p1,{...action,matchId:old,roundNumber:1});
+    await send(p1,{...action,matchId:fresh,roundNumber:2});
+    expect(a).toMatchObject({move:'none',inputX:0,inputZ:0,blocking:false});
+    await send(p1,{...action,matchId:fresh,roundNumber:1});expect(a.move).toBe('heavy_strike');
+    // Complete a second match and ensure the previous result was not attributed to it.
+    x.setHook(apply);Object.assign(h.room,{roundTransitionTimer:.05,redScore:0,blueScore:2,roundNumber:2});
+    x.advance(50);await h.simulationTick();
+    expect(x.dirCtx.db.query('SELECT match_id,winner_team FROM ps_match_history ORDER BY ended_at').all()).toEqual([{match_id:old,winner_team:'red'},{match_id:fresh,winner_team:'blue'}]);
+    expect(x.dirCtx.db.query('SELECT matches,wins,losses FROM ps_player_stats').all()).toEqual([{matches:2,wins:1,losses:1},{matches:2,wins:1,losses:1}]);
+    // An old host command cannot restart the newly ended match.
+    await send(p1,{type:'start_match',matchId:old});expect(h.room.phase).toBe('ended');
+  } finally{x.close();}
+});
