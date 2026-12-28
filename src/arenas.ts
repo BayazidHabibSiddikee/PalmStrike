@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
@@ -101,6 +102,7 @@ export function buildArenaEnvironment(
   const group = new THREE.Group();
   let disposed = false;
   const importedAssets: THREE.Object3D[] = [];
+  const importedTextures: THREE.Texture[] = [];
   group.name = `Arena_${arenaId}`;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -291,7 +293,7 @@ export function buildArenaEnvironment(
       '/models/village-dojo.glb',
       (gltf) => {
         if (disposed) {
-          disposeImportedAsset(gltf.scene);
+          disposeDecorativeAsset(gltf.scene);
           return;
         }
         gltf.scene.position.set(-4.2, 0, -10.5);
@@ -534,7 +536,7 @@ export function buildArenaEnvironment(
     }
     group.add(ambientDrifter);
   } else {
-    // Dark Arena: Jagged basalt monoliths + flaming bronze braziers
+    // Dark Arena: procedural monolith fallback, authored courtyard and braziers
     const monoCount = 18;
     const monoGeo = trackGeo(new THREE.ConeGeometry(1.15, 7.5, 5));
     const monoMat = trackMat(
@@ -553,6 +555,19 @@ export function buildArenaEnvironment(
     }
     monos.computeBoundingSphere();
     group.add(monos);
+
+    // Original Blender authored exterior. Local GLB includes its PBR maps.
+    // Keep the original monoliths until a successful, current load.
+    void attachDecorativeAsset(
+      () => new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(gltf => gltf.scene),
+      group, monos, () => disposed, asset => importedAssets.push(asset),
+    );
+    const loader = new THREE.TextureLoader();
+    void installObsidianFloor(
+      url => loader.loadAsync(url),
+      ringTopMat, () => disposed, maps => importedTextures.push(...maps),
+      textures.darkFloorMap.anisotropy,
+    );
 
     // Flaming bronze braziers around octagon
     const bronzeMat = trackMat(
@@ -655,25 +670,12 @@ export function buildArenaEnvironment(
     update,
     dispose: () => {
       disposed = true;
-      for (const asset of importedAssets) disposeImportedAsset(asset);
+      for (const asset of importedAssets) disposeDecorativeAsset(asset);
+      for (const texture of importedTextures) texture.dispose();
+      importedTextures.length = 0;
       importedAssets.length = 0;
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },
   };
-}
-
-function disposeImportedAsset(root: THREE.Object3D): void {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    geometries.add(mesh.geometry);
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      materials.add(material);
-    }
-  });
-  for (const geometry of geometries) geometry.dispose();
-  for (const material of materials) material.dispose();
 }

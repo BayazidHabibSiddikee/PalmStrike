@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { ArenaSkyLifecycle, OBSIDIAN_SKY } from './game/arenaArt.ts';
 import * as xb from 'xrblocks';
 import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
 import { SoundEngine } from './audio.ts';
@@ -118,6 +120,7 @@ class PalmStrikeScript extends xb.Script {
   private hemiLight!: THREE.HemisphereLight;
   private rimLight!: THREE.DirectionalLight;
   private envRT: THREE.WebGLRenderTarget | null = null;
+  private arenaSky: ArenaSkyLifecycle | null = null;
 
   private save: SaveData = loadSave();
   private phase: GamePhase = GamePhase.TITLE;
@@ -359,6 +362,7 @@ class PalmStrikeScript extends xb.Script {
       const roomEnv = new RoomEnvironment();
       this.envRT = pmrem.fromScene(roomEnv, 0.04);
       xb.scene.environment = this.envRT.texture;
+      this.arenaSky = new ArenaSkyLifecycle(xb.scene);
       roomEnv.dispose();
       pmrem.dispose();
 
@@ -910,6 +914,7 @@ class PalmStrikeScript extends xb.Script {
 
   // XR Pinch parity for desktop click or headset pinch
   private loadArena(id: ArenaId): void {
+    this.arenaSky?.clear();
     if (this.arena) {
       this.remove(this.arena.group);
       this.arena.dispose();
@@ -935,6 +940,18 @@ class PalmStrikeScript extends xb.Script {
     // Match fog, sky & lighting to arena mood
     xb.scene.background = new THREE.Color(cfg.fogColor);
     xb.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
+    const renderer = xb.core.renderer;
+    if (id === ArenaId.DARK_ARENA && this.arenaSky && renderer instanceof THREE.WebGLRenderer) {
+      void this.arenaSky.install(
+        () => new HDRLoader().loadAsync(OBSIDIAN_SKY),
+        texture => {
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          try { return pmrem.fromEquirectangular(texture); }
+          finally { pmrem.dispose(); }
+        },
+        this.arena.skyMesh,
+      );
+    }
     this.keyLight.color.setHex(cfg.keyColor);
     this.keyLight.intensity = cfg.keyIntensity;
     this.hemiLight.color.setHex(cfg.hemiSky);
@@ -4439,6 +4456,8 @@ class PalmStrikeScript extends xb.Script {
     this.net?.dispose();
     this.handTrails?.dispose();
     this.hud?.dispose();
+    this.arenaSky?.clear();
+    this.arenaSky = null;
     this.arena?.dispose();
     this.playerRig?.dispose();
     this.enemyRig?.dispose();

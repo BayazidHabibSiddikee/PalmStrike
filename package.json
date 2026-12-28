@@ -11,7 +11,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "check:bundle": "node scripts/check-bundle-size.mjs",
-    "test:visual-quality": "bun test tests/vrm-quality.test.ts tests/blood-quality-kick.test.ts tests/vrm-kick-skeleton.test.ts tests/terrain-texture.test.ts"
+    "test:visual-quality": "bun test tests/vrm-quality.test.ts tests/blood-quality-kick.test.ts tests/vrm-kick-skeleton.test.ts tests/terrain-texture.test.ts tests/arena-art.test.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-simd-compat": "^0.19.3",
