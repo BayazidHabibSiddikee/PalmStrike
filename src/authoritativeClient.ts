@@ -69,6 +69,7 @@ export interface AuthRoomSnapshot {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  notice: string;
   maxPlayers: number;
   spectatorCount: number;
   rttMs: number;
@@ -163,6 +164,7 @@ export class AuthoritativeRoomClient {
     redScore: 0,
     blueScore: 0,
     winnerText: '',
+    notice: '',
     maxPlayers: 8,
     spectatorCount: 0,
     rttMs: 0,
@@ -375,6 +377,7 @@ export class AuthoritativeRoomClient {
               redScore: typeof msg.redScore === 'number' ? msg.redScore : 0,
               blueScore: typeof msg.blueScore === 'number' ? msg.blueScore : 0,
               winnerText: String(msg.winnerText ?? ''),
+              notice: typeof msg.notice==='string'?msg.notice.slice(0,180):'',
               maxPlayers: typeof msg.maxPlayers === 'number' ? msg.maxPlayers : 8,
               spectatorCount:
                 typeof msg.spectatorCount === 'number' ? msg.spectatorCount : 0,
@@ -409,6 +412,7 @@ export class AuthoritativeRoomClient {
             ...this.state,
             connected: false,
             status: 'disconnected',
+            error: 'Connection lost. Rejoin the room to play again.',
           };
           this.onSnapshot(this.state);
         }
@@ -427,6 +431,11 @@ export class AuthoritativeRoomClient {
   public startRoomMatch(): void {
     if (!this.isConnected) return;
     this.ws!.send(JSON.stringify({ type: 'start_match', matchId: this.state.matchId }));
+  }
+
+  public reopenLobby(): void {
+    if(!this.isConnected||this.state.phase!=='ended'||this.state.selfId!==this.state.hostId)return;
+    this.ws!.send(JSON.stringify({type:'reopen_lobby',matchId:this.state.matchId}));
   }
 
   public updateRoomSettings(mode: ServerRoomMode, gamePack: GamePackId): void {
@@ -498,6 +507,7 @@ export class AuthoritativeRoomClient {
       recentEvents: [],
       spells: [],
       winnerText: '',
+      notice: '',
       error: '',
     };
     this.onSnapshot(this.state);

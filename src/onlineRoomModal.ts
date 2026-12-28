@@ -26,6 +26,7 @@ export interface OnlineRoomCallbacks {
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
   onServerStartMatch: () => void;
+  onServerReopenLobby: () => void;
   onServerLeaveRoom: () => void;
   onServerListRooms: () => Promise<AuthRoomSummary[]>;
   onServerLeaderboard: () => Promise<AuthLeaderboardRow[]>;
@@ -71,6 +72,8 @@ export class OnlineRoomModal {
   private srvTeamSwitchEl!: HTMLDivElement;
   private srvRosterListEl!: HTMLDivElement;
   private srvStartBtn!: HTMLButtonElement;
+  private srvReopenBtn!: HTMLButtonElement;
+  private srvNoticeEl!: HTMLDivElement;
   private srvLeaveBtn!: HTMLButtonElement;
   private srvErrEl!: HTMLDivElement;
 
@@ -166,11 +169,13 @@ export class OnlineRoomModal {
             <div class="ps-net-roster-list" id="ps-srv-roster"></div>
             <div class="ps-vrm-actions" style="margin-top:6px;">
               <button class="ps-btn-primary hidden" id="ps-srv-start">Start Server Match</button>
+              <button class="ps-btn-secondary hidden" id="ps-srv-reopen">Open Lobby for New Fighters</button>
               <button class="ps-btn-secondary" id="ps-srv-leave">Leave Room</button>
             </div>
           </div>
 
           <div class="ps-studio-err hidden" id="ps-srv-err"></div>
+          <div class="ps-studio-note hidden" id="ps-srv-notice" role="status"></div>
         </div>
 
         <!-- DIRECT P2P WEBRTC PANEL -->
@@ -318,6 +323,8 @@ export class OnlineRoomModal {
     this.srvTeamSwitchEl = this.el.querySelector('#ps-srv-team-row')!;
     this.srvRosterListEl = this.el.querySelector('#ps-srv-roster')!;
     this.srvStartBtn = this.el.querySelector('#ps-srv-start')!;
+    this.srvReopenBtn = this.el.querySelector('#ps-srv-reopen')!;
+    this.srvNoticeEl = this.el.querySelector('#ps-srv-notice')!;
     this.srvLeaveBtn = this.el.querySelector('#ps-srv-leave')!;
     this.srvErrEl = this.el.querySelector('#ps-srv-err')!;
 
@@ -347,6 +354,7 @@ export class OnlineRoomModal {
       // Keep readiness and cancellation visible until the server starts.
       this.callbacks.onServerStartMatch();
     });
+    this.srvReopenBtn.addEventListener('click',()=>this.callbacks.onServerReopenLobby());
     this.srvLeaveBtn.addEventListener('click', () => {
       this.callbacks.onServerLeaveRoom();
       void this.refreshRoomDirectory();
@@ -504,15 +512,17 @@ export class OnlineRoomModal {
     }
     this.srvRoomDirEl.innerHTML = '';
     for (const r of this.cachedRooms) {
+      const joinable=r.phase==='lobby'&&r.players<r.maxPlayers;
+      const phaseLabel=r.phase==='lobby'?'LOBBY':r.phase==='fighting'?'IN MATCH':'FINISHED';
       const row = document.createElement('div');
       row.className = 'ps-net-roster-row';
       row.innerHTML = `
         <div class="ps-net-roster-main">
           <span class="ps-net-roster-name">${r.code} &middot; ${r.mode.toUpperCase()}</span>
-          <span class="ps-vrm-meta">${GAME_PACKS[r.gamePack]?.name ?? r.gamePack} &middot; ${r.players}/${r.maxPlayers} Fighters &middot; ${r.spectators} Spec</span>
+          <span class="ps-vrm-meta">${GAME_PACKS[r.gamePack]?.name ?? r.gamePack} &middot; ${r.players}/${r.maxPlayers} Fighters &middot; ${r.spectators} Spec &middot; ${phaseLabel}</span>
         </div>
         <div class="ps-vrm-actions">
-          <button class="ps-cal-preset-btn" data-join="${r.code}">Join</button>
+          <button class="ps-cal-preset-btn" data-join="${r.code}" ${joinable?'':'disabled'}>Join</button>
           <button class="ps-cal-preset-btn" data-watch="${r.code}">Watch</button>
         </div>
       `;
@@ -610,6 +620,8 @@ export class OnlineRoomModal {
       readyEl.dataset.ready = String(snap.cameraReady);
       this.srvErrEl.textContent = srv?.error || '';
       this.srvErrEl.classList.toggle('hidden', !srv?.error);
+      this.srvNoticeEl.textContent=srvConnected?srv?.notice??'':'';
+      this.srvNoticeEl.classList.toggle('hidden', !this.srvNoticeEl.textContent);
 
       if (srv && srvConnected) {
         this.srvRoomCodeEl.textContent = srv.roomCode;
@@ -619,11 +631,12 @@ export class OnlineRoomModal {
           srv.mode !== '4v4' || srv.selfTeam === 'spectator' || srv.phase !== 'lobby',
         );
         const canHostStart = srv.selfId === srv.hostId && (srv.phase === 'lobby' || srv.phase === 'ended');
-        const waitingForFighter = srv.fighters.length < 2;
+        const waitingForFighter = srv.fighters.length < 2 || (srv.mode!=='royale' && (!srv.fighters.some(f=>f.team==='red') || !srv.fighters.some(f=>f.team==='blue')));
+        this.srvReopenBtn.classList.toggle('hidden',srv.phase!=='ended'||srv.selfId!==srv.hostId);
         this.srvStartBtn.classList.toggle('hidden', !canHostStart);
         this.srvStartBtn.disabled = waitingForFighter;
         this.srvStartBtn.textContent = waitingForFighter
-          ? 'Waiting for another fighter'
+          ? 'Waiting for opposing fighters'
           : !snap.cameraReady && srv.selfTeam !== 'spectator' ? 'Enable camera / show hands'
           : srv.phase === 'ended' ? 'Play Again'
           : srv.mode === '4v4'

@@ -94,6 +94,7 @@ export interface HudCallbacks {
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
   onServerStartMatch: () => void;
+  onServerReopenLobby: () => void;
   onServerLeaveRoom: () => void;
   onServerListRooms: () => Promise<AuthRoomSummary[]>;
   onServerLeaderboard: () => Promise<AuthLeaderboardRow[]>;
@@ -1094,6 +1095,7 @@ export class GameHUD {
       onServerJoinRoom: (roomCode, spectate) => this.callbacks.onServerJoinRoom(roomCode, spectate),
       onServerSwitchTeam: (team) => this.callbacks.onServerSwitchTeam(team),
       onServerStartMatch: () => this.callbacks.onServerStartMatch(),
+      onServerReopenLobby: () => this.callbacks.onServerReopenLobby(),
       onServerLeaveRoom: () => this.callbacks.onServerLeaveRoom(),
       onServerListRooms: () => this.callbacks.onServerListRooms(),
       onServerLeaderboard: () => this.callbacks.onServerLeaderboard(),
@@ -2692,7 +2694,7 @@ export class GameHUD {
   private renderModal(snap: CombatSnapshot): void {
     const srv = snap.serverRoom;
     const lastRep = snap.replays?.find((r) => r.id === snap.lastReplayId);
-    const key = `${snap.phase}_${snap.mode}_${snap.arenaId}_${snap.score}_${snap.hitsLanded}_${snap.unlockMessage}_${snap.lastReplayId}_${snap.lastReplaySaved}_${lastRep?.starred ?? false}_${snap.dailyTrial?.stageIndex ?? ''}_${srv?.winnerText ?? ''}_${srv?.redScore ?? 0}_${srv?.blueScore ?? 0}`;
+    const key = `${snap.phase}_${snap.mode}_${snap.arenaId}_${snap.score}_${snap.hitsLanded}_${snap.unlockMessage}_${snap.lastReplayId}_${snap.lastReplaySaved}_${lastRep?.starred ?? false}_${snap.dailyTrial?.stageIndex ?? ''}_${srv?.winnerText ?? ''}_${srv?.redScore ?? 0}_${srv?.blueScore ?? 0}_${srv?.hostId ?? ''}_${srv?.fighters.length ?? 0}`;
     if (key === this.lastRenderedModalKey) return;
     this.lastRenderedModalKey = key;
 
@@ -2803,10 +2805,7 @@ export class GameHUD {
       if (srv.selfId === srv.hostId) {
         if (srv.fighters.length >= 2) addBtn('Play Again', true, () => this.callbacks.onServerStartMatch());
       }
-      addBtn('Room Lobby', srv.selfId !== srv.hostId, () => {
-        this.onlineModal.show();
-        this.onlineModal.render(snap);
-      });
+      addBtn('Room Lobby', srv.selfId !== srv.hostId, () => this.openServerLobby());
       addBtn('Leave Room', false, () => {
         this.callbacks.onServerLeaveRoom();
         this.callbacks.onReturnTitle();
@@ -2842,6 +2841,12 @@ export class GameHUD {
       if (!isOnline) addBtn('Train Moves', false, () => this.callbacks.onStartTraining());
       addBtn('Title', false, () => this.callbacks.onReturnTitle());
     }
+  }
+
+  public openServerLobby(): void {
+    this.onlineModal.setArchTab('server');
+    this.onlineModal.show();
+    if(this.lastSnapCache)this.onlineModal.render(this.lastSnapCache);
   }
 
   public openPeerLobby(): void {

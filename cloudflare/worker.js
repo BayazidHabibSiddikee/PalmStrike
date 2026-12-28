@@ -171,6 +171,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     redScore: 0,
     blueScore: 0,
     winnerText: "",
+    notice: "",
     nextEventId: 1,
     nextSpellId: 1,
     spells: [],
@@ -274,6 +275,21 @@ function resetFighter(fighter) {
   fighter.vx = 0;
   fighter.vz = 0;
 }
+function returnRoomToLobby(room, notice) {
+  room.phase="lobby";
+  room.matchId=crypto.randomUUID();
+  room.roundTimer=room.mode==="1v1"?99:120;
+  room.roundNumber=1;
+  room.roundCountdown=room.roundTransitionTimer=room.redScore=room.blueScore=0;
+  room.winnerText="";
+  room.notice=notice;
+  room.events=[];
+  room.spells=[];
+  room.matchStartedAt=0;
+  room.matchRecorded=false;
+  for(const fighter of room.fighters.values())resetFighter(fighter);
+  assignSpawns(room);
+}
 function pushEvent(room, event) {
   room.events.push({ ...event, id: room.nextEventId++, ttl: 1.5 });
   if (room.events.length > 24) room.events.splice(0, room.events.length - 24);
@@ -305,6 +321,7 @@ function serializeRoom(room) {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    notice: room.notice || "",
     nextEventId: room.nextEventId,
     nextSpellId: room.nextSpellId,
     spells: room.spells,
@@ -324,6 +341,7 @@ function restoreRoom(data) {
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
     roundCountdown: Number.isFinite(data.roundCountdown) ? Math.min(3, Math.max(0, data.roundCountdown)) : 0,
     matchId: data.matchId || "",
+    notice: typeof data.notice==="string"?data.notice.slice(0,180):"",
     matchStartedAt: data.matchStartedAt || 0,
     matchRecorded: data.matchRecorded === true,
     // Migrate rooms persisted before knockback velocity was introduced.
@@ -357,6 +375,7 @@ function broadcastRoom(room) {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    notice: room.notice || "",
     maxPlayers: maxFighters(room.mode),
     spectatorCount: spectators,
     fighters: Array.from(room.fighters.values()).map((fighter) => ({
@@ -735,6 +754,7 @@ export class RoomHub extends DurableObject {
     const live = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       try {
+        if(ws.readyState !== WebSocket.OPEN)continue;
         const attachment = ws.deserializeAttachment();
         if (!attachment || typeof attachment.id !== "string") continue;
         live.set(attachment.id, {
@@ -752,27 +772,41 @@ export class RoomHub extends DurableObject {
       live.set(preserved.id, { ...preserved });
     }
 
-    const previous = this.room.clients || new Map();
-    for (const id of previous.keys()) {
-      if (!live.has(id)) this.room.fighters.delete(id);
+    const room=this.room;
+    const previous=room.clients || new Map();
+    // A freshly restored room has an empty client map but persisted fighters.
+    // Reconcile against the sockets themselves, not only the old client map.
+    let changed=previous.size>0&&previous.size!==live.size;
+    let fighterLost=false;
+    for(const id of room.fighters.keys()){
+      if(!live.has(id)){room.fighters.delete(id);fighterLost=true;}
     }
-    this.room.clients = live;
+    for(const id of previous.keys())if(!live.has(id))changed=true;
+    room.clients=live;
 
-    if (live.size === 0) {
-      const code = this.room.code;
-      this.room = null;
+    if(live.size===0){
+      this.room=null;
+      if(this.tickTimer!==null)clearInterval(this.tickTimer);
+      this.tickTimer=null;
       await this.persistRoom();
-      await this.removeFromDirectory(code);
+      await this.removeFromDirectory(room.code);
       return;
     }
-
-    if (!this.room.clients.has(this.room.hostId)) {
-      const nextPlayer = Array.from(live.values()).find((client) => !client.spectator);
-      this.room.hostId = nextPlayer?.id || Array.from(live.keys())[0] || "";
+    if(!live.has(room.hostId)){
+      room.hostId=Array.from(live.values()).find(c=>!c.spectator)?.id || Array.from(live.keys())[0] || "";
+      changed=true;
     }
-    if (this.room.phase === "fighting" && this.tickTimer === null) {
-      this.startSimulation();
+    if(fighterLost&&room.phase==="fighting"){
+      returnRoomToLobby(room,"Match cancelled because a fighter left. Invite a fighter and start again.");
+      if(this.tickTimer!==null)clearInterval(this.tickTimer);
+      this.tickTimer=null;
     }
+    if(fighterLost||changed){
+      broadcastRoom(room);
+      await this.persistRoom();
+      if(this.room===room)await this.updateDirectory();
+    }
+    if(this.room===room&&room.phase==="fighting"&&this.tickTimer===null)this.startSimulation();
   }
 
   async fetch(request) {
@@ -831,7 +865,7 @@ export class RoomHub extends DurableObject {
     };
     const room = this.room;
     const full = room.fighters.size >= maxFighters(room.mode);
-    conn.spectator = spectate || full || room.phase === "fighting";
+    conn.spectator = spectate || full || room.phase !== "lobby";
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(serializeRoomClient(conn));
     room.clients.set(conn.id, conn);
@@ -890,7 +924,7 @@ export class RoomHub extends DurableObject {
     } catch {
       return;
     }
-    await this.restoreLiveConnections(attachment);
+    await this.restoreLiveConnections(attachment?{...attachment,ws}:null);
     const conn = attachment && this.room?.clients.get(attachment.id);
     if (conn) await this.detachClient(conn);
     try {
@@ -1246,29 +1280,28 @@ export class RoomHub extends DurableObject {
   async detachClient(conn) {
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
-    await this.discardVoiceSessions(conn);
+    // Revoke membership and stop combat synchronously before slow voice I/O.
     room.clients.delete(conn.id);
-    room.fighters.delete(conn.id);
-    if (room.clients.size === 0) {
-      const code = room.code;
-      this.room = null;
-      if (this.tickTimer !== null) clearInterval(this.tickTimer);
-      this.tickTimer = null;
+    const fighterLeft=room.fighters.delete(conn.id);
+    if(room.clients.size===0){
+      this.room=null;
+      if(this.tickTimer!==null)clearInterval(this.tickTimer);
+      this.tickTimer=null;
       await this.persistRoom();
-      await this.removeFromDirectory(code);
+      await Promise.all([this.removeFromDirectory(room.code),this.discardVoiceSessions(conn)]);
       return;
     }
-    if (room.hostId === conn.id) {
-      const next = room.clients.values().next().value;
-      room.hostId = next ? next.id : "";
-      if (!room.hostId) {
-        const fighter = room.fighters.values().next().value;
-        room.hostId = fighter ? fighter.id : "";
-      }
+    if(room.hostId===conn.id){
+      room.hostId=(Array.from(room.clients.values()).find(c=>!c.spectator) || room.clients.values().next().value)?.id || "";
     }
-    await this.persistRoom();
-    await this.updateDirectory();
+    if(fighterLeft&&room.phase==="fighting"){
+      returnRoomToLobby(room,"Match cancelled because a fighter left. Invite a fighter and start again.");
+      if(this.tickTimer!==null)clearInterval(this.tickTimer);
+      this.tickTimer=null;
+    }
     broadcastRoom(room);
+    await this.persistRoom();
+    await Promise.all([this.room===room?this.updateDirectory():Promise.resolve(),this.discardVoiceSessions(conn)]);
   }
 
   async handleMessage(conn, raw) {
@@ -1299,9 +1332,14 @@ export class RoomHub extends DurableObject {
 
     if (msg.type === "room_config" && conn.id === room.hostId && room.phase === "lobby") {
       if (validMode(msg.mode)) {
-        room.mode = msg.mode;
-        for (const fighter of room.fighters.values()) fighter.team = pickTeam(room);
-        assignSpawns(room);
+        if(msg.mode==="1v1"&&room.fighters.size>2){
+          conn.ws.send(JSON.stringify({type:"error",message:"A duel supports two fighters. Ask extra fighters to leave first."}));return;
+        }
+        if(msg.mode!==room.mode){
+          room.mode=msg.mode;
+          let index=0;for(const fighter of room.fighters.values())fighter.team=room.mode==="royale"?"ffa":index++%2===0?"red":"blue";
+          assignSpawns(room);
+        }
       }
       if (validPack(msg.gamePack)) room.gamePack = msg.gamePack;
       broadcastRoom(room);
@@ -1309,7 +1347,7 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "switch_team" && !conn.spectator && room.phase === "lobby") {
+    if (msg.type === "switch_team" && !conn.spectator && room.phase === "lobby" && room.mode === "4v4") {
       const fighter = room.fighters.get(conn.id);
       if (fighter && (msg.team === "red" || msg.team === "blue")) {
         fighter.team = msg.team;
@@ -1317,6 +1355,18 @@ export class RoomHub extends DurableObject {
         broadcastRoom(room);
         await this.persistRoom();
       }
+      return;
+    }
+    if(msg.type==="reopen_lobby"&&conn.id===room.hostId&&room.phase==="ended"&&
+        (msg.matchId===undefined||msg.matchId===room.matchId)){
+      if(this.finishingMatch===room){
+        conn.ws.send(JSON.stringify({type:"error",message:"Finishing previous match. Please retry in a moment."}));
+        return;
+      }
+      returnRoomToLobby(room,"Room reopened. Invite new fighters before starting.");
+      broadcastRoom(room);
+      await this.persistRoom();
+      await this.updateDirectory();
       return;
     }
     if (msg.type === "start_match" && conn.id === room.hostId && (room.phase === "lobby" || room.phase === "ended") &&
@@ -1341,6 +1391,7 @@ export class RoomHub extends DurableObject {
       room.roundTransitionTimer = 0;
       room.roundCountdown = 3;
       room.winnerText = "";
+      room.notice = "";
       room.roundTimer = room.mode === "1v1" ? 99 : 120;
       room.events = [];
       room.spells = [];

@@ -215,5 +215,59 @@ test('same-room Worker rematch preserves IDs and refuses stale packets while rec
     expect(x.dirCtx.db.query('SELECT matches,wins,losses FROM ps_player_stats').all()).toEqual([{matches:2,wins:1,losses:1},{matches:2,wins:1,losses:1}]);
     // An old host command cannot restart the newly ended match.
     await send(p1,{type:'start_match',matchId:old});expect(h.room.phase).toBe('ended');
+    await send(p2,{type:'reopen_lobby',matchId:fresh});expect(h.room.phase).toBe('ended');
+    await send(p1,{type:'reopen_lobby',matchId:fresh});
+    expect(h.room.phase).toBe('lobby');expect(h.room.notice).toContain('Room reopened');
+    expect(h.room.matchId).not.toBe(fresh);
+    expect(h.room).toMatchObject({redScore:0,blueScore:0,nextEventId:19,nextSpellId:7});
+    expect(x.dirCtx.db.query('SELECT COUNT(*) as n FROM ps_match_history').get()).toEqual({n:2});
   } finally{x.close();}
+});
+
+test('actual Worker departure cancels before slow voice cleanup and never awards a result',async()=>{
+  const x=harness();
+  try {
+    const {h,p1,p2,messages}=x.hub();
+    const watcher={id:'s',spectator:true,ws:{readyState:1,send:()=>{},serializeAttachment:()=>{}}};
+    h.room.clients.set('s',watcher);
+    await h.handleMessage(p1,JSON.stringify({type:'start_match',matchId:''}));
+    const old=h.room.matchId;
+    await h.detachClient(watcher);expect(h.room.phase).toBe('fighting');expect(h.room.matchId).toBe(old);
+    // Put an earlier spectator before the surviving fighter in insertion order.
+    h.room.clients=new Map([[p1.id,p1],[watcher.id,watcher],[p2.id,p2]]);
+    h.room.fighters.get(p2.id).hp=30;h.room.roundCountdown=0;h.room.redScore=1;
+    h.room.spells=[{id:5,ownerId:p1.id,targetId:p2.id}];
+    let release!:()=>void,started!:()=>void;
+    const entered=new Promise<void>(r=>{started=r;});
+    const gate=new Promise<void>(r=>{release=r;});
+    h.discardVoiceSessions=async()=>{started();await gate;};
+    const leaving=h.detachClient(p1);await entered;
+    expect(h.room).toMatchObject({phase:'lobby',hostId:p2.id,roundCountdown:0,redScore:0,blueScore:0,winnerText:'',spells:[],events:[]});
+    expect(h.room.notice).toContain('cancelled');expect(h.room.matchId).not.toBe(old);expect(h.tickTimer).toBeNull();
+    expect(h.room.fighters.get(p2.id)).toMatchObject({hp:100,chi:30,ko:false,move:'none'});
+    await h.simulationTick();expect(x.dirCtx.db.query('SELECT COUNT(*) as n FROM ps_match_history').get()).toEqual({n:0});
+    release();await leaving;
+    expect(x.dirCtx.db.query('SELECT phase,players,spectators FROM room_directory').get()).toEqual({phase:'lobby',players:1,spectators:1});
+  }finally{x.close();}
+});
+
+test('Worker restore prunes missing persisted fighters and does not write on unchanged wake',async()=>{
+  const x=harness();
+  try {
+    const {h,p1,p2,store}=x.hub();
+    h.room.phase='fighting';h.room.matchId='old';h.room.roundCountdown=0;
+    h.room.fighters.get(p2.id).hp=1;
+    // Simulated eviction lost the in-memory connection map, but persisted fighters still exist.
+    h.room.clients=new Map();
+    const ws={readyState:1,deserializeAttachment:()=>({...p2,ws:undefined}),send:()=>{},serializeAttachment:()=>{}};
+    h.ctx.getWebSockets=()=>[ws];
+    await h.restoreLiveConnections();
+    expect(h.room.phase).toBe('lobby');expect(h.room.fighters.size).toBe(1);expect(h.room.hostId).toBe(p2.id);
+    expect(h.room.fighters.get(p2.id).hp).toBe(100);expect(h.room.notice).toContain('cancelled');
+    const writes=store.writes(),requests=x.requests.length;
+    h.room.clients=new Map(); // same live fighter after a normal lobby hibernation
+    await h.restoreLiveConnections();
+    expect(store.writes()).toBe(writes);expect(x.requests.length).toBe(requests);
+    expect(x.dirCtx.db.query('SELECT COUNT(*) as n FROM ps_match_history').get()).toEqual({n:0});
+  }finally{x.close();}
 });

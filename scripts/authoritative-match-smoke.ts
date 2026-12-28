@@ -134,6 +134,27 @@ try {
   assert(fighter(host.getSnapshot(),blue).hp<100);
   for(const c of [host,guest,spectator])await waitUntil(()=>eventsByClient.get(c)!.some(e=>e.kind==='hit'&&e.id>previousMaxEvent),'new hit after rematch');
   console.log('PASS: host-only same-room rematch, clean state, fresh match ID, stale input rejection and new event on all three clients');
+  // A spectator departure must not cancel combat.
+  const watcher=makeClient();watcher.connectAndJoin({...opts,action:'join',roomCode:rematch.roomCode,name:'Extra watcher',spectate:true});
+  await waitUntil(()=>host.getSnapshot().spectatorCount===2,'second spectator');
+  watcher.disconnect();await waitUntil(()=>host.getSnapshot().spectatorCount===1,'spectator departs');
+  assert.equal(host.getSnapshot().phase,'fighting');
+  // A fighter departure must cancel without a false victory. Keep the room and the remaining spectator.
+  guest.disconnect();
+  const returned=await waitUntil(()=>{const s=host.getSnapshot();return s.phase==='lobby'&&s.fighters.length===1?s:false},'abandoned duel returns to lobby');
+  assert(returned.notice.includes('cancelled'));assert.equal(returned.winnerText,'');
+  assert.equal(returned.redScore,0);assert.equal(returned.blueScore,0);assert.deepEqual(returned.spells,[]);
+  assert(returned.matchId!==rematch.matchId);assert.equal(fighter(returned,red).hp,100);
+  assert.equal(spectator.getSnapshot().selfTeam,'spectator');
+  const newFighter=makeClient();newFighter.connectAndJoin({...opts,action:'join',roomCode:returned.roomCode,name:'Replacement'});
+  await waitUntil(()=>newFighter.getSnapshot().connected&&host.getSnapshot().fighters.length===2,'replacement joins as fighter');
+  assert.equal(newFighter.getSnapshot().selfTeam,'blue');
+  host.startRoomMatch();await waitUntil(()=>host.getSnapshot().phase==='fighting','start with replacement');
+  host.disconnect();
+  const promoted=await waitUntil(()=>{const s=newFighter.getSnapshot();return s.phase==='lobby'&&s.hostId===s.selfId?s:false},'host departure and transfer to fighter not earlier spectator');
+  assert(promoted.notice.includes('cancelled'));assert.equal(promoted.roomCode,returned.roomCode);
+  assert.equal(spectator.getSnapshot().selfTeam,'spectator');
+  console.log('PASS: spectator departure preserves combat, fighter departure cancels without result, replacements and fighter-first host transfer');
   clients.forEach(c=>c.disconnect());
   // Exercise alternate packs and room modes against the same entry point.
   for (const [gamePack,mode] of [['sword_duel','1v1'],['wrestling_brawl','4v4'],['sorcery_clash','royale']] as const) {
@@ -177,6 +198,17 @@ try {
     assert(fighter(a.getSnapshot(),opponentId).hp<100,`No hit in ${gamePack}/${mode}`);
     await waitUntil(()=>fighter(b.getSnapshot(),opponentId)?.hp<100,'pack synchronized damage');
     console.log(`PASS: ${gamePack} in ${mode} room, countdown and synchronized damage`);
+    if(mode==='royale'){
+      const deadline=performance.now()+14000;
+      while(a.getSnapshot().phase==='fighting'&&performance.now()<deadline){input(a,MoveType.HEAVY_STRIKE,1);await sleep(100);}
+      const ended=await waitUntil(()=>{const s=a.getSnapshot();return s.phase==='ended'?s:false},'royale completion for reopen',2000);
+      a.reopenLobby();
+      const reopened=await waitUntil(()=>{const s=a.getSnapshot();return s.phase==='lobby'?s:false},'host explicitly reopens finished room');
+      assert.equal(reopened.roomCode,ended.roomCode);assert.notEqual(reopened.matchId,ended.matchId);
+      assert(reopened.notice.includes('Room reopened'));assert(reopened.fighters.every(f=>f.hp===100&&!f.ko));
+      await waitUntil(()=>b.getSnapshot().phase==='lobby','reopened lobby sync');
+      console.log('PASS: completed match can reopen for new fighters without changing its room code');
+    }
     a.disconnect();b.disconnect();
   }
   let clean=false;

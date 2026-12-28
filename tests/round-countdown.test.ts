@@ -61,19 +61,20 @@ import { GAME_PACKS } from '../src/platform/gamePack.ts';
 import * as THREE from 'three';
 test('actual game snapshot handler clears effects and snaps spawns only at new rounds/matches',async()=>{
   const text=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
-  const start=text.indexOf('  private handleServerRoomSnapshot('),end=text.indexOf('  private handleServerEvents(',start);
+  const start=text.indexOf('  private resetServerRoomPresentation('),end=text.indexOf('  private handleServerEvents(',start);
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GameFixture { '+text.slice(start,end)+' }');
   const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100);
   const rig=()=>({root:{position:new THREE.Vector3(),rotation:{y:0},visible:false},setMoveState:()=>{},setChiAura:()=>{}});
-  let clears=0,inputs=0,popups=0;
+  let clears=0,inputs=0,popups=0,lobbyOpens=0;
   const game=Object.assign(new Fixture(),{
     mode:'server_arena',phase:GamePhase.VICTORY,previousServerMatchId:'first',previousServerRound:2,
     score:999,hitsLanded:8,hitsBlocked:2,playerRounds:2,enemyRounds:0,playerDamageFlash:.8,camZoomBoost:5,
     playerRig:rig(),enemyRig:rig(),playerPos:new THREE.Vector3(4,0,4),enemyPos:new THREE.Vector3(-4,0,-4),
     remoteRigs:new Map([['b',rig()]]),remotePositions:new Map([['b',new THREE.Vector3(-4,0,-4)]]),
     packVfx:{clearServerSpells:()=>{},beginCastFrame:()=>{},clear:()=>clears++},
-    particles:{clear:()=>{}},hud:{clearCombatPopups:()=>popups++},practiceInput:{clear:()=>{}},
+    particles:{clear:()=>{}},hud:{clearCombatPopups:()=>popups++,openServerLobby:()=>lobbyOpens++},practiceInput:{clear:()=>{}},
     applyStagedVrms:()=>{},cameraUsable:()=>true,releaseNetworkInput:()=>inputs++,triggerCallout:()=>{},
+    clearRemoteRigs:()=>{},resetPositions:()=>{},
     sound:{playGong:()=>{},setAmbianceIntensity:()=>{}},pushHud:()=>{}
   });
   const fighters=[{id:'a',team:'red',x:0,z:1,yaw:Math.PI,hp:100,maxHp:100,chi:30,guard:0,ko:false},
@@ -95,4 +96,12 @@ test('actual game snapshot handler clears effects and snaps spawns only at new r
   game.phase=GamePhase.DEFEAT;
   game.handleServerRoomSnapshot({...fresh,matchId:'fourth',selfTeam:'spectator',selfId:'s'});
   expect(game.phase).toBe(GamePhase.PLAYING);expect(game.playerRig.root.visible).toBe(false);
+  game.handleServerRoomSnapshot({...fresh,phase:'lobby',matchId:'cancelled',notice:'Match cancelled'});
+  expect(game.phase).toBe(GamePhase.TITLE);expect(game.mode).toBe('solo');expect(lobbyOpens).toBe(1);
+  game.handleServerRoomSnapshot({...fresh,phase:'lobby',matchId:'cancelled'});
+  expect(lobbyOpens).toBe(1); // repeated lobby snapshot does not repeatedly open/refresh the UI
+  game.handleServerRoomSnapshot({...fresh,matchId:'fifth'});
+  expect(game.phase).toBe(GamePhase.PAUSED); // camera gate remains
+  game.handleServerRoomSnapshot({...fresh,connected:false,matchId:'fifth'});
+  expect(game.phase).toBe(GamePhase.TITLE);expect(lobbyOpens).toBe(2);
 });

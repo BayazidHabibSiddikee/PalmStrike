@@ -105,6 +105,7 @@ interface ArenaRoom {
   redScore: number;
   blueScore: number;
   winnerText: string;
+  notice: string;
   matchId: string;
   nextEventId: number;
   nextSpellId:number;
@@ -205,6 +206,21 @@ function resetFighterForFight(f: ServerFighter): void {
   f.vz = 0;
 }
 
+/** Reopen the same code without carrying old combat data or awarding a result. */
+function returnRoomToLobby(room: ArenaRoom, notice: string): void {
+  room.phase='lobby';
+  room.matchId=crypto.randomUUID(); // reject late starts and inputs from the old generation
+  room.roundTimer=room.mode==='1v1'?99:120;
+  room.roundNumber=1;
+  room.roundCountdown=room.roundTransitionTimer=room.redScore=room.blueScore=0;
+  room.winnerText='';
+  room.notice=notice;
+  room.events=[];
+  room.spells=[];
+  for(const f of room.fighters.values())resetFighterForFight(f);
+  assignSpawns(room);
+}
+
 function pushEvent(
   room: ArenaRoom,
   ev: Omit<RoomEvent, 'id' | 'ttl'>,
@@ -239,6 +255,7 @@ function broadcastRoom(room: ArenaRoom): void {
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerText: room.winnerText,
+    notice: room.notice,
     maxPlayers: maxFightersForMode(room.mode),
     spectatorCount: spectators,
     fighters: Array.from(room.fighters.values()).map((f) => ({
@@ -720,7 +737,7 @@ async function main(): Promise<void> {
     if (!room) return;
 
     room.clients.delete(conn.id);
-    room.fighters.delete(conn.id);
+    const fighterLeft=room.fighters.delete(conn.id);
 
     if (room.clients.size === 0) {
       rooms.delete(room.code);
@@ -728,9 +745,10 @@ async function main(): Promise<void> {
     }
 
     if (room.hostId === conn.id) {
-      const next = room.clients.keys().next().value as string | undefined;
-      if (next) room.hostId = next;
+      const next = Array.from(room.clients.values()).find(c=>!c.spectator) ?? room.clients.values().next().value;
+      room.hostId = next?.id ?? '';
     }
+    if(fighterLeft&&room.phase==='fighting')returnRoomToLobby(room,'Match cancelled because a fighter left. Invite a fighter and start again.');
     broadcastRoom(room);
   };
 
@@ -828,6 +846,7 @@ async function main(): Promise<void> {
             redScore: 0,
             blueScore: 0,
             winnerText: '',
+            notice: '',
             matchId: '',
             nextEventId: 1,
             nextSpellId:1,
@@ -910,11 +929,14 @@ async function main(): Promise<void> {
 
       if (msg.type === 'room_config' && conn.id === room.hostId && room.phase === 'lobby') {
         if (msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale') {
-          room.mode = msg.mode;
-          for (const f of room.fighters.values()) {
-            f.team = pickTeam(room);
+          if(msg.mode==='1v1'&&room.fighters.size>2){
+            ws.send(JSON.stringify({type:'error',message:'A duel supports two fighters. Ask extra fighters to leave first.'}));return;
           }
-          assignSpawns(room);
+          if(msg.mode!==room.mode){
+            room.mode=msg.mode;
+            let index=0;for(const f of room.fighters.values())f.team=room.mode==='royale'?'ffa':index++%2===0?'red':'blue';
+            assignSpawns(room);
+          }
         }
         if (
           msg.gamePack === 'hand_combat' ||
@@ -928,13 +950,20 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'switch_team' && !conn.spectator && room.phase === 'lobby') {
+      if (msg.type === 'switch_team' && !conn.spectator && room.phase === 'lobby' && room.mode === '4v4') {
         const f = room.fighters.get(conn.id);
         if (f && (msg.team === 'red' || msg.team === 'blue')) {
           f.team = msg.team;
           assignSpawns(room);
           broadcastRoom(room);
         }
+        return;
+      }
+
+      if (msg.type === 'reopen_lobby' && conn.id === room.hostId && room.phase === 'ended' &&
+          (msg.matchId === undefined || msg.matchId === room.matchId)) {
+        returnRoomToLobby(room,'Room reopened. Invite new fighters before starting.');
+        broadcastRoom(room);
         return;
       }
 
@@ -960,6 +989,7 @@ async function main(): Promise<void> {
         room.roundTransitionTimer = 0;
         room.roundCountdown = 3;
         room.winnerText = '';
+        room.notice = '';
         room.roundTimer = room.mode === '1v1' ? 99 : 120;
         room.events = [];
         room.spells = [];

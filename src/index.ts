@@ -911,6 +911,7 @@ class PalmStrikeScript extends xb.Script {
         if (srv.selfTeam === 'spectator') start();
         else this.requestCameraThen(start);
       },
+      onServerReopenLobby: () => this.authClient.reopenLobby(),
       onServerLeaveRoom: () => {
         this.leaveServerRoom();
         this.pushHud();
@@ -1585,6 +1586,7 @@ class PalmStrikeScript extends xb.Script {
 
   private startMatch(targetPhase: GamePhase, manual = false): void {
     if (manual && this.practiceRoomBusy()) return;
+    if(this.authClient?.isConnected&&this.mode!=='server_arena'){this.hud.openServerLobby();return;}
     this.practiceInput.clear();
     this.manualPractice = manual && targetPhase === GamePhase.TRAINING && this.mode === 'solo';
     if (!this.manualPractice && !this.cameraUsable(targetPhase === GamePhase.TRAINING)) {
@@ -3292,27 +3294,49 @@ class PalmStrikeScript extends xb.Script {
     this.remotePositions.clear();
   }
 
-  private leaveServerRoom(): void {
-    this.packVfx.clearServerSpells();
+  private resetServerRoomPresentation(): void {
     this.pendingCameraAction = null;
     this.cameraPausePhase = null;
-    void this.voiceChat?.leave();
-    this.authClient?.disconnect();
-    this.previousServerCountdown = 0;
-    this.previousServerMatchId = "";
-    this.previousServerRound = 0;
+    this.releaseNetworkInput();
+    this.packVfx.clear();
+    this.particles.clear();
+    this.hud.clearCombatPopups();
     this.clearRemoteRigs();
-    if (this.mode === 'server_arena') {
-      this.mode = 'solo';
-      this.enemyRig.root.visible = true;
-      this.playerRig.root.visible = true;
-    }
+    this.previousServerCountdown = 0;
+    this.previousServerMatchId = '';
+    this.previousServerRound = 0;
+    this.score=this.hitsLanded=this.hitsBlocked=this.playerRounds=this.enemyRounds=0;
+    this.roundNumber=1;
+    this.roundBanner='';
+    this.playerDamageFlash=this.shakeIntensity=this.camZoomBoost=this.hitstopTimer=0;
+    this.mode='solo';
+    this.phase=GamePhase.TITLE;
+    this.enemyRig.root.visible=true;
+    this.playerRig.root.visible=true;
+    this.playerRig.setMoveState('idle',0,0);
+    this.enemyRig.setMoveState('idle',0,0);
+    this.sound.setAmbianceIntensity('calm');
+    this.resetPositions();
+  }
+
+  private leaveServerRoom(): void {
+    this.pendingCameraAction=null;
+    this.cameraPausePhase=null;
+    void this.voiceChat?.leave();
+    if(this.mode==='server_arena')this.resetServerRoomPresentation();
+    this.authClient?.disconnect();
   }
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
     if (!srv.connected || srv.phase !== 'fighting' || srv.roundCountdown > 0 || srv.roundTransitionTimer > 0 || this.phase === GamePhase.PAUSED) { this.packVfx.clearServerSpells(); this.packVfx.beginCastFrame(); }
-    if ((!srv.connected || srv.phase === 'ended') && this.voiceChat?.isJoined) {
+    if ((!srv.connected || srv.phase !== 'fighting') && this.voiceChat?.isJoined) {
       void this.voiceChat.leave();
+    }
+    if(this.mode==='server_arena'&&(!srv.connected||srv.phase==='lobby')){
+      this.resetServerRoomPresentation();
+      this.pushHud();
+      this.hud.openServerLobby();
+      return;
     }
     this.gamePack = srv.gamePack;
     if (srv.connected && srv.phase === 'fighting') {
