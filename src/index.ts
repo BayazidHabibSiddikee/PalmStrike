@@ -32,7 +32,7 @@ import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
-import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
+import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum } from './game/renderer.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
 import {
   applyUnlocks,
@@ -952,6 +952,7 @@ class PalmStrikeScript extends xb.Script {
         this.arena.skyMesh,
       );
     }
+    configureArenaShadowFrustum(this.keyLight, id === ArenaId.DARK_ARENA);
     this.keyLight.color.setHex(cfg.keyColor);
     this.keyLight.intensity = cfg.keyIntensity;
     this.hemiLight.color.setHex(cfg.hemiSky);

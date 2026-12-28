@@ -20,7 +20,7 @@ export function configureOptimizedRenderer(
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
 
   renderer.shadowMap.enabled = options.enableShadows ?? true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.info.autoReset = true;
 
   // WebGL context loss recovery handlers & pipeline stabilization
@@ -53,13 +53,23 @@ export function configureOptimizedShadowLight(
   light.castShadow = true;
   light.shadow.mapSize.width = shadowMapResolution;
   light.shadow.mapSize.height = shadowMapResolution;
+  configureArenaShadowFrustum(light, false);
+}
+
+/** Static, stable shadow projection sized for the fighting area. The dark
+ * courtyard's near perimeter receives coverage without widening to the horizon.
+ * The renderer's single shadow map avoids six expensive point-shadow passes. */
+export function configureArenaShadowFrustum(light: THREE.DirectionalLight, courtyard: boolean): void {
+  const d = courtyard ? 12.5 : 10;
   light.shadow.camera.near = 1;
-  light.shadow.camera.far = 35;
-  light.shadow.bias = -0.0005;
-  light.shadow.normalBias = 0.02;
-  const d = 10;
+  light.shadow.camera.far = courtyard ? 45 : 35;
+  light.shadow.bias = courtyard ? -0.00022 : -0.0005;
+  light.shadow.normalBias = courtyard ? 0.015 : 0.02;
+  light.shadow.radius = courtyard ? 2.0 : 1.5;
   light.shadow.camera.left = -d;
   light.shadow.camera.right = d;
   light.shadow.camera.top = d;
   light.shadow.camera.bottom = -d;
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.needsUpdate = true;
 }

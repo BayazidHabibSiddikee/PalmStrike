@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
+import { buildCourtyardDetail, installCourtyardSurfaces, type CourtyardDetail } from './game/arenaDetail.ts';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
@@ -101,6 +102,7 @@ export function buildArenaEnvironment(
   const cfg = ARENAS[arenaId];
   const group = new THREE.Group();
   let disposed = false;
+  let courtyardDetail: CourtyardDetail | undefined;
   const importedAssets: THREE.Object3D[] = [];
   const importedTextures: THREE.Texture[] = [];
   group.name = `Arena_${arenaId}`;
@@ -553,14 +555,24 @@ export function buildArenaEnvironment(
       dummy.updateMatrix();
       monos.setMatrixAt(i, dummy.matrix);
     }
+    monos.castShadow = monos.receiveShadow = true;
     monos.computeBoundingSphere();
     group.add(monos);
+
+    // Deterministic chipped stones, batched by sector and form. The original
+    // courtyard's rock maps replace the procedural fallback when it arrives.
+    courtyardDetail = buildCourtyardDetail(cfg.ringRadius, textures.outerTerrainMap, textures.outerTerrainBump);
+    group.add(courtyardDetail.group);
 
     // Original Blender authored exterior. Local GLB includes its PBR maps.
     // Keep the original monoliths until a successful, current load.
     void attachDecorativeAsset(
       () => new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(gltf => gltf.scene),
-      group, monos, () => disposed, asset => importedAssets.push(asset),
+      group, monos, () => disposed, asset => {
+        importedAssets.push(asset);
+        courtyardDetail?.useCourtyardMaterial(asset);
+        installCourtyardSurfaces(asset, outerGround, ringBase);
+      },
     );
     const loader = new THREE.TextureLoader();
     void installObsidianFloor(
@@ -587,6 +599,8 @@ export function buildArenaEnvironment(
       const flame = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.32, 0.85, 7)), flameMat);
       flame.position.set(px, 1.38, pz);
       flameMeshes.push(flame);
+      ped.castShadow = ped.receiveShadow = true;
+      bowl.castShadow = bowl.receiveShadow = true;
       group.add(ped, bowl, flame);
     }
 
@@ -662,6 +676,12 @@ export function buildArenaEnvironment(
     }
   };
 
+  const ownedInstances: THREE.InstancedMesh[] = [];
+  group.traverse(obj => {
+    const mesh = obj as THREE.InstancedMesh;
+    if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh)) ownedInstances.push(mesh);
+  });
+
   return {
     group,
     portals,
@@ -669,7 +689,10 @@ export function buildArenaEnvironment(
     ambientDrifter,
     update,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
+      courtyardDetail?.dispose();
+      for (const mesh of ownedInstances) mesh.dispose();
       for (const asset of importedAssets) disposeDecorativeAsset(asset);
       for (const texture of importedTextures) texture.dispose();
       importedTextures.length = 0;

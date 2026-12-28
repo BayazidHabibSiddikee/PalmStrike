@@ -90,3 +90,57 @@ bun run check:bundle
 The material cache is ignored; GLB and shipped local maps are versioned.
 Blender script is the editable source of the mesh. The Godot import fixture is
 a compatibility check, not a port of PalmStrike to Godot.
+
+## Procedural detail and shadow pass
+
+The runtime now builds a deterministic, decorative scree band between the raised
+fight slab and the authored ruin sectors. This is not a replacement for the
+original Blender scene. The same seed reproduces 144 individually rotated,
+scaled and tinted chips in three irregular rock forms. The four spatial sectors
+produce at most 12 Three.js InstancedMesh batches, 11,520 submitted triangles
+before culling, and three shared geometries rather than 144 independent draw
+objects. The matrices are static, bounding volumes are explicitly calculated,
+and portal/brazier clearance and actual mesh vertices are tested. Gameplay
+collision, navigation, fighters, scoring, network state and Blood resolution
+policy are unchanged.
+
+The already loaded CC0 Dark Rock albedo and normal maps are shared by the
+scree and the outdoor terrain. The Rock Wall 09 stone albedo, normal and
+roughness are shared by the rim, with separately tiled geometry UVs. There
+are **no additional texture requests, copies of texture images or binary
+assets**. Procedural materials survive a missing import, and texture ownership
+remains with the imported courtyard. Instance buffers, geometry and material
+are disposed on arena transitions.
+
+The renderer now explicitly selects the supported PCF shadow mode (the pinned
+Three.js version removed PCFSoftShadowMap). Dark Arena uses a 25 m-wide fixed
+orthographic projection, 45 m far plane and tuned bias, normal bias and radius.
+Rubble, bronze braziers and fallback monoliths cast and receive shadows; the
+real VRM and arena floor retain their existing shadows. Shadow resolution stays
+1024 or 2048 according to the existing hardware check. Other arenas restore the
+original 20 m-wide projection. The projection was checked for the full near
+perimeter at both map resolutions, including points above the ground; this is
+a CPU-side projection test, not a visual GPU-shadow or performance benchmark.
+
+For a Blender visual check using the exact runtime geometry and instance
+transforms (with approximate review lighting, not the playable renderer):
+
+```sh
+bun assets/blender/export_courtyard_detail.ts > /tmp/courtyard-detail.json
+PALMSTRIKE_DETAIL_JSON=/tmp/courtyard-detail.json \
+PALMSTRIKE_ART_PREVIEW=/tmp/courtyard-detail.png \
+blender -b --python assets/blender/render_obsidian_courtyard.py
+```
+
+The review imported all 144 runtime transforms and all three unique forms into
+Blender 4.3.2, and the rendered result was visually inspected.
+
+Verification: 33 visual-quality tests passed, including seed/clearance,
+instanced geometry bounds, shared PBR resources and disposal, and shadow
+coverage/reset; TypeScript checks, Vite build, bundle budget, Worker syntax
+and local production HTTP asset/health smoke passed. No measured GPU frame rate,
+actual WebGL draw count, shadow-acne verdict, or physical device/gameplay
+validation is claimed. For real-device acceptance, run the same camera/pose,
+viewport, DPR and quality tier on the prior and current branch; compare
+p50/p95 frame time, renderer calls/triangles and visible shadows at feet and
+ring border. Test repeated arena switches before a release.

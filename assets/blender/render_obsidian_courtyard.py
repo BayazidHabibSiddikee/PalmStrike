@@ -2,11 +2,42 @@
 import bpy
 import pathlib
 import os
-from mathutils import Vector
+import json
+from mathutils import Vector, Matrix
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 bpy.ops.object.select_all(action="SELECT");bpy.ops.object.delete(use_global=False)
 bpy.ops.import_scene.gltf(filepath=str(ROOT/"public/models/obsidian-courtyard.glb"))
 scene=bpy.context.scene
+
+# Optional exact Three.js instance data, exported by export_courtyard_detail.ts.
+# Renderer lighting is a Blender review approximation, not a gameplay frame.
+detail_file=os.environ.get("PALMSTRIKE_DETAIL_JSON")
+if detail_file:
+    data=json.loads(pathlib.Path(detail_file).read_text())
+    rock=next(m for m in bpy.data.materials if "Poly Haven Dark Rock" in m.name)
+    convert=Matrix(((1,0,0,0),(0,0,-1,0),(0,1,0,0),(0,0,0,1)))
+    geometries=[]
+    for i,g in enumerate(data["geometries"]):
+        coords=g["position"];uv=g["uv"]
+        verts=[(coords[k],-coords[k+2],coords[k+1]) for k in range(0,len(coords),3)]
+        indices=g["index"] or list(range(len(verts)))
+        faces=[tuple(indices[k:k+3]) for k in range(0,len(indices),3)]
+        mesh=bpy.data.meshes.new("Runtime scree form "+str(i))
+        mesh.from_pydata(verts,[],faces);mesh.update()
+        layer=mesh.uv_layers.new(name="UVMap")
+        for poly in mesh.polygons:
+            for li in poly.loop_indices:
+                vi=mesh.loops[li].vertex_index
+                layer.data[li].uv=(uv[vi*2],1-uv[vi*2+1])
+        mesh.materials.append(rock);geometries.append(mesh)
+    for i,instance in enumerate(data["instances"]):
+        obj=bpy.data.objects.new("Runtime scree "+str(i),geometries[instance["geometry"]])
+        scene.collection.objects.link(obj)
+        mat=instance["matrix"]
+        m=Matrix(tuple(tuple(mat[col*4+row] for col in range(4)) for row in range(4)))
+        obj.matrix_world=convert @ m @ convert.inverted()
+        obj.color=(*instance["color"],1)
+    print("Imported exact runtime rubble:",len(data["instances"]),"instances;",len(geometries),"forms",flush=True)
 
 def mat(name,color,rough=.8):
     m=bpy.data.materials.new(name);m.use_nodes=True
@@ -15,7 +46,15 @@ def mat(name,color,rough=.8):
     return m
 
 groundmat=mat("Review ground",(.12,.09,.085),.92)
-bpy.ops.mesh.primitive_plane_add(size=80,location=(0,0,-.13));bpy.context.object.data.materials.append(groundmat)
+bpy.ops.mesh.primitive_plane_add(size=80,location=(0,0,-.08));ground=bpy.context.object
+ground.data.materials.append(groundmat)
+if detail_file:
+    ground.data.materials[0]=rock
+    for poly in ground.data.polygons:
+        for li in poly.loop_indices:
+            x,y,z=ground.data.vertices[ground.data.loops[li].vertex_index].co
+            ground.data.uv_layers.active.data[li].uv=(x/2.833,y/2.833)
+
 floor=mat("Actual courtyard floor",(.28,.26,.24),1)
 p=floor.node_tree.nodes.get("Principled BSDF")
 nodes=floor.node_tree.nodes;links=floor.node_tree.links
