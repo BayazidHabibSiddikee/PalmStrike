@@ -1,3 +1,4 @@
+import type { FightViewpoint } from './game/fightViewpoint.ts';
 import type { GraphicsProfile } from './game/graphicsProfile.ts';
 import type { AuthRoomSnapshot } from './authoritativeClient.ts';
 import type { InputProviderInfo } from './input/types.ts';
@@ -232,6 +233,7 @@ export interface SaveData {
   difficulty: DifficultyId;
   muted: boolean;
   graphicsProfile: GraphicsProfile;
+  fightViewpoint: FightViewpoint;
   sfxVolume: number;
   ambianceVolume: number;
   fighterProfile: FighterProfile;

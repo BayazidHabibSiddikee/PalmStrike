@@ -1,5 +1,6 @@
 // Presentation-only camera: this never changes fighter positions, input or hitboxes.
 import * as THREE from 'three';
+import {normalizeFightViewpoint,type FightViewpoint} from './fightViewpoint.ts';
 
 export interface FighterCameraPoint { x: number; z: number }
 export interface CameraEffects {
@@ -35,6 +36,7 @@ export class FightCamera {
   private yaw = .76;
   private clock = 0;
   private aspect = 0;
+  private view: FightViewpoint = 'adaptive';
 
   reset(): void {
     this.initialized = false;
@@ -85,7 +87,8 @@ export class FightCamera {
   }
 
   frame(camera: THREE.PerspectiveCamera, fighters: readonly FighterCameraPoint[], seconds: number,
-        baseFov: number, effects: CameraEffects, kind = 'combat'): void {
+        baseFov: number, effects: CameraEffects, kind = 'combat', view: FightViewpoint = 'adaptive'): void {
+    view = normalizeFightViewpoint(view);
     const dt = clamp(Number.isFinite(seconds) ? seconds : 0, 0, .1);
     const aspect = Math.max(.15, Number.isFinite(camera.aspect) ? camera.aspect : 1);
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, count = 0;
@@ -100,13 +103,14 @@ export class FightCamera {
     const points = count ? fighters : this.defaultPoints;
     const span = count ? Math.hypot(maxX-minX,maxZ-minZ) : 0;
     this.desiredAim.set(count ? (minX+maxX)*.5 : 0, 1.20, count ? (minZ+maxZ)*.5 : 0);
-    const fresh = !this.initialized || this.kind !== kind;
+    const fresh = !this.initialized || this.kind !== kind || (effects.reduced && this.view !== view);
+    this.view = view;
     const rotated = this.aspect !== aspect;
     this.aspect = aspect;
     // Portrait widens the lens instead of making fighters tiny. Wider fights
     // get a higher viewpoint, but the lens never flips to the opposite side.
-    let desiredYaw = .76;
-    if (!effects.reduced && count === 2 && first && second && span > 1.2) {
+    let desiredYaw = view === 'side' ? 1.38 : .76;
+    if (view === 'adaptive' && !effects.reduced && count === 2 && first && second && span > 1.2) {
       // Prefer a mild side-on angle, identical for either fighter ordering.
       const dx = second.x - first.x, dz = second.z - first.z;
       const alignment = (dx*Math.sin(.76)+dz*Math.cos(.76))*(dx*Math.cos(.76)-dz*Math.sin(.76))/(span*span);
@@ -115,8 +119,9 @@ export class FightCamera {
     // Raise the rig as the group approaches the camera-facing rim, where
     // low-angle shots can look through outer lamps and roof trim.
     const towardRim = this.desiredAim.x*Math.sin(desiredYaw)+this.desiredAim.z*Math.cos(desiredYaw);
-    const desiredElevation = clamp(.22 + Math.max(0,span-2.5)*.037 +
-      Math.max(0,1-aspect)*(.40 + .10*span) + clamp((towardRim-1.3)*.19,0,.60), .22, 1.14);
+    const pitch = view === 'tactical' ? .88 : view === 'wide' ? .46 : view === 'side' ? .29 : .22;
+    const desiredElevation = clamp(pitch + Math.max(0,span-2.5)*.037 +
+      Math.max(0,1-aspect)*(.40 + .10*span) + clamp((towardRim-1.3)*.19,0,.60), pitch, view === 'tactical' ? 1.28 : 1.14);
     if (fresh) {
       this.aim.copy(this.desiredAim);
       this.elevation = desiredElevation;
@@ -127,7 +132,7 @@ export class FightCamera {
       this.elevation += (desiredElevation-this.elevation)*follow(desiredElevation>this.elevation?6:3,dt);
       this.yaw += (desiredYaw-this.yaw)*follow(2.3,dt);
     }
-    const natural = clamp(baseFov, 44, 60);
+    const natural = clamp(baseFov, 44, 60) + (view === 'wide' ? 5 : 0);
     const portrait = clamp((1.2-aspect)*20,0,17);
     // Limit combat punch-in; the silhouette fit still has final authority.
     const targetFov = natural + portrait - (effects.reduced ? 0 : clamp(effects.zoom,0,4)*.6);
@@ -139,7 +144,7 @@ export class FightCamera {
     const required = this.fit(points, fov, aspect);
     // Dolly out before clipping; glide back in slowly. Extra framing margin
     // absorbs normal movement without zoom pumping or missing a fighter.
-    const desiredDistance = Math.max(4.65, required*1.075);
+    const desiredDistance = Math.max(view === 'wide' ? 7.4 : view === 'tactical' ? 5.8 : 4.65, required*1.075);
     this.distance = fresh || rotated ? desiredDistance : Math.max(required,
       THREE.MathUtils.lerp(this.distance,desiredDistance,follow(desiredDistance>this.distance ? 9 : 2.6,dt)));
     this.position.copy(this.aim).addScaledVector(this.back,this.distance);

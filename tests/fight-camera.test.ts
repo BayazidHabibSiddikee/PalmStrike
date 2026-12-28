@@ -139,3 +139,83 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
   expect(local.toArray()).toEqual([3.5,0,0]);
   expect(remote.toArray()).toEqual([-3.5,0,.2]);
 });
+
+import {FIGHT_VIEWPOINTS, normalizeFightViewpoint, nextFightViewpoint, fightViewpointLabel} from '../src/game/fightViewpoint.ts';
+import {getDefaultSave,loadSave,persistSave} from '../src/storage.ts';
+import {practiceKey} from '../src/input/localPractice.ts';
+
+test('four deliberate camera compositions fit all arenas in portrait and landscape, with smooth live transitions',()=>{
+  for(const id of FIGHT_ARENAS)for(const aspect of [9/20,9/16,1,16/9,21/9]){
+    const radius=ARENAS[id].ringRadius-.55;
+    const camera=cam(aspect),rig=new FightCamera();
+    const points=[{x:0,z:1.35},{x:0,z:-1.05}];
+    const shots=new Map<string,THREE.Vector3>();
+    for(const v of FIGHT_VIEWPOINTS){
+      const before=camera.position.clone();
+      rig.frame(camera,points,1/60,90,calm,'combat',v.id);
+      if(shots.size)expect(camera.position.distanceTo(before)).toBeLessThan(1.0);
+      for(let i=0;i<180;i++)rig.frame(camera,points,1/60,90,calm,'combat',v.id);
+      visible(camera,points);
+      shots.set(v.id,camera.position.clone());
+      // A close-range preset must still fit a sudden wide fight and rotation.
+      for(let i=0;i<80;i++){
+        const theta=i*Math.PI/40;
+        const pair=[{x:radius*Math.sin(theta),z:radius*Math.cos(theta)},
+          {x:-radius*Math.sin(theta),z:-radius*Math.cos(theta)}];
+        rig.frame(camera,pair,1/60,90,{...calm,shake:.6,zoom:8},'combat',v.id);
+        visible(camera,pair);
+      }
+      for(let i=0;i<180;i++)rig.frame(camera,points,1/60,90,calm,'combat',v.id);
+    }
+    expect(shots.get('side')!.distanceTo(shots.get('adaptive')!)).toBeGreaterThan(.5);
+    expect(shots.get('wide')!.distanceTo(shots.get('adaptive')!)).toBeGreaterThan(.5);
+    expect(shots.get('tactical')!.y).toBeGreaterThan(shots.get('adaptive')!.y+.5);
+  }
+});
+
+test('saved viewpoint migrates safely, cycles in order, persists without changing other settings',()=>{
+  expect(FIGHT_VIEWPOINTS.map(x=>x.id)).toEqual(['adaptive','side','wide','tactical']);
+  for(const v of [undefined,null,'first-person',{},123])expect(normalizeFightViewpoint(v)).toBe('adaptive');
+  expect(nextFightViewpoint('tactical')).toBe('adaptive');
+  expect(fightViewpointLabel('tactical')).toBe('High');
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'window');
+  let raw=JSON.stringify({wins:17,graphicsProfile:'smooth',muted:true});
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:{
+    getItem:()=>raw,setItem:(_:string,value:string)=>{raw=value;}
+  }}});
+  try{
+    expect(getDefaultSave().fightViewpoint).toBe('adaptive');
+    const old=loadSave();
+    expect(old.fightViewpoint).toBe('adaptive');
+    old.fightViewpoint='tactical';
+    persistSave(old);
+    const reread=loadSave();
+    expect(reread.fightViewpoint).toBe('tactical');
+    expect(reread.wins).toBe(17);
+    expect(reread.graphicsProfile).toBe('smooth');
+    expect(reread.muted).toBe(true);
+  }finally{if(previous)Object.defineProperty(globalThis,'window',previous);else Reflect.deleteProperty(globalThis,'window');}
+});
+
+test('actual keyboard presentation shortcut saves once, respects editing focus and leaves combat state alone',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const start=source.indexOf('  private setFightViewpoint('),end=source.indexOf('  private releaseNetworkInput',start);
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class ViewFixture { '+source.slice(start,end)+' }');
+  class HTMLElementFixture { constructor(public tagName:string,public isContentEditable=false){} }
+  let writes=0,resets=0,huds=0,prevented=0;
+  const Fixture=new Function('GamePhase','practiceKey','normalizeFightViewpoint','nextFightViewpoint','persistSave','HTMLElement',
+    js+';return ViewFixture;')(GamePhase,practiceKey,normalizeFightViewpoint,nextFightViewpoint,()=>writes++,HTMLElementFixture);
+  const game=Object.assign(new Fixture(),{
+    phase:GamePhase.PLAYING,mode:'server_arena',save:{fightViewpoint:'adaptive',wins:42},hp:82,
+    settingsOpen:false,studioOpen:false,arena:{finish:{reset:()=>resets++}},pushHud:()=>huds++,
+  });
+  const key=(extra={})=>game.handleKeyDown({code:'KeyV',repeat:false,preventDefault:()=>prevented++,...extra});
+  key();expect(game.save.fightViewpoint).toBe('side');
+  key({repeat:true});key({target:new HTMLElementFixture('INPUT')});key({ctrlKey:true});
+  game.settingsOpen=true;key();game.settingsOpen=false;
+  expect(game.save.fightViewpoint).toBe('side');
+  game.setFightViewpoint('wide');game.setFightViewpoint('wide');expect(game.save.fightViewpoint).toBe('wide');
+  expect([writes,resets,huds,prevented]).toEqual([2,2,2,1]);
+  expect(game.hp).toBe(82);expect(game.save.wins).toBe(42);
+  expect(game.phase).toBe(GamePhase.PLAYING);expect(game.mode).toBe('server_arena');
+});

@@ -1,3 +1,4 @@
+import { FIGHT_VIEWPOINTS, fightViewpointLabel, nextFightViewpoint, normalizeFightViewpoint, type FightViewpoint } from './game/fightViewpoint.ts';
 import { cameraReadinessMessage } from './input/cameraReadiness.ts';
 import type { PracticeControl } from './input/localPractice.ts';
 import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
@@ -73,6 +74,7 @@ export interface HudCallbacks {
   onPipCanvasReady: (canvas: HTMLCanvasElement | null) => void;
   onTutorialVisibilityChange: (open: boolean) => void;
   onTutorialStepComplete: (move: MoveType) => void;
+  onFightViewpointChange: (view: FightViewpoint) => void;
   onGraphicsProfileChange: (profile: GraphicsProfile) => void;
   onSettingsVisibilityChange: (open: boolean) => void;
   onTestAudio: () => void;
@@ -401,6 +403,9 @@ export class GameHUD {
   private calLeftVelMarkEl!: HTMLDivElement;
   private calRightVelMarkEl!: HTMLDivElement;
   private calCurlMarkEl!: HTMLDivElement;
+  private fightViewpointSelect!: HTMLSelectElement;
+  private fightViewpointBtn!: HTMLButtonElement;
+  private practiceViewpointBtn!: HTMLButtonElement;
   private graphicsProfileSelect!: HTMLSelectElement;
   private settingsSensitivitySlider!: HTMLInputElement;
   private settingsSensitivityValueEl!: HTMLSpanElement;
@@ -793,6 +798,7 @@ export class GameHUD {
 
       <div class="ps-practice-pad hidden" id="ps-practice-pad" aria-label="Local practice controls">
         <div class="ps-practice-head"><span>LOCAL PRACTICE · NO CAMERA</span>
+          <button id="ps-practice-viewpoint" class="ps-fight-viewpoint" type="button" title="Change fight viewpoint (V)" aria-keyshortcuts="V">View: Auto</button>
           <button id="ps-practice-pause" type="button">Pause</button>
           <button id="ps-practice-exit" type="button">Exit</button>
         </div>
@@ -964,6 +970,9 @@ export class GameHUD {
     this.comboFxEl = this.hudLayerEl.querySelector('#ps-combo-fx')!;
 
     this.practicePadEl = this.hudLayerEl.querySelector('#ps-practice-pad')!;
+    this.practiceViewpointBtn = this.practicePadEl.querySelector('#ps-practice-viewpoint')!;
+    this.practiceViewpointBtn.addEventListener('click', () =>
+      this.callbacks.onFightViewpointChange(nextFightViewpoint(this.lastSnapCache?.save.fightViewpoint)));
     this.practicePadEl.querySelector('#ps-practice-pause')!.addEventListener('click', () => this.callbacks.onTogglePause());
     this.practicePadEl.querySelector('#ps-practice-exit')!.addEventListener('click', () => this.callbacks.onReturnTitle());
     this.practicePadEl.querySelectorAll<HTMLButtonElement>('[data-practice]').forEach(button => {
@@ -1049,6 +1058,13 @@ export class GameHUD {
     makeSep();
     this.dockModeBtn = makeBtn('Explore', () => this.callbacks.onToggleExplore());
     this.dockCamBtn = makeBtn('Cam: Off', () => this.callbacks.onToggleCamera());
+    this.fightViewpointBtn = makeBtn('View: Auto', () =>
+      this.callbacks.onFightViewpointChange(nextFightViewpoint(this.lastSnapCache?.save.fightViewpoint)));
+    this.fightViewpointBtn.id = 'ps-fight-viewpoint';
+    this.fightViewpointBtn.type = 'button';
+    this.fightViewpointBtn.title = 'Change fight viewpoint (V)';
+    this.fightViewpointBtn.classList.add('ps-fight-viewpoint');
+    this.fightViewpointBtn.setAttribute('aria-keyshortcuts','V');
     this.dockMuteBtn = makeBtn('Audio', () => this.callbacks.onToggleMute());
     makeBtn('Roster', () => this.rosterModal.show(this.lastSnapCache));
     makeBtn('VRM', () => {
@@ -1357,6 +1373,12 @@ export class GameHUD {
                 <option value="cinematic">Cinematic — sharper graphics, color grading &amp; punch blur</option>
               </select>
             </label>
+            <label class="ps-setting-slider">
+              <span class="ps-setting-copy"><strong>Fight viewpoint</strong><span>Camera angle only. Tap View in a fight or press V to change.</span></span>
+              <select class="ps-graphics-select" id="ps-settings-fight-viewpoint">
+                ${FIGHT_VIEWPOINTS.map(view=>`<option value="${view.id}">${view.description}</option>`).join('')}
+              </select>
+            </label>
           </section>
 
           <section class="ps-setting-section" aria-labelledby="ps-setting-sound-title">
@@ -1486,6 +1508,9 @@ export class GameHUD {
       </div>`;
     this.root.appendChild(this.settingsEl);
 
+    this.fightViewpointSelect = this.settingsEl.querySelector('#ps-settings-fight-viewpoint')!;
+    this.fightViewpointSelect.addEventListener('change', () =>
+      this.callbacks.onFightViewpointChange(normalizeFightViewpoint(this.fightViewpointSelect.value)));
     this.graphicsProfileSelect = this.settingsEl.querySelector('#ps-graphics-profile')!;
     this.graphicsProfileSelect.addEventListener('change', () =>
       this.callbacks.onGraphicsProfileChange(normalizeGraphicsProfile(this.graphicsProfileSelect.value)));
@@ -1777,6 +1802,7 @@ export class GameHUD {
     if (!snap) return;
 
     this.graphicsProfileSelect.value = snap.save.graphicsProfile;
+    this.fightViewpointSelect.value = normalizeFightViewpoint(snap.save.fightViewpoint);
     this.stepCalibrationWizard(snap);
 
     const camActive = snap.cameraStatus === 'active';
@@ -2146,6 +2172,14 @@ export class GameHUD {
             : snap.cameraStatus === 'unavailable'
               ? 'No Camera'
               : 'Cam: Off';
+    const viewLabel = fightViewpointLabel(snap.save.fightViewpoint);
+    const viewText = 'View: ' + viewLabel;
+    for (const button of [this.fightViewpointBtn, this.practiceViewpointBtn]) {
+      if (button.textContent !== viewText) button.textContent = viewText;
+      const ariaLabel = 'Fight viewpoint: ' + viewLabel + '. Change viewpoint';
+      if (button.getAttribute('aria-label') !== ariaLabel) button.setAttribute('aria-label', ariaLabel);
+    }
+    this.fightViewpointBtn.classList.toggle('hidden', snap.phase !== GamePhase.PLAYING && snap.phase !== GamePhase.TRAINING);
     this.dockCamBtn.textContent = camLabel;
     this.dockCamBtn.classList.toggle('cam-on', camActive);
     this.dockCamBtn.setAttribute(

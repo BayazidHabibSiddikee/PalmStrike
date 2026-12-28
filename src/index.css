@@ -5309,3 +5309,13 @@ canvas {
 /* Keep the local practice panel above the renderer's initial mouse/keyboard hint. */
 #ps-ui-root:has(#ps-practice-pad:not(.hidden)) { z-index: 2147483646; }
 #ps-practice-pad { background: #10151f; }
+
+/* Viewpoint controls stay in the dock and practice header, away from HUD bars. */
+.ps-fight-viewpoint { pointer-events: auto; white-space: nowrap; }
+.ps-fight-viewpoint:focus-visible { outline: 2px solid var(--ps-gold); outline-offset: 1px; }
+@media (pointer: coarse) { .ps-fight-viewpoint { min-height: 44px; } }
+@media (max-width: 420px) {
+  .ps-practice-head { flex-wrap: wrap; }
+  .ps-practice-head span { flex-basis: 100%; }
+  .ps-practice-head button { flex: 1; }
+}

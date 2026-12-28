@@ -1,6 +1,7 @@
 import {test,expect} from 'bun:test';
 import * as THREE from 'three';
 import {readFileSync} from 'node:fs';
+import { FIGHT_VIEWPOINTS } from '../src/game/fightViewpoint.ts';
 import {FightCamera} from '../src/game/fightCamera.ts';
 import {buildArenaEnvironment} from '../src/arenas.ts';
 import {ARENAS,FIGHT_ARENAS} from '../src/constants.ts';
@@ -46,20 +47,20 @@ test('five actual map builders and authored courtyard have clear sampled fighter
     a.group.traverseVisible(o=>{if(o instanceof THREE.Mesh&&o!==a.skyMesh&&o!==a.ambientDrifter&&o.material instanceof THREE.MeshStandardMaterial&&!o.material.transparent)meshes.push(o)});
     if(id===ArenaId.DARK_ARENA)meshes.push(...courtyard.group.children);
     const radius=ARENAS[id].ringRadius-.55;
-    for(const aspect of [9/20,16/9])for(let i=0;i<24;i++)for(const offset of [.5,Math.PI]){
+    for(const view of FIGHT_VIEWPOINTS)for(const aspect of [9/20,16/9])for(let i=0;i<24;i++)for(const offset of [.5,Math.PI]){
      const t=i*Math.PI/12,points=[{x:radius*Math.sin(t),z:radius*Math.cos(t)},{x:radius*Math.sin(t+offset),z:radius*Math.cos(t+offset)}];
      const camera=new THREE.PerspectiveCamera(90,aspect,.1,100),rig=new FightCamera();
-     rig.frame(camera,points,1/60,90,effects);
+     rig.frame(camera,points,1/60,90,effects,'combat',view.id);
      for(const p of points)for(const y of [.4,1.25,1.7]){
       target.set(p.x,y,p.z);dir.subVectors(target,camera.position);
       ray.set(camera.position,dir.clone().normalize());ray.near=.05;ray.far=dir.length()-.05;
       const hits=ray.intersectObjects(meshes,false);
-      if(hits.length)throw new Error(`Obstructed ${id} at aspect ${aspect}, angle ${i}, offset ${offset}, height ${y}: ${hits[0].object.name}`);
+      if(hits.length)throw new Error(`Obstructed ${id} ${view.id} at aspect ${aspect}, angle ${i}, offset ${offset}, height ${y}: ${hits[0].object.name}`);
       checks++;
      }
     }
    }finally{a.dispose();}
   }
  }finally{courtyard.dispose();tex.dispose();}
- expect(checks).toBe(2880);
-});
+ expect(checks).toBe(11520);
+}, 30000);

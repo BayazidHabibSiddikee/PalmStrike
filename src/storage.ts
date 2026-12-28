@@ -1,3 +1,4 @@
+import { normalizeFightViewpoint } from './game/fightViewpoint.ts';
 import { normalizeGraphicsProfile } from './game/graphicsProfile.ts';
 import {
   ARENA_ORDER, SELECTABLE_ARENAS,
@@ -200,6 +201,7 @@ export function getDefaultSave(): SaveData {
     difficulty: 'normal',
     muted: false,
     graphicsProfile: 'auto',
+    fightViewpoint: 'adaptive',
     sfxVolume: 0.85,
     ambianceVolume: 0.45,
     fighterProfile: {
@@ -265,6 +267,7 @@ export function loadSave(): SaveData {
           ? (parsed.difficulty as DifficultyId)
           : defaults.difficulty,
       graphicsProfile: normalizeGraphicsProfile(parsed.graphicsProfile),
+      fightViewpoint: normalizeFightViewpoint(parsed.fightViewpoint),
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
       sfxVolume:
         typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { nextFightViewpoint, normalizeFightViewpoint, type FightViewpoint } from './game/fightViewpoint.ts';
 import { FightCamera, type FighterCameraPoint } from './game/fightCamera.ts';
 import { hasArenaFinish } from './game/arenaFinish.ts';
 import { ArenaSkyLifecycle, OBSIDIAN_SKY } from './game/arenaArt.ts';
@@ -783,6 +784,7 @@ class PalmStrikeScript extends xb.Script {
         this.playTutorialPreview(move);
         this.sound.playComboMultiplier(4);
       },
+      onFightViewpointChange: (view) => this.setFightViewpoint(view),
       onGraphicsProfileChange: (profile) => {
         this.save.graphicsProfile = normalizeGraphicsProfile(profile);
         persistSave(this.save);
@@ -1718,6 +1720,15 @@ class PalmStrikeScript extends xb.Script {
       this.settingsOpen || this.studioOpen || document.hidden || this.practiceRoomBusy());
   }
 
+  private setFightViewpoint(view: FightViewpoint): void {
+    const normalized = normalizeFightViewpoint(view);
+    if (this.save.fightViewpoint === normalized) return;
+    this.save.fightViewpoint = normalized;
+    persistSave(this.save);
+    this.arena?.finish?.reset();
+    this.pushHud();
+  }
+
   private resumeManualPractice(): boolean {
     if (!this.manualPractice || this.mode !== 'solo' || this.phase !== GamePhase.PAUSED) return false;
     if (this.practiceRoomBusy()) return true;
@@ -1749,7 +1760,16 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    // Outside local practice, keyboard shortcuts only navigate replay and pause UI.
+    // Viewpoint change is presentation-only; it is never combat input.
+    if (code === 'KeyV' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING) &&
+        !(e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))) {
+      e.preventDefault();
+      this.setFightViewpoint(nextFightViewpoint(this.save.fightViewpoint));
+      return;
+    }
+
+    // Outside local practice, keyboard shortcuts only navigate presentation UI.
     if (this.phase === GamePhase.REPLAY) {
       if (code === 'Escape') {
         if (this.replayCapture.restore()) this.pushHud();
@@ -4999,7 +5019,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (adaptive) {
-      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed');
+      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed', shotKind === 'combat' ? this.save.fightViewpoint : 'adaptive');
     } else {
       this.fightCamera.shot(cam, this._camTarget, this._camLook, dt, this.baseCamFov, effects, shotKind);
     }

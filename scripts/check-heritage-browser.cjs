@@ -40,6 +40,24 @@ async function check() {
       const initialCopies=await page.evaluate(()=>window.arenaStats.copies);
       await page.locator('#ps-start-practice').click();
       await page.locator('#ps-practice-pad').waitFor();
+      // The fight viewpoint switch is distinct from webcam login/pause and
+      // works in the unscored sandbox even when the camera is disabled.
+      const viewpoint=page.locator('#ps-practice-viewpoint');
+      const savedView=async()=>page.evaluate(()=>JSON.parse(localStorage.getItem('palmstrike_save_v1')).fightViewpoint || 'adaptive');
+      const order=['adaptive','side','wide','tactical'];
+      const labels=['Auto','Side','Wide','High'];
+      for(let i=0;i<4;i++){
+        const current=order.indexOf(await savedView()),next=(current+1)%order.length;
+        await viewpoint.click();
+        await page.waitForFunction(label=>document.querySelector('#ps-practice-viewpoint')?.textContent===label,'View: '+labels[next]);
+        assert.equal(await savedView(),order[next]);
+        await page.evaluate(async()=>{for(let i=0;i<8;i++)await new Promise(r=>requestAnimationFrame(r))});
+      }
+      const beforeKey=order.indexOf(await savedView());
+      await page.keyboard.press('v');
+      await page.waitForFunction(label=>document.querySelector('#ps-practice-viewpoint')?.textContent===label,'View: '+labels[(beforeKey+1)%order.length]);
+      assert.equal(await savedView(),order[(beforeKey+1)%order.length]);
+      console.log(name,'viewpoint switch',await savedView());
       const hp=()=>page.locator('#ps-e-hp').evaluate(el=>Number(el.textContent));
       const before=await hp();
       assert.ok(before>0);
