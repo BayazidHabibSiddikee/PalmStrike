@@ -97,6 +97,8 @@ export class VrmAvatarController {
       this.group.add(this.lookAtAnchor);
       vrm.lookAt.target = this.lookAtAnchor;
     }
+    // The first attached frame is already close to the real idle combat pose.
+    this.retargeter.primeIdlePose();
   }
 
   public static async loadFromFile(file: File): Promise<{

@@ -14,6 +14,7 @@ export interface StoredVrmRecord {
 const DB_NAME = 'palmstrike_vrm_db_v1';
 const STORE_NAME = 'vrm_slots';
 const AUTO_AI_KEY = 'palmstrike_auto_ai_vrm';
+const AUTO_PLAYER_KEY = 'palmstrike_auto_player_vrm';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -83,6 +84,16 @@ export class VrmPersistenceStore {
     } catch {
       // Ignore
     }
+  }
+
+  public getAutoPlayerEnabled(): boolean {
+    try { return window.localStorage.getItem(AUTO_PLAYER_KEY) !== '0'; }
+    catch { return false; }
+  }
+
+  public setAutoPlayerEnabled(enabled: boolean): void {
+    try { window.localStorage.setItem(AUTO_PLAYER_KEY, enabled ? '1' : '0'); }
+    catch { /* Private storage unavailable. */ }
   }
 
   public getAutoAiEnabled(): boolean {

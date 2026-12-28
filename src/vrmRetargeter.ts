@@ -216,6 +216,13 @@ export class VrmSkeletalRetargeter {
     this.measureArmMetrics('right');
   }
 
+  /** Prepare the authored guard before the avatar becomes visible. Use the
+   * same bounded update path as normal animation, not an invented rest pose. */
+  public primeIdlePose(): void {
+    for (let i = 0; i < 12; i++) this.update(1 / 30, 'idle', 0, 0);
+    this.vrm.scene.updateMatrixWorld(true);
+  }
+
   public getStats(): VrmRetargetStats {
     return this.stats;
   }

@@ -342,6 +342,13 @@ export interface CombatSnapshot {
   vrmP1Warning: string;
   vrmP2Warning: string;
   vrmAutoAi: boolean;
+  vrmAutoPlayer: boolean;
+  vrmP1Pinned: boolean;
+  vrmP2Pinned: boolean;
+  vrmP1Loading: boolean;
+  vrmP2Loading: boolean;
+  vrmP1Queued: boolean;
+  vrmP2Queued: boolean;
   onlineStatus: string;
   onlineBoutState: string;
   onlineBoutReady: boolean;

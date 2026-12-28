@@ -51,7 +51,7 @@ test('actual match entry and resume allow only manual solo training without a ca
   const methods=new Function('GamePhase','MAX_CHI','ROUND_COUNTDOWN_SECONDS',start+resume+'return {startMatch,resumeManualPractice};')(GamePhase,100,3);
   let requested=0, resets=0, stopped=0;
   const state:any={mode:'solo',phase:GamePhase.TITLE,cameraStatus:'off',practiceInput:new LocalPracticeInput(),
-    cameraUsable:()=>false,practiceRoomBusy:()=>false,requestCameraThen:()=>requested++,clearRemoteRigs:()=>{},resetRoundState:()=>resets++,
+    applyStagedVrms:()=>{},cameraUsable:()=>false,practiceRoomBusy:()=>false,requestCameraThen:()=>requested++,clearRemoteRigs:()=>{},resetRoundState:()=>resets++,
     playerRig:{root:{}},enemyRig:{root:{}},sound:{setAmbianceIntensity:()=>{}},
     replayRecorder:{stop:()=>stopped++},triggerCallout:()=>{},pushHud:()=>{},...methods};
   state.startMatch(GamePhase.TRAINING,true);

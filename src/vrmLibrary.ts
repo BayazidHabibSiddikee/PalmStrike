@@ -62,3 +62,15 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = [
     accent: '#70d9ca',
   },
 ];
+
+/** Stable, lighter pair for the main duel experience. Both retain their exact
+ * original mesh, textures and license metadata. The other models stay opt-in. */
+export const DEFAULT_DUEL_VRM = {
+  p1: BUNDLED_VRM_MODELS.find(m => m.id === 'dress-style')!,
+  p2: BUNDLED_VRM_MODELS.find(m => m.id === 'space-suit')!,
+} as const;
+
+export const FEATURED_VRM_MODELS = [
+  DEFAULT_DUEL_VRM.p1, DEFAULT_DUEL_VRM.p2,
+  ...BUNDLED_VRM_MODELS.filter(m => m !== DEFAULT_DUEL_VRM.p1 && m !== DEFAULT_DUEL_VRM.p2),
+];

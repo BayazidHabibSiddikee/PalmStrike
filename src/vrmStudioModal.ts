@@ -1,10 +1,11 @@
 import { CombatSnapshot } from './types.ts';
-import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
+import { BUNDLED_VRM_MODELS, DEFAULT_DUEL_VRM, FEATURED_VRM_MODELS } from './vrmLibrary.ts';
 
 export interface VrmStudioCallbacks {
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
+  onToggleAutoPlayerVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onVisibilityChange: (open: boolean) => void;
 }
@@ -37,6 +38,7 @@ export class VrmStudioModal {
   private p2UrlInput!: HTMLInputElement;
 
   private autoAiToggle!: HTMLInputElement;
+  private autoPlayerToggle!: HTMLInputElement;
   private errEl!: HTMLDivElement;
 
   constructor(root: HTMLElement, callbacks: VrmStudioCallbacks) {
@@ -45,10 +47,10 @@ export class VrmStudioModal {
     this.el.className = 'ps-studio-overlay hidden';
 
     const buildModelButtons = (slot: 'p1' | 'p2') =>
-      BUNDLED_VRM_MODELS.map((model) => `
+      FEATURED_VRM_MODELS.map((model) => `
         <button class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" title="${model.name} · ${model.triangles.toLocaleString()} triangles · ${model.primitives} primitives · ${model.size} · by ${model.creator}">
           <span class="ps-vrm-swatch" style="background:${model.accent};" aria-hidden="true"></span>
-          <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${Math.round(model.triangles / 1000)}k tris · ${model.size} · ${model.creator}</small></span>
+          <span class="ps-vrm-model-copy"><strong>${model.name}${model === DEFAULT_DUEL_VRM[slot] ? ' · Default' : ''}</strong><small>VRM 0.x · ${Math.round(model.triangles / 1000)}k tris · ${model.size} · ${model.creator}</small></span>
         </button>
       `).join('');
 
@@ -63,10 +65,15 @@ export class VrmStudioModal {
         </div>
 
         <label class="ps-vrm-toggle-row">
+          <input type="checkbox" id="ps-vrm-auto-player" />
+          <div><span class="ps-vrm-slot-lbl">Default player · Dress Style</span>
+            <span class="ps-vrm-meta" style="display:block;">Disable for the lightweight fighter. Your saved selection takes priority.</span></div>
+        </label>
+        <label class="ps-vrm-toggle-row">
           <input type="checkbox" id="ps-vrm-auto-ai" />
           <div>
-            <span class="ps-vrm-slot-lbl">Auto-assign included VRM rivals</span>
-            <span class="ps-vrm-meta" style="display:block;">Loads one real VRM opponent for each arena. Models download when selected.</span>
+            <span class="ps-vrm-slot-lbl">Default rival · Space Suit</span>
+            <span class="ps-vrm-meta" style="display:block;">Keep the same rival across arenas and 1v1 matches. Large team fights keep lighter remote characters.</span>
           </div>
         </label>
 
@@ -82,7 +89,7 @@ export class VrmStudioModal {
                 Upload .VRM
                 <input type="file" accept=".vrm" id="ps-vrm-p1-file" hidden />
               </label>
-              <button class="ps-btn-secondary hidden" id="ps-vrm-p1-reset">Reset</button>
+              <button class="ps-btn-secondary hidden" id="ps-vrm-p1-reset">Reset selection</button>
             </div>
 
             <div class="ps-vrm-url-row">
@@ -107,7 +114,7 @@ export class VrmStudioModal {
                 Upload .VRM
                 <input type="file" accept=".vrm" id="ps-vrm-p2-file" hidden />
               </label>
-              <button class="ps-btn-secondary hidden" id="ps-vrm-p2-reset">Reset</button>
+              <button class="ps-btn-secondary hidden" id="ps-vrm-p2-reset">Reset selection</button>
             </div>
 
             <div class="ps-vrm-url-row">
@@ -146,6 +153,7 @@ export class VrmStudioModal {
     this.p2UrlInput = this.el.querySelector('#ps-vrm-p2-url')!;
 
     this.autoAiToggle = this.el.querySelector('#ps-vrm-auto-ai')!;
+    this.autoPlayerToggle = this.el.querySelector('#ps-vrm-auto-player')!;
     this.errEl = this.el.querySelector('#ps-vrm-err')!;
 
     this.el.querySelector('#ps-vrm-close')!.addEventListener('click', () => this.close());
@@ -153,6 +161,7 @@ export class VrmStudioModal {
       if (e.target === this.el) this.close();
     });
 
+    this.autoPlayerToggle.addEventListener('change', () => this.callbacks.onToggleAutoPlayerVrm(this.autoPlayerToggle.checked));
     this.autoAiToggle.addEventListener('change', () => {
       this.callbacks.onToggleAutoAiVrm(this.autoAiToggle.checked);
     });
@@ -268,19 +277,20 @@ export class VrmStudioModal {
     this.latestSnapshot = snap;
     if (!this.open) return;
     this.autoAiToggle.checked = snap.vrmAutoAi;
+    this.autoPlayerToggle.checked = snap.vrmAutoPlayer;
 
-    const p1Custom = !!snap.vrmP1Name;
+    const p1Custom = snap.vrmP1Pinned;
     this.p1NameEl.textContent =
-      this.loadingSlot === 'p1' ? 'Downloading and loading VRM…' : snap.vrmP1Name || 'Built-in Martial Artist';
-    this.p1MetaEl.textContent = snap.vrmP1Meta || 'Choose an included VRM model or upload your own.';
+      this.loadingSlot === 'p1' || snap.vrmP1Loading ? 'Preparing player VRM…' : snap.vrmP1Name || 'Built-in Martial Artist';
+    this.p1MetaEl.textContent = snap.vrmP1Queued ? 'Model ready · applies before the next match' : snap.vrmP1Meta || 'Choose an included VRM model or upload your own.';
     this.p1WarnEl.textContent = snap.vrmP1Warning;
     this.p1WarnEl.classList.toggle('hidden', !snap.vrmP1Warning);
     this.p1ResetBtn.classList.toggle('hidden', !p1Custom);
 
-    const p2Custom = !!snap.vrmP2Name;
+    const p2Custom = snap.vrmP2Pinned;
     this.p2NameEl.textContent =
-      this.loadingSlot === 'p2' ? 'Downloading and loading VRM…' : snap.vrmP2Name || 'Arena Champion';
-    this.p2MetaEl.textContent = snap.vrmP2Meta || 'Choose a real VRM rival or use the arena default.';
+      this.loadingSlot === 'p2' || snap.vrmP2Loading ? 'Preparing rival VRM…' : snap.vrmP2Name || 'Arena Champion';
+    this.p2MetaEl.textContent = snap.vrmP2Queued ? 'Model ready · applies before the next match' : snap.vrmP2Meta || 'Choose a real VRM rival or use the arena default.';
     this.p2WarnEl.textContent = snap.vrmP2Warning;
     this.p2WarnEl.classList.toggle('hidden', !snap.vrmP2Warning);
     this.p2ResetBtn.classList.toggle('hidden', !p2Custom);

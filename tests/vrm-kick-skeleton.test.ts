@@ -159,3 +159,50 @@ for(const model of BUNDLED_VRM_MODELS) {
     expect(f.quaternion.angleTo(old.getBoneNode('leftUpperLeg')!.quaternion)).toBeLessThan(.015);
   });
 }
+
+for(const model of BUNDLED_VRM_MODELS){
+  test(model.name+' raw and normalized humanoid bones remain finite and limb lengths stable across all combat states',()=>{
+    const vrm=loadBoneHierarchy(model.fileName), r=new VrmSkeletalRetargeter(vrm);
+    const limbs=[
+      ['leftUpperArm','leftLowerArm'],['leftLowerArm','leftHand'],['rightUpperArm','rightLowerArm'],['rightLowerArm','rightHand'],
+      ['leftUpperLeg','leftLowerLeg'],['leftLowerLeg','leftFoot'],['rightUpperLeg','rightLowerLeg'],['rightLowerLeg','rightFoot']
+    ] as const;
+    const vecA=new THREE.Vector3(),vecB=new THREE.Vector3();
+    const length=(a:string,b:string)=>r.getBoneNode(a as any)!.getWorldPosition(vecA).distanceTo(r.getBoneNode(b as any)!.getWorldPosition(vecB));
+    const rest=limbs.map(([a,b])=>length(a,b));
+    expect(rest.every(n=>Number.isFinite(n)&&n>.025)).toBe(true);
+    const states=['idle','walk','left_punch','right_punch','heavy_strike','heavy_kick','finisher','finisher_tempest','finisher_solar','finisher_seismic','block','strong_guard','parry','dodge_left','dodge_right','special','telegraph','hit','guard_break','ko','victory'] as const;
+    for(const state of states){
+      for(let i=0;i<24;i++){
+        r.update(1/60,state,i/23,state==='walk'?1:0);
+        vrm.scene.updateMatrixWorld(true);
+        for(let k=0;k<limbs.length;k++){
+          expect(length(...limbs[k])).toBeCloseTo(rest[k],4);
+          for(const name of limbs[k]){
+            const normalized=r.getBoneNode(name)!;
+            const raw=vrm.humanoid.getRawBoneNode(name)!;
+            expect(normalized.quaternion.toArray().every(Number.isFinite)).toBe(true);
+            expect(raw.matrixWorld.elements.every(Number.isFinite)).toBe(true);
+          }
+        }
+      }
+    }
+    r.dispose();
+  });
+}
+
+for(const model of BUNDLED_VRM_MODELS.filter(m=>m.id==='dress-style'||m.id==='space-suit')){
+  test(model.name+' primes the actual guard before first attachment instead of showing rest T-pose',()=>{
+    const vrm=loadBoneHierarchy(model.fileName), r=new VrmSkeletalRetargeter(vrm);
+    const left=r.getBoneNode('leftUpperArm')!,right=r.getBoneNode('rightUpperArm')!;
+    const beforeL=left.quaternion.clone(),beforeR=right.quaternion.clone();
+    r.primeIdlePose();
+    expect(left.quaternion.angleTo(beforeL)).toBeGreaterThan(.3);
+    expect(right.quaternion.angleTo(beforeR)).toBeGreaterThan(.3);
+    const hand=r.getBoneNode('rightHand')!;
+    const p=hand.getWorldPosition(new THREE.Vector3());
+    for(let i=0;i<30;i++)r.update(1/60,'right_punch',i/29,0);
+    expect(hand.getWorldPosition(new THREE.Vector3()).distanceTo(p)).toBeGreaterThan(.005);
+    r.dispose();
+  });
+}

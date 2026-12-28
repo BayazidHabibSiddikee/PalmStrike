@@ -79,6 +79,7 @@ export interface HudCallbacks {
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
   onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
+  onToggleAutoPlayerVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
   onCreateOnlineRoom: () => Promise<string>;
   onJoinOnlineByCode: (roomCode: string) => Promise<boolean>;
@@ -1073,6 +1074,7 @@ export class GameHUD {
       onLoadVrm: (slot, file) => this.callbacks.onLoadVrm(slot, file),
       onLoadVrmUrl: (slot, url) => this.callbacks.onLoadVrmUrl(slot, url),
       onToggleAutoAiVrm: (enabled) => this.callbacks.onToggleAutoAiVrm(enabled),
+      onToggleAutoPlayerVrm: (enabled) => this.callbacks.onToggleAutoPlayerVrm(enabled),
       onResetVrm: (slot) => this.callbacks.onResetVrm(slot),
       onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
     });
