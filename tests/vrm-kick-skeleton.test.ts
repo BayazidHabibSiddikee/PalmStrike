@@ -1,0 +1,58 @@
+import { test, expect } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { VRM, VRMHumanoid, VRMUtils, type VRMHumanBones, type VRMMeta } from '@pixiv/three-vrm';
+import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
+import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
+
+// Build the exact hierarchy/TRS and humanoid bone mapping in the shipped GLB.
+// No image decoding, skin weights, GPU, or actual camera are simulated here.
+function loadBoneHierarchy(file: string): VRM {
+  const b=readFileSync(new URL('../public/vrm/'+file,import.meta.url));
+  const j=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)).toString());
+  const nodes:THREE.Object3D[]=j.nodes.map((n:any)=>{
+    const o=new THREE.Object3D();o.name=n.name??'';
+    if(n.matrix)new THREE.Matrix4().fromArray(n.matrix).decompose(o.position,o.quaternion,o.scale);
+    else {
+      if(n.translation)o.position.fromArray(n.translation);
+      if(n.rotation)o.quaternion.fromArray(n.rotation);
+      if(n.scale)o.scale.fromArray(n.scale);
+    }
+    return o;
+  });
+  j.nodes.forEach((n:any,i:number)=>{for(const k of n.children??[])nodes[i].add(nodes[k])});
+  const scene=new THREE.Group();
+  for(const i of j.scenes[j.scene??0].nodes)scene.add(nodes[i]);
+  scene.updateMatrixWorld(true);
+  const map:Record<string,{node:THREE.Object3D}>={};
+  for(const entry of j.extensions.VRM.humanoid.humanBones)map[entry.bone]={node:nodes[entry.node]};
+  const humanoid=new VRMHumanoid(map as VRMHumanBones);
+  scene.add(humanoid.normalizedHumanBonesRoot);
+  const vrm=new VRM({scene,humanoid,meta:{metaVersion:'0',title:file} as VRMMeta});
+  VRMUtils.rotateVRM0(vrm);
+  return vrm;
+}
+for(const model of BUNDLED_VRM_MODELS){
+ test(model.name+' real embedded skeleton can play and recover the virtual kick pose',()=>{
+  const vrm=loadBoneHierarchy(model.fileName);
+  const retargeter=new VrmSkeletalRetargeter(vrm);
+  expect(retargeter.getStats().mappedRequired).toBe(retargeter.getStats().totalRequired);
+  const thigh=retargeter.getBoneNode('rightUpperLeg')!;
+  const knee=retargeter.getBoneNode('rightLowerLeg')!;
+  for(let n=0;n<60;n++)retargeter.update(1/60,'idle',0,0);
+  const rest=thigh.quaternion.clone(),kneeRest=knee.quaternion.clone();
+  let maximum=0,kneeMaximum=0;
+  for(let frame=0;frame<=48;frame++){
+   retargeter.update(1/60,'heavy_kick',frame/48,0);
+   expect(thigh.quaternion.toArray().every(Number.isFinite)).toBe(true);
+   expect(knee.quaternion.toArray().every(Number.isFinite)).toBe(true);
+   maximum=Math.max(maximum,rest.angleTo(thigh.quaternion));
+   kneeMaximum=Math.max(kneeMaximum,kneeRest.angleTo(knee.quaternion));
+  }
+  expect(maximum).toBeGreaterThan(.6);
+  expect(kneeMaximum).toBeGreaterThan(.3);
+  for(let n=0;n<60;n++)retargeter.update(1/60,'idle',0,0);
+  expect(rest.angleTo(thigh.quaternion)).toBeLessThan(.03);
+  expect(kneeRest.angleTo(knee.quaternion)).toBeLessThan(.03);
+ });
+}

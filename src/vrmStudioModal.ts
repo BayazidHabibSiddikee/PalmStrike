@@ -46,9 +46,9 @@ export class VrmStudioModal {
 
     const buildModelButtons = (slot: 'p1' | 'p2') =>
       BUNDLED_VRM_MODELS.map((model) => `
-        <button class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" title="${model.name} · ${model.size} · by ${model.creator}">
+        <button class="ps-vrm-preset-btn" data-slot="${slot}" data-vrm="${model.id}" title="${model.name} · ${model.triangles.toLocaleString()} triangles · ${model.primitives} primitives · ${model.size} · by ${model.creator}">
           <span class="ps-vrm-swatch" style="background:${model.accent};" aria-hidden="true"></span>
-          <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${model.size} · ${model.creator}</small></span>
+          <span class="ps-vrm-model-copy"><strong>${model.name}</strong><small>VRM 0.x · ${Math.round(model.triangles / 1000)}k tris · ${model.size} · ${model.creator}</small></span>
         </button>
       `).join('');
 

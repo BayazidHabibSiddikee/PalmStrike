@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GamePackId } from './platform/gamePack.ts';
 import { FighterPalette, MoveType } from './types.ts';
+import { sampleKickPose, usesKickPresentation } from './game/kickPose.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { VrmAvatarController, VrmAvatarInfo } from './vrmAvatar.ts';
 
@@ -17,6 +18,7 @@ export type FighterAnimState =
   | 'left_punch'
   | 'right_punch'
   | 'heavy_strike'
+  | 'heavy_kick'
   | 'finisher'
   | 'finisher_tempest'
   | 'finisher_solar'
@@ -44,6 +46,8 @@ export class FighterRig {
   private readonly rightElbow = new THREE.Group();
   private readonly leftHip = new THREE.Group();
   private readonly rightHip = new THREE.Group();
+  private readonly leftKnee = new THREE.Group();
+  private readonly rightKnee = new THREE.Group();
   private readonly auraRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly shieldMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
   private readonly shadowMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -453,7 +457,7 @@ export class FighterRig {
     this.buildPackProps(addPart, metalMat, trimMat);
 
     // Legs helper (hip -> thigh -> shin -> boot)
-    const buildLeg = (hipGroup: THREE.Group, side: -1 | 1) => {
+    const buildLeg = (hipGroup: THREE.Group, kneeGroup: THREE.Group, side: -1 | 1) => {
       hipGroup.position.set(side * 0.15, 0.86, 0);
       this.body.add(hipGroup);
 
@@ -463,30 +467,32 @@ export class FighterRig {
         giMat,
         [0, -0.2, 0],
       );
+      kneeGroup.position.set(0, -0.40, 0);
+      hipGroup.add(kneeGroup);
       addPart(
-        hipGroup,
+        kneeGroup,
         new THREE.CapsuleGeometry(0.082, 0.28, 6, 10),
         giMat,
-        [0, -0.54, 0.01],
+        [0, -0.14, 0.01],
       );
       // Shin wrap
       addPart(
-        hipGroup,
+        kneeGroup,
         new THREE.CylinderGeometry(0.084, 0.078, 0.18, 10),
         trimMat,
-        [0, -0.64, 0.015],
+        [0, -0.24, 0.015],
       );
       // Grounded boot
       addPart(
-        hipGroup,
+        kneeGroup,
         new THREE.BoxGeometry(0.145, 0.1, 0.28),
         bootMat,
-        [0, -0.81, 0.06],
+        [0, -0.41, 0.06],
       );
     };
 
-    buildLeg(this.leftHip, -1);
-    buildLeg(this.rightHip, 1);
+    buildLeg(this.leftHip, this.leftKnee, -1);
+    buildLeg(this.rightHip, this.rightKnee, 1);
 
     // Energy guard shield dome
     const shieldGeo = new THREE.SphereGeometry(0.82, 18, 14, 0, Math.PI, 0, Math.PI);
@@ -855,6 +861,8 @@ export class FighterRig {
 
     let lHipX = 0.16;
     let rHipX = -0.16;
+    let lKneeX = 0;
+    let rKneeX = 0;
     let shieldVisible = false;
     let shieldOpacity = 0;
     let shieldColor = 0x66ccff;
@@ -908,6 +916,21 @@ export class FighterRig {
         lElX = -1.6;
         lHipX = 0.26 * ext;
         rHipX = -0.24 * ext;
+        break;
+      }
+      case 'heavy_kick': {
+        const { lift, accent } = sampleKickPose(p);
+        torsoRotX = 0.06 - 0.34 * lift;
+        torsoRotY = -0.18 + 0.52 * accent;
+        bodyY = 0.04 * lift;
+        bodyZ = 0.1 * accent;
+        rHipX = -0.16 - 1.1 * lift - 0.28 * accent;
+        rKneeX = 1.2 * lift * (1 - accent);
+        lHipX = 0.16 - 0.12 * lift;
+        lKneeX = 0.18 * lift;
+        lShX = -0.92;
+        rShX = -0.8;
+        haloOpacity = 0.35 * lift;
         break;
       }
       case 'heavy_strike': {
@@ -1185,6 +1208,8 @@ export class FighterRig {
 
     this.leftHip.rotation.x = dampAngle(this.leftHip.rotation.x, lHipX, poseBlend);
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
+    this.leftKnee.rotation.x = dampAngle(this.leftKnee.rotation.x, lKneeX, poseBlend);
+    this.rightKnee.rotation.x = dampAngle(this.rightKnee.rotation.x, rKneeX, poseBlend);
 
     this.shieldMesh.visible = shieldVisible;
     if (shieldVisible) {
@@ -1227,7 +1252,7 @@ export class FighterRig {
       case MoveType.RIGHT_PUNCH:
         return 'right_punch';
       case MoveType.HEAVY_STRIKE:
-        return 'heavy_strike';
+        return usesKickPresentation(this.packId, move) ? 'heavy_kick' : 'heavy_strike';
       case MoveType.BLOCK:
         return 'block';
       case MoveType.STRONG_GUARD:

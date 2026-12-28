@@ -1,0 +1,69 @@
+namespace render_quality
+
+// Pure render-resolution decision. Tier 0 = authored base pixel ratio,
+// 1 = balanced, 2 = lower render scale. Never changes simulation time.
+priv fn tier(state: u32) -> u32 { state % 4 }
+priv fn slow(state: u32) -> u32 { (state / 4) % 4 }
+priv fn fast(state: u32) -> u32 { (state / 16) % 8 }
+
+priv fn step(state: u32, mean_us: u32, tail_us: u32) -> u32 {
+    if state >= 128 || tier(state) > 2 || slow(state) > 1 || fast(state) > 3 {
+        return 0
+    }
+    let t = tier(state)
+    // Invalid/incomplete timing never changes the resolution.
+    if mean_us == 0 || tail_us == 0 || mean_us > 250000 || tail_us > 250000 {
+        return t
+    }
+    // Two sustained slow windows to reduce. Four healthy windows to recover.
+    if mean_us >= 25000 || tail_us >= 35000 {
+        if slow(state) >= 1 {
+            if t < 2 { return t + 1 }
+            return t
+        }
+        return t + 4
+    }
+    if mean_us <= 18000 && tail_us <= 21000 {
+        if fast(state) >= 3 {
+            if t > 0 { return t - 1 }
+            return t
+        }
+        return t + 16 * (fast(state) + 1)
+    }
+    t
+}
+
+@export("quality_step")
+pub fn quality_step(state: u32, mean_us: u32, tail_us: u32) -> u32 {
+    step(state, mean_us, tail_us)
+}
+
+@export("quality_tier")
+pub fn quality_tier(state: u32) -> u32 { tier(state) }
+
+test "downshift needs two sustained slow windows" {
+    let a = step(0, 28000, 41000)
+    assert tier(a) == 0
+    let b = step(a, 27000, 38000)
+    assert tier(b) == 1
+    let c = step(step(b, 30000, 42000), 30000, 42000)
+    assert tier(c) == 2
+    assert tier(step(step(c, 30000, 42000), 30000, 42000)) == 2
+}
+test "recovery needs four healthy windows and never exceeds base" {
+    let s: u32 = 2
+    for _ in 0..3 { s = step(s, 16000, 19000) }
+    assert tier(s) == 2
+    s = step(s, 16000, 19000)
+    assert tier(s) == 1
+    for _ in 0..4 { s = step(s, 16000, 19000) }
+    assert tier(s) == 0
+    for _ in 0..8 { s = step(s, 16000, 19000) }
+    assert tier(s) == 0
+}
+test "neutral and invalid windows clear streaks without changing tier" {
+    let s = step(1, 30000, 41000)
+    assert step(s, 22000, 26000) == 1
+    assert step(s, 0, 0) == 1
+    assert step(999, 16000, 18000) == 0
+}

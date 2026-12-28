@@ -33,7 +33,7 @@ export const GAME_PACKS: Record<GamePackId, GamePackDef> = {
     id: 'hand_combat',
     name: 'Hand Combat',
     badge: 'MARTIAL',
-    tagline: 'Precision martial arts with jab-cross finishers, timed parries, and slips.',
+    tagline: 'Precision martial arts with jab-cross finishers, guard-break kicks, and parries.',
     weaponLabel: 'Glowing Chi Hand Wraps',
     signatureMechanic: 'Crisp close-range chain finishers & parry windows',
     projectileMode: false,
@@ -48,7 +48,7 @@ export const GAME_PACKS: Record<GamePackId, GamePackDef> = {
     moveLabels: {
       [MoveType.LEFT_PUNCH]: 'Left Jab',
       [MoveType.RIGHT_PUNCH]: 'Right Cross',
-      [MoveType.HEAVY_STRIKE]: 'Guard Break',
+      [MoveType.HEAVY_STRIKE]: 'Guard Break Kick',
       [MoveType.SPECIAL]: 'Palmstorm',
     },
   },

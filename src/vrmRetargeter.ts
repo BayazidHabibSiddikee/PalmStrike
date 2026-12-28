@@ -1,3 +1,4 @@
+import { sampleKickPose } from './game/kickPose.ts';
 import * as THREE from 'three';
 import {
   VRM,
@@ -458,6 +459,20 @@ export class VrmSkeletalRetargeter {
         spec.leftLegRot = [-0.28 * ext - 0.18 * (1 - ext), 0.05, 0.07];
         spec.rightLegRot = [0.38 * ext + 0.18 * (1 - ext), -0.05, -0.07];
         spec.exprAngry = 0.85 * ext;
+        break;
+      }
+      case 'heavy_kick': {
+        const { lift, accent } = sampleKickPose(p);
+        spec.hipsOffset = [0, bob + 0.04 * lift, 0.1 * accent];
+        spec.hipsRot = [0.04 - 0.22 * lift, -0.22 + 0.48 * accent, 0];
+        spec.spineRot = [-0.18 * lift, 0.16 * accent, 0];
+        spec.chestRot = [-0.1 * lift, 0.1 * accent, 0];
+        spec.headRot = [0.04 * lift, -0.12 * accent, 0];
+        spec.rightLegRot = [0.22 - 1.46 * lift - 0.24 * accent, -0.06, -0.06];
+        spec.rightKneeBend = 0.24 + 1.06 * lift * (1 - accent);
+        spec.leftLegRot = [-0.2 + 0.1 * lift, 0.06, 0.06];
+        spec.leftKneeBend = 0.32 + 0.16 * lift;
+        spec.exprAngry = 0.12 + 0.7 * accent;
         break;
       }
       case 'heavy_strike': {

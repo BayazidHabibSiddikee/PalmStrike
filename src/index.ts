@@ -31,6 +31,7 @@ import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight } from './game/renderer.ts';
+import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
 import {
   applyUnlocks,
   clampFighterProfile,
@@ -80,6 +81,7 @@ import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
+import { chooseVrmTextureQuality, NO_TEXTURE_ENHANCEMENT } from './vrmRenderQuality.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
 import { BUNDLED_VRM_MODELS } from './vrmLibrary.ts';
 import type { BundledVrmModel } from './vrmLibrary.ts';
@@ -95,6 +97,9 @@ function lerpAngle(from: number, to: number, t: number): number {
 
 class PalmStrikeScript extends xb.Script {
   private textures!: ProceduralTextureSet;
+  private vrmTextureQuality = NO_TEXTURE_ENHANCEMENT;
+  private renderQualityGovernor: RenderQualityGovernor | null = null;
+  private renderQualityDisposed = false;
   private sound!: SoundEngine;
   private hud!: GameHUD;
   private gesture: GestureEngine | null = null;
@@ -329,11 +334,25 @@ class PalmStrikeScript extends xb.Script {
     // Studio PBR environment reflections (RoomEnvironment via PMREMGenerator)
     const renderer = xb.core.renderer;
     let maxAniso = 4;
+    let shadowResolution = 1024;
     if (renderer instanceof THREE.WebGLRenderer) {
+      const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+      const constrained = window.matchMedia('(pointer: coarse)').matches ||
+        (typeof deviceMemory === 'number' && deviceMemory <= 4);
+      // Higher-detail shadows for non-constrained devices; the Blood policy
+      // may lower only drawing resolution under sustained frame pressure.
+      shadowResolution = !constrained && renderer.capabilities.maxTextureSize >= 4096
+        ? 2048 : 1024;
       configureOptimizedRenderer(renderer, {
-        shadowMapResolution: 1024,
-        maxPixelRatio: 1.5,
+        shadowMapResolution: shadowResolution,
+        maxPixelRatio: constrained ? 1.25 : 1.5,
         toneMappingExposure: 1.08,
+      });
+
+      // Optional Blood/WASM policy controls render resolution only. Loading or
+      // compiler/runtime failure leaves the original renderer untouched.
+      void loadRenderQualityGovernor(renderer).then((governor) => {
+        if (!this.renderQualityDisposed) this.renderQualityGovernor = governor;
       });
 
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -344,6 +363,9 @@ class PalmStrikeScript extends xb.Script {
       pmrem.dispose();
 
       maxAniso = renderer.capabilities.getMaxAnisotropy();
+      this.vrmTextureQuality = chooseVrmTextureQuality(
+        maxAniso, renderer.capabilities.maxTextureSize, constrained,
+      );
     }
     this.textures = createProceduralTextures(maxAniso);
 
@@ -353,7 +375,7 @@ class PalmStrikeScript extends xb.Script {
 
     this.keyLight = new THREE.DirectionalLight(0xffdfab, 2.6);
     this.keyLight.position.set(7, 13, 8);
-    configureOptimizedShadowLight(this.keyLight, 1024);
+    configureOptimizedShadowLight(this.keyLight, shadowResolution);
     this.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(0xaad0ff, 0.85);
@@ -1153,6 +1175,7 @@ class PalmStrikeScript extends xb.Script {
     avatar: VrmAvatarController,
     silent = false,
   ): void {
+    avatar.applyTextureQuality(this.vrmTextureQuality);
     if (slot === 'p1') {
       this.playerRig.attachVrm(avatar);
       if (!silent) {
@@ -1199,6 +1222,7 @@ class PalmStrikeScript extends xb.Script {
       if (this.p2CustomVrm && !this.p2PinnedCustomVrm) {
         this.enemyRig?.detachVrm(true);
       }
+      avatar.applyTextureQuality(this.vrmTextureQuality);
       this.p2CustomVrm = avatar;
       this.enemyRig?.attachVrm(avatar);
       this.pushHud();
@@ -3158,6 +3182,12 @@ class PalmStrikeScript extends xb.Script {
     const nowMs = performance.now();
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
+    const qualityActive = !document.hidden &&
+      (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+       this.phase === GamePhase.EXPLORE || this.phase === GamePhase.REPLAY) &&
+      xb.core.renderer instanceof THREE.WebGLRenderer &&
+      !xb.core.renderer.xr.isPresenting;
+    this.renderQualityGovernor?.sample(rawDt * 1000, qualityActive);
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.simTime += dt;
 
@@ -4324,13 +4354,13 @@ class PalmStrikeScript extends xb.Script {
         const info = this.playerRig?.getVrmInfo();
         if (!info) return '';
         const s = info.retargetStats;
-        return `${info.version} · ${s.mappedRequired}/${s.totalRequired} bones · ${Math.round(info.triangles / 1000)}k tris${s.hasSpringBones ? ' · Spring' : ''}`;
+        return `${info.version} · ${s.mappedRequired}/${s.totalRequired} bones · ${Math.round(info.triangles / 1000)}k tris · ${info.geometry.meshObjects} parts${info.textureQuality.enhancedMaps ? ' · Filtered textures' : ''}${s.hasSpringBones ? ' · Spring' : ''}`;
       })(),
       vrmP2Meta: (() => {
         const info = this.enemyRig?.getVrmInfo();
         if (!info) return '';
         const s = info.retargetStats;
-        return `${info.version} · ${s.mappedRequired}/${s.totalRequired} bones · ${Math.round(info.triangles / 1000)}k tris${s.hasSpringBones ? ' · Spring' : ''}`;
+        return `${info.version} · ${s.mappedRequired}/${s.totalRequired} bones · ${Math.round(info.triangles / 1000)}k tris · ${info.geometry.meshObjects} parts${info.textureQuality.enhancedMaps ? ' · Filtered textures' : ''}${s.hasSpringBones ? ' · Spring' : ''}`;
       })(),
       vrmP1Warning: this.playerRig?.getVrmInfo()?.mobileWarning ?? '',
       vrmP2Warning: this.enemyRig?.getVrmInfo()?.mobileWarning ?? '',
@@ -4397,6 +4427,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   dispose() {
+    this.renderQualityDisposed = true;
+    this.renderQualityGovernor = null;
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);

@@ -137,6 +137,9 @@ export function buildArenaEnvironment(
             : arenaId === ArenaId.SKY_SHRINE
               ? 0x89bfc9
               : 0x1b151a,
+      map: textures.outerTerrainMap,
+      bumpMap: textures.outerTerrainBump,
+      bumpScale: 0.065,
       roughness: 0.94,
       metalness: 0.04,
     }),

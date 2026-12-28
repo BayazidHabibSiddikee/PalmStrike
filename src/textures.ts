@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { terrainDetailPixels } from './game/terrainTexture.ts';
 
 export interface ProceduralTextureSet {
+  outerTerrainMap: THREE.DataTexture;
+  outerTerrainBump: THREE.DataTexture;
   villageFloorMap: THREE.CanvasTexture;
   villageFloorBump: THREE.CanvasTexture;
   dojoFloorMap: THREE.CanvasTexture;
@@ -240,7 +243,27 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   contactShadow.colorSpace = THREE.SRGBColorSpace;
   contactShadow.needsUpdate = true;
 
+  // Small original periodic albedo/bump maps add actual surface variation to
+  // the outer arena, previously a single flat color. No extra draw calls.
+  const terrain = terrainDetailPixels(256);
+  const terrainTexture = (pixels: Uint8Array, color: boolean) => {
+    const texture = new THREE.DataTexture(pixels, 256, 256);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(16, 16);
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.anisotropy = aniso;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  const outerTerrainMap = terrainTexture(terrain.color, true);
+  const outerTerrainBump = terrainTexture(terrain.relief, false);
+
   return {
+    outerTerrainMap,
+    outerTerrainBump,
     villageFloorMap,
     villageFloorBump,
     dojoFloorMap,
@@ -252,6 +275,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     woodBump,
     contactShadow,
     dispose: () => {
+      outerTerrainMap.dispose();
+      outerTerrainBump.dispose();
       villageFloorMap.dispose();
       villageFloorBump.dispose();
       dojoFloorMap.dispose();

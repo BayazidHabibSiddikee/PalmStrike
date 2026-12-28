@@ -9,6 +9,7 @@ import {
 import type { FighterAnimState } from './fighterRig.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
 import { VrmRetargetStats, VrmSkeletalRetargeter } from './vrmRetargeter.ts';
+import { enhanceVrmColorSampling, measureVrmGeometry, type VrmGeometryStats, type VrmTextureQualityPolicy, type VrmTextureQualityStats } from './vrmRenderQuality.ts';
 
 export type VrmAnimState = FighterAnimState;
 
@@ -18,6 +19,8 @@ export interface VrmAvatarInfo {
   presetId?: VrmPresetId;
   fileSizeMB: number;
   triangles: number;
+  geometry: VrmGeometryStats;
+  textureQuality: VrmTextureQualityStats;
   hasExpressions: boolean;
   version: string;
   mobileWarning: string;
@@ -40,6 +43,7 @@ export class VrmAvatarController {
   public readonly info: VrmAvatarInfo;
   public readonly retargeter: VrmSkeletalRetargeter;
 
+  private textureQualityApplied = false;
   private readonly lookAtAnchor = new THREE.Object3D();
   private readonly flashTargets: Array<{
     mat: THREE.MeshStandardMaterial;
@@ -191,17 +195,8 @@ export class VrmAvatarController {
         // Skip optional optimization on non-standard community rigs
       }
 
-      let triangles = 0;
-      vrm.scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const geo = (obj as THREE.Mesh).geometry;
-          if (geo) {
-            triangles += geo.index
-              ? Math.floor(geo.index.count / 3)
-              : Math.floor((geo.attributes.position?.count ?? 0) / 3);
-          }
-        }
-      });
+      const geometry = measureVrmGeometry(vrm.scene);
+      const triangles = geometry.triangles;
 
       const meta = vrm.meta as { name?: string; title?: string; metaVersion?: string } | undefined;
       const cleanName =
@@ -224,6 +219,8 @@ export class VrmAvatarController {
         presetId,
         fileSizeMB: Number((byteSize / (1024 * 1024)).toFixed(2)),
         triangles,
+        geometry,
+        textureQuality: { enhancedMaps: 0, estimatedExtraMipBytes: 0 },
         hasExpressions: !!vrm.expressionManager,
         version: meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x',
         mobileWarning: warnings.join(' · '),
@@ -253,6 +250,14 @@ export class VrmAvatarController {
     } finally {
       URL.revokeObjectURL(url);
     }
+  }
+
+  public applyTextureQuality(policy: VrmTextureQualityPolicy): void {
+    // Once per loaded avatar; changing arena or reattaching it must not re-upload
+    // or expand its mip budget. A non-WebGL renderer keeps the authored sampler.
+    if (this.textureQualityApplied || policy.extraMipBytes <= 0) return;
+    this.info.textureQuality = enhanceVrmColorSampling(this.vrm.scene, policy);
+    this.textureQualityApplied = true;
   }
 
   public getBoneNode(name: VRMHumanBoneName): THREE.Object3D | null {
