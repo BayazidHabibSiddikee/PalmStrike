@@ -324,8 +324,9 @@ export class VrmAvatarController {
     animState: VrmAnimState,
     progress: number,
     moveSpeed: number,
+    replayTime?: number,
   ): void {
-    this.retargeter.update(dt, animState, progress, moveSpeed);
+    this.retargeter.update(dt, animState, progress, moveSpeed, replayTime);
   }
 
   public dispose(): void {

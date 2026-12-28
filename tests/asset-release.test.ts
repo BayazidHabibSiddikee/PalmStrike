@@ -13,7 +13,7 @@ const manifest=JSON.parse(readFileSync(join(root,'scripts/asset-manifest.json'),
 test('shipped files, VRM conditions, credits and replay digests agree',()=>{
   const report=auditAssets(root,manifest.assets);
   expect(report.failures).toEqual([]);
-  expect(report.checked).toBe(12);
+  expect(report.checked).toBe(13);
   const vrms=manifest.assets.filter((e:any)=>e.path.endsWith('.vrm'));
   expect(vrms).toHaveLength(BUNDLED_VRM_MODELS.length);
   for(const e of vrms) {

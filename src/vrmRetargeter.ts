@@ -1,3 +1,4 @@
+import { LicensedLegMotion, LICENSED_MOTION_BETA, MOTION_LEGS, allowsLegMotion, motionSpeed } from './game/locomotion.ts';
 import { sampleKickPose } from './game/kickPose.ts';
 import * as THREE from 'three';
 import {
@@ -157,8 +158,13 @@ export class VrmSkeletalRetargeter {
   private readonly _filteredRightTarget = new THREE.Vector3(-0.17, 0.42, 0.34);
 
   private readonly stats: VrmRetargetStats;
+  private readonly licensedMotion = new LicensedLegMotion();
+  private readonly motionTarget = new THREE.Quaternion();
+  private readonly motionEnabled: boolean;
+  private motionWeight = 0;
 
-  constructor(vrm: VRM) {
+  constructor(vrm: VRM, motionEnabled = LICENSED_MOTION_BETA) {
+    this.motionEnabled = motionEnabled;
     this.vrm = vrm;
     vrm.humanoid.autoUpdateHumanBones = true;
     vrm.humanoid.resetNormalizedPose();
@@ -248,6 +254,7 @@ export class VrmSkeletalRetargeter {
     animState: FighterAnimState,
     progress: number,
     moveSpeed: number,
+    replayTime?: number,
   ): void {
     this.time += dt;
     const t = this.time;
@@ -300,14 +307,22 @@ export class VrmSkeletalRetargeter {
     this.slerpBone('leftShoulder', 0, -spec.leftTarget[2] * 0.14, 0.04, blend);
     this.slerpBone('rightShoulder', 0, spec.rightTarget[2] * 0.14, -0.04, blend);
 
-    // 2. Legs + ankle grounding
-    this.slerpBone('leftUpperLeg', spec.leftLegRot[0], spec.leftLegRot[1], spec.leftLegRot[2], blend);
-    this.slerpBone('leftLowerLeg', spec.leftKneeBend, 0, 0, blend);
-    this.slerpBone('leftFoot', -(spec.leftLegRot[0] + spec.leftKneeBend) * 0.68, 0, 0, blend);
-
-    this.slerpBone('rightUpperLeg', spec.rightLegRot[0], spec.rightLegRot[1], spec.rightLegRot[2], blend);
-    this.slerpBone('rightLowerLeg', spec.rightKneeBend, 0, 0, blend);
-    this.slerpBone('rightFoot', -(spec.rightLegRot[0] + spec.rightKneeBend) * 0.68, 0, 0, blend);
+    // 2. Presentation-only legs. The beta cannot touch hips, arms,
+    // attached spell origins, collision, root motion or game timing.
+    const useMotion = this.motionEnabled && allowsLegMotion(animState) &&
+      MOTION_LEGS.every(bone => this.bones.has(bone));
+    const replaySample = replayTime !== undefined && Number.isFinite(replayTime);
+    const weightTarget = useMotion ? .60 + .18 * motionSpeed(moveSpeed) : 0;
+    this.motionWeight = useMotion
+      ? replaySample ? weightTarget : THREE.MathUtils.lerp(this.motionWeight, weightTarget, blend)
+      : 0; // attacks/guards/KO immediately target the original authored pose
+    const motionTime = replaySample ? replayTime! : t;
+    this.slerpLeg(0, spec.leftLegRot[0], spec.leftLegRot[1], spec.leftLegRot[2], blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(1, spec.leftKneeBend, 0, 0, blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(2, -(spec.leftLegRot[0] + spec.leftKneeBend) * .68, 0, 0, blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(3, spec.rightLegRot[0], spec.rightLegRot[1], spec.rightLegRot[2], blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(4, spec.rightKneeBend, 0, 0, blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(5, -(spec.rightLegRot[0] + spec.rightKneeBend) * .68, 0, 0, blend, motionTime, moveSpeed, replaySample);
 
     // Update matrices so shoulder world positions match the new spine pose before solving arm IK
     this.vrm.scene.updateMatrixWorld(true);
@@ -692,6 +707,37 @@ export class VrmSkeletalRetargeter {
     }
 
     return spec;
+  }
+
+  private slerpLeg(
+    index: number, rx: number, ry: number, rz: number, blend: number,
+    time: number, speed: number, replaySample: boolean,
+  ): void {
+    const bone = MOTION_LEGS[index];
+    if (this.motionWeight <= 0) {
+      this.slerpBone(bone, rx, ry, rz, blend);
+      return;
+    }
+    const node = this.bones.get(bone);
+    if (!node) return;
+    // For replay seeks, derive this leg's procedural baseline from the same
+    // requested timestamp, not the free-running render clock.
+    if (replaySample) {
+      const w = Math.sin(time * 11);
+      const left = index < 3;
+      const stride = (left ? w : -w) * .54;
+      const knee = Math.max(.16, (left ? -w : w) * .44);
+      const part = index % 3;
+      rx = part === 0 ? stride : part === 1 ? knee : -(stride + knee) * .68;
+      ry = part === 0 ? (left ? .04 : -.04) : 0;
+      rz = part === 0 ? (left ? .05 : -.05) : 0;
+    }
+    this._qTarget.setFromEuler(this._euler.set(rx, ry, rz, 'YXZ'));
+    if (this.licensedMotion.sample(index,time,speed,this.motionTarget)) {
+      this._qTarget.slerp(this.motionTarget,this.motionWeight);
+    }
+    if (replaySample) node.quaternion.copy(this._qTarget);
+    else node.quaternion.slerp(this._qTarget, blend);
   }
 
   private slerpBone(

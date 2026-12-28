@@ -67,6 +67,7 @@ export class FighterRig {
   private animState: FighterAnimState = 'idle';
   private animProgress = 0;
   private moveSpeed = 0;
+  private poseReplayTime: number | undefined;
   private isBoss = false;
   private vrmAvatar: VrmAvatarController | null = null;
   private packId: GamePackId = 'hand_combat';
@@ -701,10 +702,12 @@ export class FighterRig {
     anim: FighterAnimState,
     progress: number,
     moveSpeed = 0,
+    replayTime?: number,
   ): void {
     this.animState = anim;
     this.animProgress = Math.max(0, Math.min(1, progress));
     this.moveSpeed = moveSpeed;
+    this.poseReplayTime = replayTime;
   }
 
   public setChiAura(ratio: number): void {
@@ -1158,7 +1161,7 @@ export class FighterRig {
     }
 
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.poseReplayTime);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;

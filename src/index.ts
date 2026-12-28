@@ -4382,11 +4382,11 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.root.position.copy(this.enemyPos);
     this.enemyRig.root.rotation.y = frame.p2.yaw;
 
-    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed);
+    this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed, timeSec);
     this.playerRig.setChiAura(frame.p1.chi / MAX_CHI);
     if (frame.p1.hitFlash && !suppressEvents) this.playerRig.triggerHitFlash(1.0);
 
-    this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed);
+    this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed, timeSec);
     this.enemyRig.setChiAura(frame.bossPhase2 ? 1.0 : frame.p2.chi / MAX_CHI);
     if (frame.p2.hitFlash && !suppressEvents) this.enemyRig.triggerHitFlash(1.0);
 

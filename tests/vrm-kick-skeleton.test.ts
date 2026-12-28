@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { VRM, VRMHumanoid, VRMUtils, type VRMHumanBones, type VRMMeta } from '@pixiv/three-vrm';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
 import { VrmSkeletalRetargeter } from '../src/vrmRetargeter.ts';
+import { PackVfxEngine } from '../src/packVfx.ts';
+import { CombatParticles } from '../src/particles.ts';
 
 // Build the exact hierarchy/TRS and humanoid bone mapping in the shipped GLB.
 // No image decoding, skin weights, GPU, or actual camera are simulated here.
@@ -55,4 +57,70 @@ for(const model of BUNDLED_VRM_MODELS){
   expect(rest.angleTo(thigh.quaternion)).toBeLessThan(.03);
   expect(kneeRest.angleTo(knee.quaternion)).toBeLessThan(.03);
  });
+}
+
+for (const model of BUNDLED_VRM_MODELS) {
+  test(model.name+' licensed leg motion preserves upper pose and spell attachment position',()=>{
+    const a=loadBoneHierarchy(model.fileName), b=loadBoneHierarchy(model.fileName);
+    const old=new VrmSkeletalRetargeter(a,false), next=new VrmSkeletalRetargeter(b,true);
+    // Identical authored baseline time for the A/B. Auto-blink is not involved.
+    (old as any).time=(next as any).time=0;
+    const names=['hips','spine','chest','head','leftUpperArm','leftLowerArm','leftHand',
+      'rightUpperArm','rightLowerArm','rightHand'] as const;
+    const newLeg=next.getBoneNode('leftUpperLeg')!, oldLeg=old.getBoneNode('leftUpperLeg')!;
+    let motionDifference=0;
+    const posA=new THREE.Vector3(),posB=new THREE.Vector3();
+    const knee=next.getBoneNode('leftLowerLeg')!;
+    const legLength=knee.position.length();
+    for(let i=0;i<120;i++){
+      old.update(1/60,'walk',0,.85);next.update(1/60,'walk',0,.85);
+      a.scene.updateMatrixWorld(true);b.scene.updateMatrixWorld(true);
+      for(const name of names){
+        const n1=old.getBoneNode(name),n2=next.getBoneNode(name);
+        if (!n1 || !n2) continue;
+        expect(n1.getWorldPosition(posA).distanceTo(n2.getWorldPosition(posB))).toBeLessThan(1e-6);
+        expect(n1.quaternion.angleTo(n2.quaternion)).toBeLessThan(1e-6);
+      }
+      motionDifference=Math.max(motionDifference,newLeg.quaternion.angleTo(oldLeg.quaternion));
+      expect(knee.getWorldPosition(posA).distanceTo(newLeg.getWorldPosition(posB))).toBeCloseTo(legLength,5);
+      expect(knee.quaternion.toArray().every(Number.isFinite)).toBe(true);
+    }
+    expect(motionDifference).toBeGreaterThan(.2);
+    // The local virtual sorcery projectile uses the animated hand position.
+    // Exercise the real projectile engine against identical fixed target poses.
+    const cast = (r:VrmSkeletalRetargeter, far:boolean)=>{
+      const fx=new PackVfxEngine(),particles=new CombatParticles();
+      const origin=r.getBoneNode('rightHand')!.getWorldPosition(new THREE.Vector3());
+      const frames:number[]=[];
+      let frame=0, fixtureHp=100;
+      for(const [idx,speed] of [9.2,11.2,13.4].entries()){
+        fx.launchProjectile({owner:'p1',origin:origin.clone().add(new THREE.Vector3((idx-1)*.28,idx*.12,0)),
+          speed,colorHex:0xc084fc,onImpact:()=>{frames.push(frame);fixtureHp-=10;}});
+      }
+      const p1=new THREE.Vector3(),p2=new THREE.Vector3(origin.x,0,origin.z+(far?60:3));
+      for(frame=0;frame<140;frame++)fx.update(.01,p1,p2,particles);
+      fx.dispose();particles.dispose();
+      return {frames,fixtureHp};
+    };
+    const baseline=cast(old,false), beta=cast(next,false);
+    expect(beta).toEqual(baseline);
+    expect(beta.frames).toHaveLength(3);
+    expect(beta.fixtureHp).toBe(70);
+    expect(cast(old,true)).toEqual({frames:[],fixtureHp:100});
+    expect(cast(next,true)).toEqual({frames:[],fixtureHp:100});
+
+    // Replay seek should place the licensed walking legs at exactly the same
+    // pose regardless of render time and intervening poses.
+    next.update(1/60,'walk',0,.6,3.25);
+    const sought=newLeg.quaternion.clone();
+    next.update(1/60,'walk',0,.6,7.5);
+    next.update(1/60,'walk',0,.6,3.25);
+    expect(newLeg.quaternion.angleTo(sought)).toBeLessThan(1e-6);
+    // Exit the walk immediately, then smoothly recover existing kick/guard poses.
+    for(let i=0;i<90;i++){
+      old.update(1/60,'heavy_kick',.5,1);
+      next.update(1/60,'heavy_kick',.5,1);
+    }
+    expect(newLeg.quaternion.angleTo(oldLeg.quaternion)).toBeLessThan(.01);
+  });
 }

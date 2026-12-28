@@ -142,6 +142,19 @@
         "blood-render-quality"
       ],
       "status": "documented"
+    },
+    {
+      "path": "src/game/locomotionData.ts",
+      "sha256": "de9568b7200646160145548cb26c45a00c9b2d61e679ad539bd07aa45ec4d361",
+      "name": "Lower-body walk and jog motion (retargeted)",
+      "creator": "Quaternius; KinemIQ",
+      "license": "CC0 1.0; derived from verified v1.0 GLB archive",
+      "sources": [
+        "https://github.com/Kinemiq/free-game-animations/releases/tag/v1.0",
+        "https://quaternius.com/packs/universalanimationlibrary.html",
+        "scripts/bake-locomotion.py"
+      ],
+      "status": "documented"
     }
   ]
 }
