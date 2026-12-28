@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
 import { buildCourtyardDetail, installCourtyardSurfaces, type CourtyardDetail } from './game/arenaDetail.ts';
 import { ArenaFirelight } from './game/arenaFirelight.ts';
+import {buildArenaLandscape,type LandscapeArt} from './game/arenaLandscape.ts';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
@@ -105,14 +106,13 @@ export function buildArenaEnvironment(
   let disposed = false;
   let courtyardDetail: CourtyardDetail | undefined;
   let firelight: ArenaFirelight | undefined;
+  let landscape: LandscapeArt | undefined;
   const importedAssets: THREE.Object3D[] = [];
   const importedTextures: THREE.Texture[] = [];
   group.name = `Arena_${arenaId}`;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const portals: ArenaPortal[] = [];
-  const swayingBanners: THREE.Mesh[] = [];
-  const flameMeshes: THREE.Mesh[] = [];
   let ambientDrifter: THREE.InstancedMesh | undefined;
   const drifterData: Array<{ x: number; y: number; z: number; spd: number; phase: number }> = [];
   const dummy = new THREE.Object3D();
@@ -139,9 +139,9 @@ export function buildArenaEnvironment(
         arenaId === ArenaId.TRAINING_VILLAGE
           ? 0x5c7344
           : arenaId === ArenaId.MOUNTAIN_DOJO
-            ? 0x3b3d4a
+            ? 0x66615b
             : arenaId === ArenaId.SKY_SHRINE
-              ? 0x89bfc9
+              ? 0x889e9e
               : 0x1b151a,
       map: textures.outerTerrainMap,
       bumpMap: textures.outerTerrainBump,
@@ -186,7 +186,7 @@ export function buildArenaEnvironment(
           ? 0x6e553b
           : arenaId === ArenaId.MOUNTAIN_DOJO
             ? 0x434654
-            : 0x2a1f24,
+            : arenaId === ArenaId.SKY_SHRINE ? 0x879d97 : 0x2a1f24,
       roughness: 0.78,
       metalness: 0.16,
     }),
@@ -218,20 +218,6 @@ export function buildArenaEnvironment(
       bumpScale: 0.03,
       roughness: 0.84,
       metalness: 0.04,
-    }),
-  );
-  const vermilionMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xa63029,
-      roughness: 0.58,
-      metalness: 0.1,
-    }),
-  );
-  const stoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: arenaId === ArenaId.DARK_ARENA ? 0x2c262d : 0x72747d,
-      roughness: 0.86,
-      metalness: 0.1,
     }),
   );
   const lanternGlowMat = trackMat(
@@ -372,72 +358,9 @@ export function buildArenaEnvironment(
     if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
     group.add(trunkMesh, crownMesh);
   } else if (arenaId === ArenaId.MOUNTAIN_DOJO) {
-    // Grand vermilion Torii Gate framing the horizon
-    const torii = new THREE.Group();
-    torii.position.set(0, 0, -9.2);
-    const tPillarGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 5.2, 12));
-    const lP = new THREE.Mesh(tPillarGeo, vermilionMat);
-    lP.position.set(-2.9, 2.6, 0);
-    lP.castShadow = true;
-    const rP = new THREE.Mesh(tPillarGeo, vermilionMat);
-    rP.position.set(2.9, 2.6, 0);
-    rP.castShadow = true;
-    const beamTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.2, 0.48, 0.65)), vermilionMat);
-    beamTop.position.set(0, 5.25, 0);
-    const beamCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.8, 0.22, 0.82)), stoneMat);
-    beamCap.position.set(0, 5.58, 0);
-    const beamMid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 0.28, 0.42)), vermilionMat);
-    beamMid.position.set(0, 4.15, 0);
-    torii.add(lP, rP, beamTop, beamCap, beamMid);
-    group.add(torii);
-
-    // Stone lanterns + swaying crimson banners
-    const bannerMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xb82f2a, roughness: 0.82, side: THREE.DoubleSide }),
-    );
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      const dist = cfg.ringRadius + 1.25;
-      const x = Math.cos(a) * dist;
-      const z = Math.sin(a) * dist;
-      const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.34, 0.9, 6)), stoneMat);
-      base.position.set(x, 0.45, z);
-      const fire = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.28, 0.26)), lanternGlowMat);
-      fire.position.set(x, 1.04, z);
-      const roof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.46, 0.28, 6)), stoneMat);
-      roof.position.set(x, 1.32, z);
-      group.add(base, fire, roof);
-
-      if (i % 2 === 0) {
-        const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.06, 3.6, 6)), woodMat);
-        pole.position.set(x * 1.3, 1.8, z * 1.3);
-        const banner = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.65, 1.9)), bannerMat);
-        banner.position.set(x * 1.3 + 0.32, 2.5, z * 1.3);
-        swayingBanners.push(banner);
-        group.add(pole, banner);
-      }
-    }
-
-    // Ring of distant mountain peaks
-    const peakCount = 16;
-    const peakGeo = trackGeo(new THREE.ConeGeometry(7.5, 16, 6));
-    const peakMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x3b3f56, roughness: 0.92, flatShading: true }),
-    );
-    const peaks = new THREE.InstancedMesh(peakGeo, peakMat, peakCount);
-    for (let i = 0; i < peakCount; i++) {
-      const a = (i / peakCount) * Math.PI * 2;
-      const dist = 28 + Math.random() * 12;
-      const h = 0.7 + Math.random() * 0.95;
-      dummy.position.set(Math.cos(a) * dist, 7 * h, Math.sin(a) * dist);
-      dummy.rotation.set(0, Math.random() * Math.PI, 0);
-      dummy.scale.set(1 + Math.random() * 0.5, h, 1 + Math.random() * 0.5);
-      dummy.updateMatrix();
-      peaks.setMatrixAt(i, dummy.matrix);
-    }
-    peaks.computeBoundingSphere();
-    group.add(peaks);
-
+    landscape=buildArenaLandscape('mountain',cfg.ringRadius);
+    group.add(landscape.group);
+    ringTop.material=landscape.floor;
     // Sakura petals drifting
     const petalCount = 70;
     const pMat = trackMat(
@@ -456,74 +379,9 @@ export function buildArenaEnvironment(
     }
     group.add(ambientDrifter);
   } else if (arenaId === ArenaId.SKY_SHRINE) {
-    // Ivory & jade colonnade encircling the cloud terrace
-    const marbleMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe9eef0, roughness: 0.42, metalness: 0.08 }),
-    );
-    const jadeMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x2f9c8c, roughness: 0.28, metalness: 0.35 }),
-    );
-    const goldMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe8c272, roughness: 0.26, metalness: 0.82 }),
-    );
-    const orbMat = trackMat(
-      new THREE.MeshBasicMaterial({ color: 0x7cf5ff }),
-    );
-
-    // Grand horizon sky arch
-    const arch = new THREE.Group();
-    arch.position.set(0, 0, -9.8);
-    const pGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 12));
-    const lCol = new THREE.Mesh(pGeo, marbleMat);
-    lCol.position.set(-3.2, 3.1, 0);
-    lCol.castShadow = true;
-    const rCol = new THREE.Mesh(pGeo, marbleMat);
-    rCol.position.set(3.2, 3.1, 0);
-    rCol.castShadow = true;
-    const archTop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.2, 0.24, 10, 28, Math.PI)), goldMat);
-    archTop.position.set(0, 5.4, 0);
-    const sunDisk = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.35, 0.09, 10, 28)), orbMat);
-    sunDisk.position.set(0, 5.2, 0);
-    arch.add(lCol, rCol, archTop, sunDisk);
-    group.add(arch);
-
-    // 8 carved shrine pillars + floating jade lanterns
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const dist = cfg.ringRadius + 1.55;
-      const x = Math.cos(a) * dist;
-      const z = Math.sin(a) * dist;
-      const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 2.2, 8)), marbleMat);
-      col.position.set(x, 1.1, z);
-      col.castShadow = true;
-      const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.16, 0.54)), jadeMat);
-      cap.position.set(x, 2.25, z);
-      const orb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.22, 0)), orbMat);
-      orb.position.set(x, 2.85, z);
-      flameMeshes.push(orb);
-      group.add(col, cap, orb);
-    }
-
-    // Ring of floating jade sky islands in the distance
-    const islCount = 12;
-    const islGeo = trackGeo(new THREE.ConeGeometry(3.6, 5.2, 6));
-    const islMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x5c8f99, roughness: 0.85, flatShading: true }),
-    );
-    const islands = new THREE.InstancedMesh(islGeo, islMat, islCount);
-    for (let i = 0; i < islCount; i++) {
-      const a = (i / islCount) * Math.PI * 2;
-      const dist = 20 + Math.random() * 14;
-      const s = 0.7 + Math.random() * 0.9;
-      dummy.position.set(Math.cos(a) * dist, 1.8 + Math.random() * 5.2, Math.sin(a) * dist);
-      dummy.rotation.set(Math.PI, Math.random() * Math.PI, 0);
-      dummy.scale.set(s, s * 0.7, s);
-      dummy.updateMatrix();
-      islands.setMatrixAt(i, dummy.matrix);
-    }
-    islands.computeBoundingSphere();
-    group.add(islands);
-
+    landscape=buildArenaLandscape('shrine',cfg.ringRadius);
+    group.add(landscape.group);
+    ringTop.material=landscape.floor;
     // Rising cyan wind motes
     const moteCount = 75;
     const mMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xaef6ff, transparent: true, opacity: 0.82 }));
@@ -629,15 +487,6 @@ export function buildArenaEnvironment(
     for (const p of portals) {
       p.ringMesh.rotation.z = time * 1.15;
     }
-    for (let i = 0; i < swayingBanners.length; i++) {
-      swayingBanners[i].rotation.y = Math.sin(time * 2.1 + i) * 0.14;
-    }
-    for (let i = 0; i < flameMeshes.length; i++) {
-      const f = flameMeshes[i];
-      const s = 0.9 + Math.sin(time * 13 + i * 2.1) * 0.2;
-      f.scale.set(0.95, s, 0.95);
-      f.rotation.y = time * 2.4 + i;
-    }
     if (ambientDrifter) {
       for (let i = 0; i < drifterData.length; i++) {
         const d = drifterData[i];
@@ -663,7 +512,7 @@ export function buildArenaEnvironment(
   const ownedInstances: THREE.InstancedMesh[] = [];
   group.traverse(obj => {
     const mesh = obj as THREE.InstancedMesh;
-    if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh) && mesh.parent !== firelight?.group) ownedInstances.push(mesh);
+    if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh) && mesh.parent !== firelight?.group && !landscape?.meshes.includes(mesh)) ownedInstances.push(mesh);
   });
 
   return {
@@ -677,6 +526,7 @@ export function buildArenaEnvironment(
       disposed = true;
       courtyardDetail?.dispose();
       firelight?.dispose();
+      landscape?.dispose();
       for (const mesh of ownedInstances) mesh.dispose();
       for (const asset of importedAssets) disposeDecorativeAsset(asset);
       for (const texture of importedTextures) texture.dispose();
