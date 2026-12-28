@@ -95,3 +95,28 @@ waits for resolution; escape cancels pending work and restores the prior studio
 selection. This does not certify model copyright, gameplay motion fidelity, or
 device memory/FPS. Verify cross-arena replay, both custom slots, cancellation,
 legacy records and low-memory mobile before release.
+
+## Slow-network cast loading
+
+For bundled replay assets, the 20-second limit now measures **lack of byte
+progress**, not the duration of the whole transfer. A 240-second absolute
+deadline and 40 MiB decoded-body cap still bound a request; headers alone are
+not trusted. Cancellation aborts active reads, and the byte count is shown in
+half-MiB steps while the model downloads. URL redirects are rejected. The
+resulting SHA-256 must match the pinned identity before decoding. Transport
+errors and temporary HTTP failures are retryable, while unavailable, oversized,
+or unverifiable assets show an honest substitute. Retry restarts playback at
+zero and requests only transiently failed fighter slots; already resolved
+fighters stay attached. Original studio models are still restored on exit.
+
+Reproduce the transport check with `bun scripts/replay-download-smoke.ts` from
+the repository root. It serves the actual Space Suit file on loopback at about
+6 Mbps, checks the complete byte count and SHA-256, and verifies that a transfer
+longer than 20 seconds succeeds. It is not a browser render or phone test.
+For real phone testing, use a secure context (HTTPS or Android localhost with
+authorized USB port forwarding); plain LAN HTTP can disable Web Crypto and
+camera access. Check secure context, cold and warm loading, cancel, retry,
+cross-arena cast restoration and clean view on hardware.
+
+Measured local smoke on this revision: 20,625,940 bytes in 30.83 s, pinned
+SHA-256 matched. All 56 automated tests passed; browser gameplay remains pending.

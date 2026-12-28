@@ -5224,3 +5224,7 @@ canvas {
 }
 
 .ps-replay-cast-notice { color: #fbd38d; font-size: 0.82rem; padding: 4px 0; overflow-wrap: anywhere; }
+
+.ps-replay-cast-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ps-replay-cast-row.hidden { display: none; }
+.ps-replay-cast-row .ps-replay-cast-notice { flex: 1 1 210px; min-width: 0; }

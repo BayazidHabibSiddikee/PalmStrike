@@ -268,6 +268,7 @@ export interface ReplayHudState {
   cleanView: boolean;
   castLoading: boolean;
   castNotice: string;
+  castRetryable: boolean;
   currentTime: number;
   duration: number;
   speed: number;

@@ -98,6 +98,7 @@ export interface HudCallbacks {
   onReplaySeek: (timeSec: number) => void;
   onReplaySpeed: (speed: number) => void;
   onReplayCameraAngle: (angle: ReplayCameraAngle) => void;
+  onReplayRetryCast: () => void;
   onReplayExit: () => void;
   onReplayCaptureToggle: () => void;
 }
@@ -802,7 +803,10 @@ export class GameHUD {
             <button class="ps-dock-btn" id="ps-rep-exit" type="button">Exit Replay (Esc)</button>
           </div>
         </div>
-        <div id="ps-rep-cast-notice" role="status" class="ps-replay-cast-notice hidden"></div>
+        <div class="ps-replay-cast-row">
+          <div id="ps-rep-cast-notice" role="status" class="ps-replay-cast-notice hidden"></div>
+          <button class="ps-dock-btn hidden" id="ps-rep-cast-retry" type="button">Retry fighters (restart replay)</button>
+        </div>
         <div class="ps-replay-scrubber-row">
           <button class="ps-btn-secondary ps-rep-play-btn" id="ps-rep-play">Pause</button>
           <div class="ps-replay-track-wrap">
@@ -869,6 +873,7 @@ export class GameHUD {
     this.replayMarkersEl = this.hudLayerEl.querySelector('#ps-rep-markers')!;
 
     this.replayPlayBtn.addEventListener('click', () => this.callbacks.onReplayTogglePlay());
+    this.hudLayerEl.querySelector('#ps-rep-cast-retry')!.addEventListener('click', () => this.callbacks.onReplayRetryCast());
     this.hudLayerEl.querySelector('#ps-rep-exit')!.addEventListener('click', () => this.callbacks.onReplayExit());
     this.hudLayerEl.querySelector('#ps-rep-clean')!.addEventListener('click', () => this.callbacks.onReplayCaptureToggle());
     this.hudLayerEl.querySelector('#ps-rep-return')!.addEventListener('click', () => this.callbacks.onReplayCaptureToggle());
@@ -2328,8 +2333,13 @@ export class GameHUD {
       this.replayTitleEl.textContent = rs.title;
       this.replayShotEl.textContent = rs.activeDirectorShot;
       const castNotice = this.replayBarEl.querySelector<HTMLElement>('#ps-rep-cast-notice')!;
-      castNotice.textContent = rs.castNotice;
+      if (castNotice.textContent !== rs.castNotice) castNotice.textContent = rs.castNotice;
       castNotice.classList.toggle('hidden', !rs.castNotice);
+      const retryCast = this.replayBarEl.querySelector<HTMLButtonElement>('#ps-rep-cast-retry')!;
+      retryCast.classList.toggle('hidden', rs.castLoading || !rs.castRetryable);
+      retryCast.disabled = rs.castLoading;
+      const castRow = castNotice.parentElement!;
+      castRow.classList.toggle('hidden', !rs.castNotice && !rs.castRetryable);
       this.replayPlayBtn.disabled = rs.castLoading;
       this.replaySeekEl.disabled = rs.castLoading;
       this.replayBarEl.querySelector<HTMLButtonElement>('#ps-rep-clean')!.disabled = rs.castLoading || !!rs.castNotice;

@@ -84,6 +84,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { downloadReplayAsset, ReplayAssetError } from './game/replayAssetDownload.ts';
 import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { chooseVrmTextureQuality, NO_TEXTURE_ENHANCEMENT } from './vrmRenderQuality.ts';
@@ -269,6 +270,7 @@ class PalmStrikeScript extends xb.Script {
   private replayGeneration = 0;
   private replayCastLoading = false;
   private replayCastNotice = '';
+  private replayCastIssues = new Map<ReplaySlot, { message: string; retryable: boolean }>();
   private replayOriginals: Record<ReplaySlot, VrmAvatarController | null> | null = null;
   private replayLoadAbort: AbortController | null = null;
   private replayReturnPhase: GamePhase = GamePhase.TITLE;
@@ -904,6 +906,7 @@ class PalmStrikeScript extends xb.Script {
         this.replayCapture.toggle(this.phase === GamePhase.REPLAY && !this.replayCastLoading && !this.replayCastNotice);
         this.pushHud();
       },
+      onReplayRetryCast: () => this.retryReplayCast(),
       onReplayExit: () => {
         this.exitReplayPlayback();
       },
@@ -3895,6 +3898,7 @@ class PalmStrikeScript extends xb.Script {
     this.replayLoadAbort = new AbortController();
     this.replayCastLoading = true;
     this.replayCastNotice = 'Loading recorded fighters…';
+    this.replayCastIssues.clear();
 
     this.replayReturnPhase =
       this.phase === GamePhase.VICTORY || this.phase === GamePhase.DEFEAT
@@ -3975,30 +3979,83 @@ class PalmStrikeScript extends xb.Script {
     void this.prepareReplayCast(replay, generation, this.replayLoadAbort.signal);
   }
 
-  private async prepareReplayCast(replay: SavedReplay, generation: number, signal: AbortSignal): Promise<void> {
+  private retryReplayCast(): void {
+    if (this.phase !== GamePhase.REPLAY || !this.activeReplay || this.replayCastLoading) return;
+    const slots = [...this.replayCastIssues].filter(([, issue]) => issue.retryable).map(([slot]) => slot);
+    if (!slots.length) return;
+    this.replayLoadAbort?.abort();
+    this.replayLoadAbort = new AbortController();
+    this.replayCastLoading = true;
+    this.replayPlaying = false;
+    this.replayCapture.restore();
+    this.replayCastNotice = 'Retrying recorded fighters…';
+    this.particles.clear();
+    this.packVfx.clear();
+    this.replayTime = 0;
+    this.replayLastFrameIdx = -1;
+    this.replayDirectorTimer = 0;
+    this.applyReplaySample(0, true);
+    this.pushHud();
+    void this.prepareReplayCast(this.activeReplay, ++this.replayGeneration, this.replayLoadAbort.signal, slots);
+  }
+
+  private async prepareReplayCast(
+    replay: SavedReplay, generation: number, signal: AbortSignal,
+    slots: readonly ReplaySlot[] = ['p1', 'p2'],
+  ): Promise<void> {
     const current = () => this.phase === GamePhase.REPLAY &&
       generation === this.replayGeneration && !this.renderQualityDisposed && !signal.aborted;
-    const missing: string[] = [];
-    for (const slot of ['p1', 'p2'] as const) {
+    const notice = (message: string) => {
+      if (current() && message !== this.replayCastNotice) {
+        this.replayCastNotice = message;
+        this.pushHud();
+      }
+    };
+    for (const slot of slots) {
       if (!current()) return;
+      const label = slot === 'p1' ? 'Fighter 1' : 'Fighter 2';
       const original = this.replayOriginals?.[slot] ?? null;
+      let issue = { message: 'Original unavailable or unrecorded', retryable: false };
+      notice(`Checking ${label}…`);
       const result = await resolveReplayAvatar(replay.cast?.[slot], original, async digest => {
-        // Only known same-origin bundles and locally saved slots may be opened.
-        // Replay records never contain a URL or a copy of a private model.
-        const { VrmAvatarController, MAX_VRM_BYTES } = await import('./vrmAvatar.ts');
-        const bundled = BUNDLED_REPLAY_CAST[digest];
-        if (!current()) return null;
-        if (bundled) {
-          const response = await fetch(bundled, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
-          if (!response.ok) return null;
-          const buffer = await response.arrayBuffer();
-          if (!current() || buffer.byteLength > MAX_VRM_BYTES || await avatarDigest(buffer) !== digest) return null;
-          return VrmAvatarController.loadFromBuffer(buffer, bundled.split('/').pop()!);
+        try {
+          // Only known same-origin bundles and locally saved slots may be opened.
+          const { VrmAvatarController, MAX_VRM_BYTES } = await import('./vrmAvatar.ts');
+          const bundled = BUNDLED_REPLAY_CAST[digest];
+          if (!current()) return null;
+          if (bundled) {
+            let lastProgress = -1;
+            const buffer = await downloadReplayAsset(bundled, {
+              signal, maxBytes: MAX_VRM_BYTES,
+              onBytes: bytes => {
+                // Half-MiB display steps avoid repeatedly redrawing the HUD.
+                const progress = Math.floor(bytes / (512 * 1024));
+                if (progress === lastProgress) return;
+                lastProgress = progress;
+                notice(`Downloading ${label}: ${(progress / 2).toFixed(1)} MiB · Exit to cancel`);
+              },
+            });
+            if (!current()) return null;
+            notice(`Verifying ${label}…`);
+            if (await avatarDigest(buffer) !== digest) throw new ReplayAssetError('integrity', 'Model identity could not be verified');
+            if (!current()) return null;
+            notice(`Preparing ${label}…`);
+            return await VrmAvatarController.loadFromBuffer(buffer, bundled.split('/').pop()!);
+          }
+          const record = await this.vrmStore.loadSlot(slot);
+          if (!current() || !record?.buffer || record.buffer.byteLength > MAX_VRM_BYTES ||
+            await avatarDigest(record.buffer) !== digest) return null;
+          if (!current()) return null;
+          notice(`Preparing saved ${label}…`);
+          return await VrmAvatarController.loadFromBuffer(record.buffer, record.fileName);
+        } catch (error) {
+          if (error instanceof ReplayAssetError) {
+            issue = { message: error.message, retryable: error.retryable };
+          } else {
+            issue = { message: 'Could not prepare model', retryable: false };
+          }
+          return null;
         }
-        const record = await this.vrmStore.loadSlot(slot);
-        if (!current() || !record?.buffer || record.buffer.byteLength > MAX_VRM_BYTES ||
-          await avatarDigest(record.buffer) !== digest) return null;
-        return VrmAvatarController.loadFromBuffer(record.buffer, record.fileName);
       }, current);
       if (!current()) {
         if (result.avatar && result.avatar !== original) result.avatar.dispose();
@@ -4012,16 +4069,18 @@ class PalmStrikeScript extends xb.Script {
         } catch {
           rig.detachVrm(false);
           if (result.avatar !== original) result.avatar.dispose();
-          missing.push(slot.toUpperCase());
+          this.replayCastIssues.set(slot, { message: 'Could not render model', retryable: false });
           continue;
         }
       }
-      if (!result.exact) missing.push(slot.toUpperCase());
+      if (result.exact) this.replayCastIssues.delete(slot);
+      else this.replayCastIssues.set(slot, issue);
     }
     if (!current()) return;
     this.replayCastLoading = false;
-    this.replayCastNotice = missing.length
-      ? `Original ${missing.join(' / ')} fighter unavailable or unrecorded. Showing substitutes; clean view disabled.`
+    this.replayCastNotice = this.replayCastIssues.size
+      ? [...this.replayCastIssues].map(([slot, issue]) => `${slot === 'p1' ? 'Fighter 1' : 'Fighter 2'}: ${issue.message}`).join(' · ') +
+        '. Showing substitutes; clean view disabled.'
       : '';
     this.replayPlaying = true;
     this.applyReplaySample(0, true);
@@ -4065,6 +4124,7 @@ class PalmStrikeScript extends xb.Script {
     this.releaseReplayCast(true);
     this.replayCastLoading = false;
     this.replayCastNotice = '';
+    this.replayCastIssues.clear();
     this.activeReplay = null;
     this.replayMarkers = [];
     this.sound.setAmbianceIntensity('calm');
@@ -4581,6 +4641,7 @@ class PalmStrikeScript extends xb.Script {
             cleanView: this.replayCapture.active,
             castLoading: this.replayCastLoading,
             castNotice: this.replayCastNotice,
+            castRetryable: [...this.replayCastIssues.values()].some(issue => issue.retryable),
             currentTime: this.replayTime,
             duration: this.activeReplay.durationSec,
             speed: this.replaySpeed,
