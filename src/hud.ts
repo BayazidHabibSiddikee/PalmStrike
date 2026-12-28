@@ -802,6 +802,7 @@ export class GameHUD {
             <button class="ps-dock-btn" id="ps-rep-exit" type="button">Exit Replay (Esc)</button>
           </div>
         </div>
+        <div id="ps-rep-cast-notice" role="status" class="ps-replay-cast-notice hidden"></div>
         <div class="ps-replay-scrubber-row">
           <button class="ps-btn-secondary ps-rep-play-btn" id="ps-rep-play">Pause</button>
           <div class="ps-replay-track-wrap">
@@ -2326,6 +2327,12 @@ export class GameHUD {
       };
       this.replayTitleEl.textContent = rs.title;
       this.replayShotEl.textContent = rs.activeDirectorShot;
+      const castNotice = this.replayBarEl.querySelector<HTMLElement>('#ps-rep-cast-notice')!;
+      castNotice.textContent = rs.castNotice;
+      castNotice.classList.toggle('hidden', !rs.castNotice);
+      this.replayPlayBtn.disabled = rs.castLoading;
+      this.replaySeekEl.disabled = rs.castLoading;
+      this.replayBarEl.querySelector<HTMLButtonElement>('#ps-rep-clean')!.disabled = rs.castLoading || !!rs.castNotice;
       this.replayPlayBtn.textContent = rs.playing
         ? 'Pause'
         : rs.currentTime >= rs.duration - 0.05

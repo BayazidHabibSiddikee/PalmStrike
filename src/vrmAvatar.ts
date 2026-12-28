@@ -6,6 +6,7 @@ import {
   VRMLoaderPlugin,
   VRMUtils,
 } from '@pixiv/three-vrm';
+import { avatarDigest } from './game/replayCast.ts';
 import type { FighterAnimState } from './fighterRig.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
 import { VrmRetargetStats, VrmSkeletalRetargeter } from './vrmRetargeter.ts';
@@ -16,6 +17,7 @@ export type VrmAnimState = FighterAnimState;
 export interface VrmAvatarInfo {
   name: string;
   sourceLabel: string;
+  digest?: string;
   presetId?: VrmPresetId;
   fileSizeMB: number;
   triangles: number;
@@ -213,7 +215,9 @@ export class VrmAvatarController {
         warnings.push('High polygon count — lower-poly avatars run smoother on phones');
       }
 
+      const digest = await avatarDigest(buffer);
       const tempInfo: VrmAvatarInfo = {
+        digest,
         name: cleanName,
         sourceLabel,
         presetId,

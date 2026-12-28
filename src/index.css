@@ -5222,3 +5222,5 @@ canvas {
 @media (hover:none), (pointer:coarse) {
   .ps-capture-return { opacity:1; }
 }
+
+.ps-replay-cast-notice { color: #fbd38d; font-size: 0.82rem; padding: 4px 0; overflow-wrap: anywhere; }

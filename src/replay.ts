@@ -1,3 +1,4 @@
+import { intersectCast, type ReplayCast } from './game/replayCast.ts';
 import { FighterAnimState } from './fighterRig.ts';
 import { GamePackId } from './platform/gamePack.ts';
 import {
@@ -87,6 +88,7 @@ export interface SavedReplay {
   styleId: FighterStyleId;
   gamePack: GamePackId;
   playerName: string;
+  cast?: ReplayCast;
   playerGi: number;
   playerWrap: number;
   opponentName: string;
@@ -175,6 +177,7 @@ export class ReplayRecorder {
     styleId: FighterStyleId;
     gamePack: GamePackId;
     playerName: string;
+    cast?: ReplayCast;
     playerGi: number;
     playerWrap: number;
     opponentName: string;
@@ -187,6 +190,7 @@ export class ReplayRecorder {
     styleId: FighterStyleId;
     gamePack: GamePackId;
     playerName: string;
+    cast?: ReplayCast;
     playerGi: number;
     playerWrap: number;
     opponentName: string;
@@ -198,7 +202,11 @@ export class ReplayRecorder {
     this.pendingEvents = [];
     this.peakCombo = 0;
     this.parryCount = 0;
-    this.meta = { ...meta };
+    this.meta = { ...meta, cast: meta.cast ? { ...meta.cast } : undefined };
+  }
+
+  public observeCast(current: ReplayCast): void {
+    if (this.active && this.meta?.cast) this.meta.cast = intersectCast(this.meta.cast, current);
   }
 
   public stop(): void {
@@ -326,6 +334,7 @@ export class ReplayRecorder {
       styleId: this.meta.styleId,
       gamePack: this.meta.gamePack,
       playerName: this.meta.playerName,
+      cast: this.meta.cast,
       playerGi: this.meta.playerGi,
       playerWrap: this.meta.playerWrap,
       opponentName: this.meta.opponentName,

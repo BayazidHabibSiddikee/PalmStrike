@@ -84,6 +84,7 @@ import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
+import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
 import type { VrmAvatarController } from './vrmAvatar.ts';
 import { chooseVrmTextureQuality, NO_TEXTURE_ENHANCEMENT } from './vrmRenderQuality.ts';
 import { VrmPersistenceStore } from './vrmStore.ts';
@@ -265,6 +266,11 @@ class PalmStrikeScript extends xb.Script {
   private p2HitFlashed = false;
 
   private activeReplay: SavedReplay | null = null;
+  private replayGeneration = 0;
+  private replayCastLoading = false;
+  private replayCastNotice = '';
+  private replayOriginals: Record<ReplaySlot, VrmAvatarController | null> | null = null;
+  private replayLoadAbort: AbortController | null = null;
   private replayReturnPhase: GamePhase = GamePhase.TITLE;
   private replayReturnArenaId: ArenaId = ArenaId.TRAINING_VILLAGE;
   private replayTime = 0;
@@ -694,8 +700,13 @@ class PalmStrikeScript extends xb.Script {
         this.sound.playHit('right', 3, 0);
       },
       onLoadVrm: async (slot, file) => {
+        const generation = this.replayGeneration;
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const { controller, buffer } = await VrmAvatarController.loadFromFile(file);
+        if (generation !== this.replayGeneration || this.phase === GamePhase.REPLAY || this.renderQualityDisposed) {
+          controller.dispose();
+          throw new Error('Avatar selection changed while loading. Try again outside replay.');
+        }
         this.attachLoadedVrm(slot, controller);
         await this.vrmStore.saveSlot({
           slot,
@@ -708,8 +719,13 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onLoadVrmUrl: async (slot, url) => {
+        const generation = this.replayGeneration;
         const { VrmAvatarController } = await import('./vrmAvatar.ts');
         const { controller, buffer } = await VrmAvatarController.loadFromUrl(url);
+        if (generation !== this.replayGeneration || this.phase === GamePhase.REPLAY || this.renderQualityDisposed) {
+          controller.dispose();
+          throw new Error('Avatar selection changed while loading. Try again outside replay.');
+        }
         this.attachLoadedVrm(slot, controller);
         await this.vrmStore.saveSlot({
           slot,
@@ -722,6 +738,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onToggleAutoAiVrm: (enabled) => {
+        if (this.phase === GamePhase.REPLAY) return;
         this.autoAiVrm = enabled;
         this.vrmStore.setAutoAiEnabled(enabled);
         if (!this.p2PinnedCustomVrm) {
@@ -738,6 +755,7 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onResetVrm: (slot) => {
+        if (this.phase === GamePhase.REPLAY) return;
         if (slot === 'p1') {
           this.playerRig.detachVrm(true);
         } else {
@@ -862,7 +880,7 @@ class PalmStrikeScript extends xb.Script {
       },
       onReplayTogglePlay: () => {
         this.sound.unlock();
-        if (this.phase === GamePhase.REPLAY && this.activeReplay) {
+        if (this.phase === GamePhase.REPLAY && this.activeReplay && !this.replayCastLoading) {
           if (this.replayTime >= this.activeReplay.durationSec - 0.02 && !this.replayPlaying) {
             this.seekReplay(0);
           }
@@ -883,7 +901,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onReplayCaptureToggle: () => {
-        this.replayCapture.toggle(this.phase === GamePhase.REPLAY);
+        this.replayCapture.toggle(this.phase === GamePhase.REPLAY && !this.replayCastLoading && !this.replayCastNotice);
         this.pushHud();
       },
       onReplayExit: () => {
@@ -920,7 +938,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   // XR Pinch parity for desktop click or headset pinch
-  private loadArena(id: ArenaId): void {
+  private loadArena(id: ArenaId, restoreAi = true): void {
     this.particles?.clear();
     this.packVfx?.clear();
     this.arenaSky?.clear();
@@ -979,7 +997,7 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.setGamePack(this.gamePack);
     if (this.p2CustomVrm && this.p2PinnedCustomVrm) {
       this.enemyRig.attachVrm(this.p2CustomVrm);
-    } else if (this.autoAiVrm) {
+    } else if (this.autoAiVrm && restoreAi) {
       void this.syncArenaAiVrm(id);
     }
     this.add(this.enemyRig.root);
@@ -1204,6 +1222,7 @@ class PalmStrikeScript extends xb.Script {
   ): void {
     avatar.applyTextureQuality(this.vrmTextureQuality);
     if (slot === 'p1') {
+      this.playerRig.detachVrm(true);
       this.playerRig.attachVrm(avatar);
       if (!silent) {
         this.triggerCallout(`LOADED ${avatar.info.name.toUpperCase()}`);
@@ -1211,6 +1230,7 @@ class PalmStrikeScript extends xb.Script {
     } else {
       this.aiVrmLoadSeq++;
       this.p2PinnedCustomVrm = true;
+      this.enemyRig.detachVrm(true);
       this.p2CustomVrm = avatar;
       this.enemyRig.attachVrm(avatar);
       if (!silent) {
@@ -1234,7 +1254,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async syncArenaAiVrm(id: ArenaId): Promise<void> {
-    if (this.p2PinnedCustomVrm || !this.autoAiVrm) return;
+    if (this.p2PinnedCustomVrm || !this.autoAiVrm || this.phase === GamePhase.REPLAY) return;
     const seq = ++this.aiVrmLoadSeq;
     const model = this.getArenaBuiltinVrm(id);
     try {
@@ -1242,7 +1262,7 @@ class PalmStrikeScript extends xb.Script {
       const avatar = await VrmAvatarController.loadFromUrl(
         new URL(model.url, window.location.href).toString(),
       ).then(({ controller }) => controller);
-      if (seq !== this.aiVrmLoadSeq || this.p2PinnedCustomVrm || !this.autoAiVrm) {
+      if (seq !== this.aiVrmLoadSeq || this.p2PinnedCustomVrm || !this.autoAiVrm || this.renderQualityDisposed) {
         avatar.dispose();
         return;
       }
@@ -1259,6 +1279,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async restoreSavedVrms(): Promise<void> {
+    const generation = this.replayGeneration;
+    const current = () => generation === this.replayGeneration && !this.renderQualityDisposed && this.phase !== GamePhase.REPLAY;
     const [p1Rec, p2Rec] = await Promise.all([
       this.vrmStore.loadSlot('p1'),
       this.vrmStore.loadSlot('p2'),
@@ -1272,7 +1294,10 @@ class PalmStrikeScript extends xb.Script {
             : p1Rec.buffer
               ? await VrmAvatarController.loadFromBuffer(p1Rec.buffer, p1Rec.fileName)
               : null;
-        if (avatar) this.attachLoadedVrm('p1', avatar, true);
+        if (avatar) {
+          if (current()) this.attachLoadedVrm('p1', avatar, true);
+          else avatar.dispose();
+        }
       } catch {
         // Ignore stale stored VRM
       }
@@ -1286,11 +1311,14 @@ class PalmStrikeScript extends xb.Script {
             : p2Rec.buffer
               ? await VrmAvatarController.loadFromBuffer(p2Rec.buffer, p2Rec.fileName)
               : null;
-        if (avatar) this.attachLoadedVrm('p2', avatar, true);
+        if (avatar) {
+          if (current()) this.attachLoadedVrm('p2', avatar, true);
+          else avatar.dispose();
+        }
       } catch {
         // Ignore stale stored VRM
       }
-    } else if (this.autoAiVrm && !this.p2CustomVrm) {
+    } else if (current() && this.autoAiVrm && !this.p2CustomVrm) {
       await this.syncArenaAiVrm(this.arenaId);
     }
     this.pushHud();
@@ -1452,6 +1480,7 @@ class PalmStrikeScript extends xb.Script {
           styleId: this.styleId,
           gamePack: this.gamePack,
           playerName: this.playerRig.getVrmInfo()?.name || prof.name || 'Challenger',
+          cast: this.currentReplayCast(),
           playerGi: prof.giColor,
           playerWrap: prof.wrapColor,
           opponentName:
@@ -1522,9 +1551,9 @@ class PalmStrikeScript extends xb.Script {
         if (this.replayCapture.restore()) this.pushHud();
         else this.exitReplayPlayback();
       } else if (code === 'KeyH' && !e.repeat) {
-        this.replayCapture.toggle(true);
+        this.replayCapture.toggle(!this.replayCastLoading && !this.replayCastNotice);
         this.pushHud();
-      } else if (code === 'Space') {
+      } else if (code === 'Space' && !this.replayCastLoading) {
         e.preventDefault();
         if (this.activeReplay && this.replayTime >= this.activeReplay.durationSec - 0.02 && !this.replayPlaying) {
           this.seekReplay(0);
@@ -3783,8 +3812,15 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private currentReplayCast(): ReplayCast {
+    const p1 = this.playerRig.getVrmInfo();
+    const p2 = this.enemyRig.getVrmInfo();
+    return { p1: p1 ? p1.digest : null, p2: p2 ? p2.digest : null };
+  }
+
   private captureReplayFrame(dt: number, force = false): void {
     if (!this.replayRecorder.isActive()) return;
+    this.replayRecorder.observeCast(this.currentReplayCast());
     this.replayRecorder.recordStep(
       dt,
       {
@@ -3847,7 +3883,18 @@ class PalmStrikeScript extends xb.Script {
       this.lastRecordedReplay?.id === id
         ? this.lastRecordedReplay
         : this.replayStore.getById(id);
-    if (!replay || replay.keyframes.length === 0) return;
+    if (!replay || replay.keyframes.length === 0 || this.phase === GamePhase.REPLAY) return;
+
+    const generation = ++this.replayGeneration;
+    this.aiVrmLoadSeq++;
+    this.replayOriginals = {
+      p1: this.playerRig.detachVrm(false),
+      p2: this.enemyRig.detachVrm(false),
+    };
+    this.p2CustomVrm = null;
+    this.replayLoadAbort = new AbortController();
+    this.replayCastLoading = true;
+    this.replayCastNotice = 'Loading recorded fighters…';
 
     this.replayReturnPhase =
       this.phase === GamePhase.VICTORY || this.phase === GamePhase.DEFEAT
@@ -3859,7 +3906,7 @@ class PalmStrikeScript extends xb.Script {
     this.activeReplay = replay;
     this.replayTime = 0;
     this.replayCapture.restore();
-    this.replayPlaying = true;
+    this.replayPlaying = false;
     this.replaySpeed = 1;
     this.replayCameraAngle = 'director';
     this.replayLastFrameIdx = -1;
@@ -3907,7 +3954,7 @@ class PalmStrikeScript extends xb.Script {
 
     // Load replay arena & player visual palette cleanly
     if (this.arenaId !== replay.arenaId) {
-      this.loadArena(replay.arenaId);
+      this.loadArena(replay.arenaId, false);
     }
     const style = STYLES[replay.styleId] ?? STYLES[this.styleId];
     this.playerRig.setCustomPalette(
@@ -3925,10 +3972,84 @@ class PalmStrikeScript extends xb.Script {
     this.sound.setAmbianceIntensity('combat');
     this.applyReplaySample(0, true);
     this.pushHud();
+    void this.prepareReplayCast(replay, generation, this.replayLoadAbort.signal);
+  }
+
+  private async prepareReplayCast(replay: SavedReplay, generation: number, signal: AbortSignal): Promise<void> {
+    const current = () => this.phase === GamePhase.REPLAY &&
+      generation === this.replayGeneration && !this.renderQualityDisposed && !signal.aborted;
+    const missing: string[] = [];
+    for (const slot of ['p1', 'p2'] as const) {
+      if (!current()) return;
+      const original = this.replayOriginals?.[slot] ?? null;
+      const result = await resolveReplayAvatar(replay.cast?.[slot], original, async digest => {
+        // Only known same-origin bundles and locally saved slots may be opened.
+        // Replay records never contain a URL or a copy of a private model.
+        const { VrmAvatarController, MAX_VRM_BYTES } = await import('./vrmAvatar.ts');
+        const bundled = BUNDLED_REPLAY_CAST[digest];
+        if (!current()) return null;
+        if (bundled) {
+          const response = await fetch(bundled, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+          if (!response.ok) return null;
+          const buffer = await response.arrayBuffer();
+          if (!current() || buffer.byteLength > MAX_VRM_BYTES || await avatarDigest(buffer) !== digest) return null;
+          return VrmAvatarController.loadFromBuffer(buffer, bundled.split('/').pop()!);
+        }
+        const record = await this.vrmStore.loadSlot(slot);
+        if (!current() || !record?.buffer || record.buffer.byteLength > MAX_VRM_BYTES ||
+          await avatarDigest(record.buffer) !== digest) return null;
+        return VrmAvatarController.loadFromBuffer(record.buffer, record.fileName);
+      }, current);
+      if (!current()) {
+        if (result.avatar && result.avatar !== original) result.avatar.dispose();
+        return;
+      }
+      if (result.avatar) {
+        const rig = slot === 'p1' ? this.playerRig : this.enemyRig;
+        try {
+          result.avatar.applyTextureQuality(this.vrmTextureQuality);
+          rig.attachVrm(result.avatar);
+        } catch {
+          rig.detachVrm(false);
+          if (result.avatar !== original) result.avatar.dispose();
+          missing.push(slot.toUpperCase());
+          continue;
+        }
+      }
+      if (!result.exact) missing.push(slot.toUpperCase());
+    }
+    if (!current()) return;
+    this.replayCastLoading = false;
+    this.replayCastNotice = missing.length
+      ? `Original ${missing.join(' / ')} fighter unavailable or unrecorded. Showing substitutes; clean view disabled.`
+      : '';
+    this.replayPlaying = true;
+    this.applyReplaySample(0, true);
+    this.pushHud();
+  }
+
+  private releaseReplayCast(restore: boolean): void {
+    this.replayGeneration++;
+    this.replayLoadAbort?.abort();
+    this.replayLoadAbort = null;
+    const originals = this.replayOriginals;
+    this.replayOriginals = null;
+    if (!originals) return;
+    for (const slot of ['p1', 'p2'] as const) {
+      const rig = slot === 'p1' ? this.playerRig : this.enemyRig;
+      const avatar = rig.detachVrm(false);
+      if (avatar && avatar !== originals[slot]) avatar.dispose();
+      if (!restore) originals[slot]?.dispose();
+    }
+    if (restore) {
+      if (originals.p1) this.playerRig.attachVrm(originals.p1);
+      // Arena rebuilding occurs before the original opponent is reattached.
+      this.p2CustomVrm = originals.p2;
+    }
   }
 
   private seekReplay(timeSec: number): void {
-    if (!this.activeReplay || this.phase !== GamePhase.REPLAY) return;
+    if (!this.activeReplay || this.phase !== GamePhase.REPLAY || this.replayCastLoading) return;
     this.particles.clear();
     this.replayTime = Math.max(0, Math.min(this.activeReplay.durationSec, timeSec));
     const sampled = sampleReplayAt(this.activeReplay, this.replayTime);
@@ -3941,17 +4062,25 @@ class PalmStrikeScript extends xb.Script {
     if (this.phase !== GamePhase.REPLAY) return;
     this.particles.clear();
     this.replayCapture.restore();
+    this.releaseReplayCast(true);
+    this.replayCastLoading = false;
+    this.replayCastNotice = '';
     this.activeReplay = null;
     this.replayMarkers = [];
     this.sound.setAmbianceIntensity('calm');
+    const originalOpponent = this.p2CustomVrm;
+    this.p2CustomVrm = null;
     if (this.arenaId !== this.replayReturnArenaId) {
-      this.loadArena(this.replayReturnArenaId);
+      this.loadArena(this.replayReturnArenaId, false);
     }
+    this.p2CustomVrm = originalOpponent;
+    if (originalOpponent) this.enemyRig.attachVrm(originalOpponent);
     this.applyPlayerCustomization();
     this.playerRig.setGamePack(this.gamePack);
     this.enemyRig.setGamePack(this.gamePack);
     this.resetPositions();
     this.phase = this.replayReturnPhase;
+    if (!this.p2CustomVrm && this.autoAiVrm && !this.p2PinnedCustomVrm) void this.syncArenaAiVrm(this.arenaId);
     this.pushHud();
   }
 
@@ -4450,6 +4579,8 @@ class PalmStrikeScript extends xb.Script {
             title: `${this.activeReplay.playerName} vs ${this.activeReplay.opponentName} · ${this.activeReplay.playerRounds}-${this.activeReplay.enemyRounds}`,
             playing: this.replayPlaying,
             cleanView: this.replayCapture.active,
+            castLoading: this.replayCastLoading,
+            castNotice: this.replayCastNotice,
             currentTime: this.replayTime,
             duration: this.activeReplay.durationSec,
             speed: this.replaySpeed,
@@ -4501,12 +4632,10 @@ class PalmStrikeScript extends xb.Script {
     this.arenaSky?.clear();
     this.arenaSky = null;
     this.arena?.dispose();
+    this.releaseReplayCast(false);
     this.playerRig?.dispose();
     this.enemyRig?.dispose();
-    if (this.p2CustomVrm) {
-      this.p2CustomVrm.dispose();
-      this.p2CustomVrm = null;
-    }
+    this.p2CustomVrm = null;
     this.packVfx?.dispose();
     this.particles?.dispose();
     this.textures?.dispose();

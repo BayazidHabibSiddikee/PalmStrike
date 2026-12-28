@@ -78,3 +78,20 @@ is claimed.
    then publish a preview/production release only with matching evidence.
 
 This is a source candidate, not a declaration that these release gates passed.
+
+## Replay cast continuity
+
+New replay records save SHA-256 identities of the actual avatar bytes presented
+at match start. A procedural rig is recorded explicitly as null; an old replay,
+an unavailable digest (e.g. insecure browser context), or a model that changed
+during the match remains unverified. The four bundled VRM files have exact
+pinned hashes. Replay loads only these known bundles or a matching existing
+local slot; it never stores or follows a replay-supplied URL, uploads an avatar,
+or duplicates private avatar bytes in the vault. A changed custom slot can
+therefore be unavailable in an older replay. Older records still play using
+procedural substitutes with a visible notice rather than claiming exact identity.
+Clean view is enabled only after both recorded fighters resolve exactly. Playback
+waits for resolution; escape cancels pending work and restores the prior studio
+selection. This does not certify model copyright, gameplay motion fidelity, or
+device memory/FPS. Verify cross-arena replay, both custom slots, cancellation,
+legacy records and low-memory mobile before release.
