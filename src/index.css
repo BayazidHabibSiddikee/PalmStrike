@@ -5228,3 +5228,22 @@ canvas {
 .ps-replay-cast-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .ps-replay-cast-row.hidden { display: none; }
 .ps-replay-cast-row .ps-replay-cast-notice { flex: 1 1 210px; min-width: 0; }
+
+/* Native select is keyboard and touch accessible, including small screens. */
+.ps-graphics-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--ps-border-subtle);
+  border-radius: 8px;
+  background: #171a20;
+  color: var(--ps-ink);
+  font: inherit;
+  font-size: 13px;
+  color-scheme: dark;
+}
+.ps-graphics-select:focus-visible {
+  outline: 2px solid var(--ps-gold);
+  outline-offset: 2px;
+}

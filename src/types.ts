@@ -1,3 +1,4 @@
+import type { GraphicsProfile } from './game/graphicsProfile.ts';
 import type { AuthRoomSnapshot } from './authoritativeClient.ts';
 import type { InputProviderInfo } from './input/types.ts';
 import type { GamePackId } from './platform/gamePack.ts';
@@ -228,6 +229,7 @@ export interface SaveData {
   calibration: GestureCalibration;
   difficulty: DifficultyId;
   muted: boolean;
+  graphicsProfile: GraphicsProfile;
   sfxVolume: number;
   ambianceVolume: number;
   fighterProfile: FighterProfile;

@@ -1,3 +1,4 @@
+import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
   ARENA_ORDER,
@@ -68,6 +69,7 @@ export interface HudCallbacks {
   onPipCanvasReady: (canvas: HTMLCanvasElement | null) => void;
   onTutorialVisibilityChange: (open: boolean) => void;
   onTutorialStepComplete: (move: MoveType) => void;
+  onGraphicsProfileChange: (profile: GraphicsProfile) => void;
   onSettingsVisibilityChange: (open: boolean) => void;
   onTestAudio: () => void;
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
@@ -391,6 +393,7 @@ export class GameHUD {
   private calLeftVelMarkEl!: HTMLDivElement;
   private calRightVelMarkEl!: HTMLDivElement;
   private calCurlMarkEl!: HTMLDivElement;
+  private graphicsProfileSelect!: HTMLSelectElement;
   private settingsSensitivitySlider!: HTMLInputElement;
   private settingsSensitivityValueEl!: HTMLSpanElement;
   private settingsCameraStatusEl!: HTMLSpanElement;
@@ -1272,6 +1275,24 @@ export class GameHUD {
             </label>
           </section>
 
+          <section class="ps-setting-section" aria-labelledby="ps-setting-graphics-title">
+            <div class="ps-setting-section-head">
+              <div>
+                <span class="ps-setting-eyebrow">VISUALS</span>
+                <h3 id="ps-setting-graphics-title">Graphics</h3>
+                <p>Rendered entirely on this device. Choose what feels smooth to play.</p>
+              </div>
+            </div>
+            <label class="ps-setting-slider">
+              <span class="ps-setting-copy"><strong>Graphics quality</strong><span>Does not change combat or camera controls.</span></span>
+              <select class="ps-graphics-select" id="ps-graphics-profile">
+                <option value="auto">Auto — adaptive resolution</option>
+                <option value="smooth">Smooth — lower resolution &amp; shadows</option>
+                <option value="cinematic">Cinematic — sharper fixed graphics</option>
+              </select>
+            </label>
+          </section>
+
           <section class="ps-setting-section" aria-labelledby="ps-setting-sound-title">
             <div class="ps-setting-section-head">
               <div>
@@ -1399,6 +1420,9 @@ export class GameHUD {
       </div>`;
     this.root.appendChild(this.settingsEl);
 
+    this.graphicsProfileSelect = this.settingsEl.querySelector('#ps-graphics-profile')!;
+    this.graphicsProfileSelect.addEventListener('change', () =>
+      this.callbacks.onGraphicsProfileChange(normalizeGraphicsProfile(this.graphicsProfileSelect.value)));
     this.settingsSensitivitySlider = this.settingsEl.querySelector('#ps-settings-sensitivity')!;
     this.settingsSensitivityValueEl = this.settingsEl.querySelector('#ps-settings-sensitivity-value')!;
     this.settingsCameraStatusEl = this.settingsEl.querySelector('#ps-settings-camera-status')!;
@@ -1686,6 +1710,7 @@ export class GameHUD {
     const snap = this.lastSnapCache;
     if (!snap) return;
 
+    this.graphicsProfileSelect.value = snap.save.graphicsProfile;
     this.stepCalibrationWizard(snap);
 
     const camActive = snap.cameraStatus === 'active';

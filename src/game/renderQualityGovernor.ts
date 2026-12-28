@@ -22,6 +22,13 @@ export class RenderQualityGovernor {
     this.base = this.expected = target.getPixelRatio();
   }
 
+  /** Explicit preset switch must reset even if its nominal DPR equals the current tier. */
+  resetBase(): void {
+    this.base = this.expected = this.target.getPixelRatio();
+    this.tier = this.state = 0;
+    this.samples.length = 0;
+  }
+
   /** Called with actual wall-clock frame duration, not the clamped game dt. */
   sample(frameMs: number, active: boolean): void {
     if (!active || !Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) {

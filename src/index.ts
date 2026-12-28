@@ -34,7 +34,8 @@ import { CombatParticles } from './particles.ts';
 import type { ImpactEvent } from './game/cinematicImpact.ts';
 import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
-import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum } from './game/renderer.ts';
+import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum, applyGraphicsBudget } from './game/renderer.ts';
+import { graphicsBudget, normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
 import {
   applyUnlocks,
@@ -109,6 +110,7 @@ class PalmStrikeScript extends xb.Script {
   private vrmTextureQuality = NO_TEXTURE_ENHANCEMENT;
   private renderQualityGovernor: RenderQualityGovernor | null = null;
   private renderQualityDisposed = false;
+  private appliedGraphicsProfile: GraphicsProfile | null = null;
   private sound!: SoundEngine;
   private hud!: GameHUD;
   private gesture: GestureEngine | null = null;
@@ -361,11 +363,16 @@ class PalmStrikeScript extends xb.Script {
         (typeof deviceMemory === 'number' && deviceMemory <= 4);
       // Higher-detail shadows for non-constrained devices; the Blood policy
       // may lower only drawing resolution under sustained frame pressure.
-      shadowResolution = !constrained && renderer.capabilities.maxTextureSize >= 4096
-        ? 2048 : 1024;
+      const budget = graphicsBudget(this.save.graphicsProfile, {
+        pixelRatio: window.devicePixelRatio,
+        maxTextureSize: renderer.capabilities.maxTextureSize,
+        constrained,
+      });
+      shadowResolution = budget.shadowResolution;
+      this.appliedGraphicsProfile = this.save.graphicsProfile;
       configureOptimizedRenderer(renderer, {
         shadowMapResolution: shadowResolution,
-        maxPixelRatio: constrained ? 1.25 : 1.5,
+        maxPixelRatio: budget.pixelRatio,
         toneMappingExposure: 1.08,
       });
 
@@ -700,6 +707,12 @@ class PalmStrikeScript extends xb.Script {
         this.sound.unlock();
         this.playTutorialPreview(move);
         this.sound.playComboMultiplier(4);
+      },
+      onGraphicsProfileChange: (profile) => {
+        this.save.graphicsProfile = normalizeGraphicsProfile(profile);
+        persistSave(this.save);
+        this.applySelectedGraphicsProfile();
+        this.pushHud();
       },
       onSettingsVisibilityChange: (open) => {
         this.settingsOpen = open;
@@ -3402,11 +3415,29 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private applySelectedGraphicsProfile(): void {
+    const renderer = xb.core.renderer;
+    if (!(renderer instanceof THREE.WebGLRenderer) || renderer.xr.isPresenting ||
+        this.appliedGraphicsProfile === this.save.graphicsProfile) return;
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    const constrained = window.matchMedia('(pointer: coarse)').matches ||
+      (typeof memory === 'number' && memory <= 4);
+    const budget = graphicsBudget(this.save.graphicsProfile, {
+      pixelRatio: window.devicePixelRatio,
+      maxTextureSize: renderer.capabilities.maxTextureSize,
+      constrained,
+    });
+    applyGraphicsBudget(renderer, this.keyLight, budget);
+    this.renderQualityGovernor?.resetBase();
+    this.appliedGraphicsProfile = this.save.graphicsProfile;
+  }
+
   update() {
+    this.applySelectedGraphicsProfile();
     const nowMs = performance.now();
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
-    const qualityActive = !document.hidden &&
+    const qualityActive = this.save.graphicsProfile === 'auto' && !document.hidden &&
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
        this.phase === GamePhase.EXPLORE || this.phase === GamePhase.REPLAY) &&
       xb.core.renderer instanceof THREE.WebGLRenderer &&

@@ -39,7 +39,8 @@ export function configureOptimizedRenderer(
       'webglcontextrestored',
       () => {
         console.log('WebGL context restored successfully.');
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+        // Respect the selected profile and adaptive tier after restoration.
+        renderer.setPixelRatio(renderer.getPixelRatio());
       },
       false,
     );
@@ -72,4 +73,20 @@ export function configureArenaShadowFrustum(light: THREE.DirectionalLight, court
   light.shadow.camera.bottom = -d;
   light.shadow.camera.updateProjectionMatrix();
   light.shadow.needsUpdate = true;
+}
+
+/** Three resizes its existing shadow render target on the next pass. */
+export function applyGraphicsBudget(
+  renderer: Pick<THREE.WebGLRenderer, 'getPixelRatio' | 'setPixelRatio'>,
+  light: THREE.DirectionalLight,
+  budget: import('./graphicsProfile.ts').GraphicsBudget,
+): void {
+  if (Math.abs(renderer.getPixelRatio() - budget.pixelRatio) > 1e-6) {
+    renderer.setPixelRatio(budget.pixelRatio);
+  }
+  if (light.shadow.mapSize.width !== budget.shadowResolution ||
+      light.shadow.mapSize.height !== budget.shadowResolution) {
+    light.shadow.mapSize.set(budget.shadowResolution, budget.shadowResolution);
+    light.shadow.needsUpdate = true;
+  }
 }

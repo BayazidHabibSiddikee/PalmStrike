@@ -1,3 +1,4 @@
+import { normalizeGraphicsProfile } from './game/graphicsProfile.ts';
 import {
   ARENA_ORDER,
   ARENAS,
@@ -198,6 +199,7 @@ export function getDefaultSave(): SaveData {
     calibration: { ...DEFAULT_CALIBRATION },
     difficulty: 'normal',
     muted: false,
+    graphicsProfile: 'auto',
     sfxVolume: 0.85,
     ambianceVolume: 0.45,
     fighterProfile: {
@@ -262,6 +264,7 @@ export function loadSave(): SaveData {
         parsed.difficulty && DIFFICULTY_ORDER.includes(parsed.difficulty as DifficultyId)
           ? (parsed.difficulty as DifficultyId)
           : defaults.difficulty,
+      graphicsProfile: normalizeGraphicsProfile(parsed.graphicsProfile),
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
       sfxVolume:
         typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
