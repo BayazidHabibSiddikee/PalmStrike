@@ -65,6 +65,36 @@ export function swordAtGrip(scene: THREE.Group, definition: WeaponDefinition, si
 export class FighterRig {
   private static readonly weaponModelPromises = new Map<WeaponId, Promise<GLTF>>();
   public readonly root = new THREE.Group();
+  private identityLabel?: THREE.Sprite;
+  private identityKey = '';
+
+  public setIdentityLabel(text: string, team: string): void {
+    const key = text ? team + ':' + text : '';
+    if (key === this.identityKey) return;
+    this.identityKey = key;
+    if (this.identityLabel) {
+      this.root.remove(this.identityLabel);
+      this.identityLabel.material.map?.dispose();
+      this.identityLabel.material.dispose();
+      this.identityLabel = undefined;
+    }
+    if (!text) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 384; canvas.height = 72;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#101729ed'; ctx.fillRect(0, 0, 384, 72);
+    ctx.fillStyle = team === 'red' ? '#ff8e82' : '#9bd5ff';
+    ctx.fillRect(0, 0, 8, 72);
+    ctx.font = 'bold 26px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text.slice(0, 32), 192, 36, 360);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: true, depthWrite: false, transparent: true }));
+    sprite.position.set(0, 2.35, 0);
+    sprite.scale.set(1.75, .33, 1);
+    this.root.add(sprite); this.identityLabel = sprite;
+  }
   private readonly body = new THREE.Group();
   private readonly torso = new THREE.Group();
   private readonly head = new THREE.Group();
@@ -1051,7 +1081,7 @@ export class FighterRig {
 
   public update(dt: number): void {
     this.time += dt;
-    this.gait.update(dt, this.moveSpeed, this.moveX, this.moveZ, this.animState === 'walk' || this.animState === 'idle');
+    this.gait.update(dt, this.moveSpeed, this.moveX, this.moveZ, this.animState === 'walk' || this.animState === 'idle' || this.animState === 'telegraph');
     const t = this.time;
     const p = this.animProgress;
 
@@ -1265,6 +1295,9 @@ export class FighterRig {
         break;
       }
       case 'telegraph': {
+        const drive = this.gait.swing * this.gait.forward;
+        lHipX += drive * 0.45;
+        rHipX -= drive * 0.45;
         const pull = Math.sin(Math.min(1, p * 1.4) * (Math.PI / 2));
         torsoRotY = -0.68 * pull;
         torsoRotX = -0.14 * pull;
@@ -1484,7 +1517,7 @@ export class FighterRig {
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
     this.leftHip.rotation.z = dampAngle(this.leftHip.rotation.z, lHipZ, poseBlend);
     this.rightHip.rotation.z = dampAngle(this.rightHip.rotation.z, rHipZ, poseBlend);
-    const walking = this.animState === 'walk' || this.animState === 'idle';
+    const walking = this.animState === 'walk' || this.animState === 'idle' || this.animState === 'telegraph';
     const leftBend = 0.1 + (walking ? this.gait.liftLeft * 0.65 : 0);
     const rightBend = 0.1 + (walking ? this.gait.liftRight * 0.65 : 0);
     this.leftKnee.rotation.x = dampAngle(this.leftKnee.rotation.x, leftBend, poseBlend);
@@ -1571,6 +1604,7 @@ export class FighterRig {
   }
 
   public dispose(): void {
+    this.setIdentityLabel('', '');
     this.disposed = true;
     this.weaponRequestGeneration++;
     this.externalWeaponGroups.length = 0;

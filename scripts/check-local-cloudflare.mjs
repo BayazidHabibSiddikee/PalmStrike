@@ -43,6 +43,18 @@ async function until(check, description) {
 }
 
 try {
+  const find = () => connect({ action: 'create', anonymous: '1', mode: '1v1', gamePack: 'hand_combat', name: 'Guest', styleId: 'boxing' });
+  const [a, b] = await Promise.all([find(), find()]);
+  await until(() => [a,b].every(c => c.state.phase === 'fighting'), 'automatic anonymous pairing');
+  assert.equal(a.state.roomCode, b.state.roomCode);
+  assert.notEqual(a.id, b.id);
+  for (const c of [a,b]) {
+    assert.ok(c.state.countdown > 0);
+    assert.deepEqual(c.state.fighters.map(f => f.id).sort(), [a.id,b.id].sort());
+  }
+  console.log('Two simultaneous searches matched in one duel with countdown.');
+  a.socket.close();
+  b.socket.close();
   const host = await connect({ action: 'create', mode: '1v1', gamePack: 'hand_combat', name: 'Local Host', styleId: 'boxing' });
   const code = host.state.code || host.state.roomCode;
   assert.ok(code);

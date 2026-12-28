@@ -27,6 +27,30 @@ async function main() {
       await image.evaluate(img => img.decode());
       assert.equal(await image.evaluate(img => img.naturalWidth > 0), true);
     }
+    for (const id of ['dress-style', 'retro-26', 'long-hair']) {
+      await preset(id).click();
+      await page.waitForFunction(() => !document.querySelector('.ps-vrm-preset-btn').disabled,
+        null, { timeout: 120000, polling: 500 });
+      assert.equal(await page.locator('#ps-vrm-err').isVisible(), false,
+        id + ': ' + await page.locator('#ps-vrm-err').textContent());
+      assert.equal(await preset(id).getAttribute('aria-pressed'), 'true', id);
+      const savedId = await page.evaluate(async () => {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open('palmstrike_vrm_db_v1', 1);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          return await new Promise((resolve, reject) => {
+            const read = db.transaction('vrm_slots').objectStore('vrm_slots').get('p1');
+            read.onsuccess = () => resolve(read.result?.buffer?.byteLength > 0 && read.result.bundledModelId);
+            read.onerror = () => reject(read.error);
+          });
+        } finally { db.close(); }
+      });
+      assert.equal(savedId, id);
+      console.log('Loaded and saved player fighter', id);
+    }
     let releaseRoute;
     const routeReleased = new Promise(resolve => { releaseRoute = resolve; });
     const hold = async route => {

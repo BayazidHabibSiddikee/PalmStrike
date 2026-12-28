@@ -30,6 +30,15 @@ const PERSONALITY_TUNING: Record<CombatPersonality, {
   adaptive: { attack: 1.0, defend: 1.0, heavy: 1.0, strongGuard: 1.0, observe: 1.0 },
 };
 
+// World units. Tune with scripts/tune-footwork.mjs against the local strike limits.
+export const FOOTWORK = { entry: 2.1, plant: 1.38, speed: 1 };
+
+export function handReach(move: MoveType): number {
+  if (move === MoveType.HEAVY_STRIKE) return 1.69;
+  if (move === MoveType.LEFT_PUNCH || move === MoveType.RIGHT_PUNCH) return 1.56;
+  return Infinity;
+}
+
 export class CombatAI {
   private state: AIState = AIState.OBSERVE;
   private stateTimer = 0;
@@ -276,11 +285,11 @@ export class CombatAI {
     this.parryRemaining = Math.max(0, this.parryRemaining - dt);
     if (playerAttackProgress <= 0) this.reactionSpent = false;
     const predictable = this.alternations >= 3 || this.sameSidePressure >= 1.5 || this.sequenceRead.isPredictable();
-    const delay = Math.max(0.09, (0.175 - tacticalLevel * 0.02 - (predictable ? 0.025 : 0)) / speedMult);
+    const delay = Math.max(0.11, (0.19 - tacticalLevel * 0.02 - (predictable ? 0.018 : 0)) / speedMult);
     const free = this.state === AIState.IDLE || this.state === AIState.APPROACH || this.state === AIState.OBSERVE;
     if (!this.reactionSpent && playerAttackProgress > 0 && attackSeconds >= delay) {
       this.reactionSpent = true;
-      const chance = Math.min(0.82, (0.18 + tacticalLevel * 0.12 + (predictable ? 0.14 : 0))
+      const chance = Math.min(0.76, (0.18 + tacticalLevel * 0.11 + (predictable ? 0.10 : 0))
         * personality.defend * speedMult);
       if (free && !isTrainingMode && distance <= 2.65 && playerAttackProgress < 0.36 && this.random() < chance) {
         this.stateTimer = 0;
@@ -315,7 +324,7 @@ export class CombatAI {
         this.observedWhiffAge = null;
       } else if (age >= reactionDelay && free) {
         this.observedWhiffAge = null;
-        if (!isTrainingMode && distance <= 2.45 &&
+        if (!isTrainingMode && distance <= FOOTWORK.entry &&
             this.random() < Math.min(0.8, 0.22 + tacticalLevel * 0.13)) {
           this.state = AIState.TELEGRAPH;
           this.stateTimer = 0;
@@ -343,14 +352,14 @@ export class CombatAI {
     }
 
     let desiredAdvance = 0;
-    if (distance > 2.45) {
+    if (distance > FOOTWORK.entry) {
       desiredAdvance = 1;
     } else if (distance < 1.55) {
       desiredAdvance = -0.35;
     }
 
     // Stop backing away once the fighters have regained useful spacing.
-    if (this.state === AIState.RETREAT && distance >= 1.9) this.stateTimer = this.stateDuration;
+    if (this.state === AIState.RETREAT && distance >= 1.76) this.stateTimer = this.stateDuration;
     let decisionBoundary = false;
     if (this.stateTimer >= this.stateDuration) {
       decisionBoundary = true;
@@ -358,7 +367,7 @@ export class CombatAI {
       this.attackExecuted = false;
 
       if (this.state === AIState.DODGE) {
-        if (distance > 2.65) {
+        if (distance > FOOTWORK.entry) {
           this.state = AIState.APPROACH;
           this.currentMove = MoveType.NONE;
           this.comboAttacksRemaining = 0;
@@ -380,15 +389,24 @@ export class CombatAI {
           triggerTelegraphAudio = true;
         }
       } else if (this.state === AIState.TELEGRAPH) {
-        this.state = AIState.ATTACK;
-        this.stateDuration = (this.currentMove === MoveType.HEAVY_STRIKE ? 0.46 : 0.34) / (0.85 + speedFactor * 0.15);
+        if (distance > FOOTWORK.entry) {
+          // A retreat during wind-up can spoil the attack. Close the gap and
+          // give a fresh warning before committing, without extending the hit.
+          this.state = AIState.APPROACH;
+          this.currentMove = MoveType.NONE;
+          this.comboAttacksRemaining = 0;
+          this.stateDuration = 0.32;
+        } else {
+          this.state = AIState.ATTACK;
+          this.stateDuration = (this.currentMove === MoveType.HEAVY_STRIKE ? 0.46 : 0.34) / (0.85 + speedFactor * 0.15);
+        }
       } else if (this.state === AIState.ATTACK || this.state === AIState.SPECIAL) {
         if (this.state === AIState.ATTACK && this.comboAttacksRemaining > 0 && !isTrainingMode) {
           const previousMove = this.currentMove;
-          if (distance > 2.65 || distance < 1.35) {
+          if (distance > FOOTWORK.entry || distance < 1.35) {
             // Reassess spacing before committing to the next strike. The
             // previous attack has finished, so there is no need to swing air.
-            this.state = distance > 2.65 ? AIState.APPROACH : AIState.RETREAT;
+            this.state = distance > FOOTWORK.entry ? AIState.APPROACH : AIState.RETREAT;
             this.currentMove = MoveType.NONE;
             this.comboAttacksRemaining = 0;
             this.stateDuration = 0.4;
@@ -409,7 +427,7 @@ export class CombatAI {
         }
       } else {
         // Decision tree based on range & observed player habits
-        if (distance > 2.65) {
+        if (distance > FOOTWORK.entry) {
           this.state = AIState.APPROACH;
           this.stateDuration = 0.55;
           this.currentMove = MoveType.NONE;
@@ -466,7 +484,7 @@ export class CombatAI {
               ? MoveType.STRONG_GUARD
               : MoveType.BLOCK;
           this.stateDuration = 0.55 + this.random() * 0.3;
-        } else if (this.random() < (isTrainingMode ? 0.28 : (0.45 + tacticalLevel * 0.12) * aggressionMult * personality.attack)) {
+        } else if (this.random() < (isTrainingMode ? 0.28 : (0.42 + tacticalLevel * 0.11) * aggressionMult * personality.attack)) {
           // Telegraph an attack; use heavy guard-break if player turtles too long
           this.state = AIState.TELEGRAPH;
           const guardBreak =
@@ -481,7 +499,7 @@ export class CombatAI {
           } else {
             this.currentMove =
               this.random() < 0.5 ? MoveType.LEFT_PUNCH : MoveType.RIGHT_PUNCH;
-            const comboChance = Math.min(0.62, 0.12 + tacticalLevel * 0.12) * personality.attack;
+            const comboChance = Math.min(0.55, 0.12 + tacticalLevel * 0.10) * personality.attack;
             this.comboAttacksRemaining = !isTrainingMode && tacticalLevel >= 2 && this.random() < comboChance
               ? tacticalLevel >= 2.5 && this.random() < 0.38 ? 2 : 1
               : 0;
@@ -499,6 +517,8 @@ export class CombatAI {
       }
     }
 
+    // Brake before the minimum separation. Root movement is integrated at 2.15 units/s.
+    const step = Math.max(0, (distance - FOOTWORK.plant) / Math.max(0.001, 2.15 * dt));
     const canStrafe = !isTrainingMode && (this.state === AIState.APPROACH ||
       this.state === AIState.RETREAT || this.state === AIState.OBSERVE);
     if (decisionBoundary && canStrafe) this.strafeSide *= -1;
@@ -514,8 +534,12 @@ export class CombatAI {
       desiredStrafe,
       desiredAdvance:
         this.state === AIState.APPROACH
-          ? 1
-          : this.state === AIState.ATTACK || this.state === AIState.SPECIAL
+          ? Math.min(1, step)
+          : this.state === AIState.TELEGRAPH
+            ? Math.min(FOOTWORK.speed, step)
+          : this.state === AIState.ATTACK
+            ? 0
+          : this.state === AIState.SPECIAL
             ? 0.2
           : this.state === AIState.RECOVER
             ? -0.25

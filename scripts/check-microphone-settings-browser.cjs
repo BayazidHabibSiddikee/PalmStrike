@@ -14,6 +14,7 @@ const assert = require('node:assert/strict');
       navigator.mediaDevices.getUserMedia = (...args) => { window.microphoneRequests++; return original(...args); };
     });
     const page = await context.newPage();
+    page.setDefaultTimeout(120000);
     await page.goto(process.env.PALMSTRIKE_TEST_URL || 'http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
     await page.locator('#ps-open-settings').click();
     const select = page.locator('#ps-microphone-device');

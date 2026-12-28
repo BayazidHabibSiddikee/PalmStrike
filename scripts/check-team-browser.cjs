@@ -17,6 +17,7 @@ async function main() {
     await page.goto(base.href);
     await page.locator('#ps-tab-online').click({ timeout: 90000 });
     await page.locator('#ps-open-online').click();
+    await page.locator('[data-srv-mode="4v4"]').click();
     await page.locator('#ps-srv-create').click();
     const codeEl = page.locator('#ps-srv-code');
     await page.waitForFunction(() => /^[A-Z2-9]{6}$/.test(document.querySelector('#ps-srv-code')?.textContent || ''), null, { timeout: 120000 });

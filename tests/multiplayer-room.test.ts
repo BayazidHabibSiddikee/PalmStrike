@@ -139,7 +139,7 @@ test('authoritative 4v4 room admits eight players, balances teams, and starts a 
 
   // The first guest starts on blue; one manual switch must not create a 5v3 match.
   players[1]!.send(JSON.stringify({ type: 'switch_team', team: 'red' }));
-  const started = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  const started = waitForRoomStateLong(players[0]!, (state) => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(players[0]!, players.slice(1));
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   const live = await started;
@@ -180,10 +180,16 @@ test('authoritative 1v1 applies a valid attack to server-owned health', async ()
   // Team switching is only valid in 4v4; a forged packet cannot break 1v1 sides.
   host.send(JSON.stringify({ type: 'switch_team', team: 'blue' }));
 
-  const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  const initial = waitForRoomState(host, (state) => state.phase === 'fighting' && state.countdown === 3);
+  const live = waitForRoomStateLong(host, (state) => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
+  const readyState = await initial;
+  assert.equal(readyState.roundTimer, 99);
+  host.send(JSON.stringify({ type: 'input', action: 'kick', pressed: true, moveX: 1 }));
   const started = await live;
+  assert.equal(started.roundTimer, 99);
+  assert.deepEqual((started.fighters as Array<{hp:number;stamina:number;x:number;z:number}>).map(f=>[f.hp,f.stamina,f.x,f.z]),(readyState.fighters as Array<{hp:number;stamina:number;x:number;z:number}>).map(f=>[f.hp,f.stamina,f.x,f.z]));
   const fighters = started.fighters as Array<{ id: string; hp: number }>;
   assert.equal((started.fighters as Array<{ id: string; team: string }>).find((fighter) => fighter.id === started.hostId)?.team, 'red');
   const attacker = fighters.find((fighter) => fighter.id === started.hostId);
@@ -214,7 +220,7 @@ test('authoritative 1v1 accepts kick intent and validates its stamina and damage
   const guestJoined = waitForRoomState(guest, state => state.phase === 'lobby' && Array.isArray(state.fighters) && state.fighters.length === 2);
   guest.send(JSON.stringify({ type: 'join_room', roomCode: lobby.roomCode, name: 'Kick Guest' }));
   await Promise.all([joined, guestJoined]);
-  const live = waitForRoomState(host, state => state.phase === 'fighting');
+  const live = waitForRoomStateLong(host, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await live;
@@ -262,7 +268,7 @@ test('server validates sword selection and applies weapon stats to online combat
   assert.equal(rebalanced.filter((fighter) => fighter.team === 'blue').length, 1);
   assert.equal((selectedState.fighters as Array<{ id: string; weaponId?: string }>).find((fighter) => fighter.id !== selectedState.hostId)?.weaponId, 'chevalier_sword');
 
-  const startedWait = waitForRoomState(host, (state) => state.phase === 'fighting');
+  const startedWait = waitForRoomStateLong(host, (state) => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await startedWait;
@@ -294,7 +300,7 @@ test('team battle damage ignores teammates and still hits an opposing fighter', 
     players[index]!.send(JSON.stringify({ type: 'join_room', roomCode, name: `Team Fighter ${index + 1}` }));
     await Promise.all([joined, peerState]);
   }
-  const startedWait = waitForRoomState(players[0]!, (state) => state.phase === 'fighting');
+  const startedWait = waitForRoomStateLong(players[0]!, (state) => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(players[0]!, players.slice(1));
   players[0]!.send(JSON.stringify({ type: 'start_match' }));
   const started = await startedWait;
@@ -319,7 +325,7 @@ test('team battle damage ignores teammates and still hits an opposing fighter', 
   assert.ok((fighters.find((fighter) => fighter.id === enemy.id)?.hp ?? 100) < 100);
 });
 
-test('4v4 awards team points for a knockout and respawns the defeated fighter', async () => {
+test('4v4 awards team points for a knockout and respawns the defeated fighter', async (t) => {
   await startServer();
   const players = await Promise.all(Array.from({ length: 8 }, () => openSocket()));
   const created = waitForRoomState(players[0]!, (state) => Array.isArray(state.fighters) && state.fighters.length === 1);
@@ -342,10 +348,15 @@ test('4v4 awards team points for a knockout and respawns the defeated fighter', 
   assert.ok(firstTarget);
   const targetSocket = players[(current.fighters as Array<{ id: string }>).findIndex((fighter) => fighter.id === firstTarget.id)];
   assert.ok(targetSocket);
-  targetSocket.send(JSON.stringify({
+  const advance = () => targetSocket.send(JSON.stringify({
     type: 'input', moveX: 0, moveZ: 1, action: 'none', pressed: false,
     blocking: false, strongGuard: false,
   }));
+  advance();
+  // The live clients renew their held movement every 50 ms. Simulate that,
+  // rather than relying on a single packet to move indefinitely.
+  const advanceTimer = setInterval(advance, 100);
+  t.after(() => clearInterval(advanceTimer));
 
   let targetHp = firstTarget.hp;
   for (let strike = 0; strike < 9; strike++) {
@@ -370,6 +381,7 @@ test('4v4 awards team points for a knockout and respawns the defeated fighter', 
     if (target.ko) break;
   }
 
+  clearInterval(advanceTimer);
   const knockedOut = (current.fighters as Array<{ id: string; hp: number; ko: boolean; deaths: number }>).find((fighter) => fighter.id === firstTarget.id);
   const striker = (current.fighters as Array<{ id: string; kills: number }>).find((fighter) => fighter.id === hostId);
   assert.ok(knockedOut?.ko && knockedOut.deaths === 1, 'the opposing fighter should be knocked out once');
@@ -396,7 +408,7 @@ test('1v1 duel completes best-of-three rounds and ends after two round wins', as
   guest.send(JSON.stringify({ type: 'join_room', roomCode, name: 'Round Guest' }));
   await Promise.all([joined, guestJoined]);
 
-  const live = waitForRoomState(host, (state) => state.phase === 'fighting');
+  const live = waitForRoomStateLong(host, (state) => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host, [guest]);
   host.send(JSON.stringify({ type: 'start_match' }));
   const started = await live;
@@ -465,7 +477,7 @@ test('browser URL handshake transfers duel hosting to a fighter and resolves a f
   const join = 'action=join&room=' + host.state.roomCode;
   const viewer = await browserJoin(join + '&spectate=1');
   const guest = await browserJoin(join + '&name=Rival');
-  const live = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  const live = waitForRoomStateLong(guest.socket, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host.socket, [guest.socket]);
   host.socket.send(JSON.stringify({ type: 'start_match' }));
   await live;
@@ -486,7 +498,7 @@ test('Royale preserves free-for-all teams and ends when one fighter remains', as
   const join = 'action=join&room=' + host.state.roomCode;
   const a = await browserJoin(join + '&name=Alpha');
   const b = await browserJoin(join + '&name=Bravo');
-  const live = waitForRoomState(host.socket, state => state.phase === 'fighting');
+  const live = waitForRoomStateLong(host.socket, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host.socket, [a.socket, b.socket]);
   host.socket.send(JSON.stringify({ type: 'start_match' }));
   const match = await live;
@@ -532,7 +544,7 @@ test('invalid room joins preserve membership and eight-player matches transfer h
   assert.equal((lobby.fighters as unknown[]).length, 8);
   assert.equal(lobby.hostId, host.state.hostId);
 
-  const started = waitForRoomState(host.socket, state => state.phase === 'fighting');
+  const started = waitForRoomStateLong(host.socket, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host.socket, peers);
   host.socket.send(JSON.stringify({ type: 'start_match' }));
   const live = await started;
@@ -584,7 +596,7 @@ test('interrupted fighters reclaim their authoritative identity with a rotating 
   const identity = await joinedHost;
   assert.match(String(identity.resumeToken), /^[0-9a-f]{64}$/);
   const guest = await browserJoin('action=join&room=' + identity.roomCode + '&name=Opponent');
-  const started = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  const started = waitForRoomStateLong(guest.socket, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   await readyGuests(host, [guest.socket]);
   host.send(JSON.stringify({ type: 'start_match' }));
   await started;
@@ -593,7 +605,7 @@ test('interrupted fighters reclaim their authoritative identity with a rotating 
     .some(f => f.id === identity.selfId && Math.abs(f.x) > 0.2));
   host.send(JSON.stringify({ type: 'input', moveX: 1, moveZ: 0, action: 'none', pressed: false }));
   await moved;
-  const stillFighting = waitForRoomState(guest.socket, state => state.phase === 'fighting');
+  const stillFighting = waitForRoomStateLong(guest.socket, state => state.phase === 'fighting' && Number(state.countdown ?? 0) === 0, 8_000);
   host.terminate();
   await stillFighting;
   const url = 'ws://127.0.0.1:' + serverPort + '/ws/arena?action=join&room=' + identity.roomCode;

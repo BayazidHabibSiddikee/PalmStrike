@@ -139,3 +139,42 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [ ] Deploy current Worker source and rerun `node scripts/check-deployed-worker.mjs` (current deployed endpoint lacks voice health fields).
 - [x] Add a local Worker health-route contract test for voice configuration fields.
 - [x] Scan the Bun lockfile for known dependency vulnerabilities.
+
+- [x] Tune approach, wind-up steps and planting against stationary and moving simulated opponents.
+- [ ] Verify rendered contact with VRM and procedural rigs. Reconcile local stamina and gesture commits before release.
+
+- [x] Add optional local landscapes and align hand combat strike caps across browser, Node and Worker.
+- [x] Provide a single Workers Free package with reviewed static assets and SQLite rooms.
+- [ ] Verify the deployed HTTPS URL with two devices and monitor daily usage.
+
+- [x] Preserve full duel facing angles and cover player damage in the staged browser smoke test.
+
+- [x] Anonymous guest duel discovery and in-fight preset chat on Cloudflare.
+- [ ] Consent-only one-way reveal for anonymous and custom duels at USD 0.60 per viewer. Keep disabled pending provider eligibility, age checks, revocable consent, checkout verification and refund handling.
+
+- [x] Add opt-in opponent-only video for two fighters on Cloudflare and automated two-browser coverage.
+- [ ] Evaluate two physical devices under network loss. Standalone USD 0.60 is below the Paddle USD minimum. Do not enable payments.
+
+- [x] Clarify control guide and provide unranked hard bot after 15 seconds without a second anonymous fighter.
+
+- [x] Add anonymous opening countdown and label Riven as AI.
+
+- [x] Make anonymous 1v1 the primary action and pair concurrent searches server-side.
+
+## December 28 gameplay and rendering polish
+- [x] Smooth local and authoritative footwork with time-based analytic acceleration and turning; retain separate knockback and collision.
+- [x] Give Riven longer decision intervals and attack recovery windows; slightly reduce local AI prediction and combo frequency.
+- [x] Add deterministic metallic flake, crack and roughness maps, warmer sand, detailed canyon rocks, ripple shimmer, and scalable lit dust.
+- [x] Add confirmed palm steering with hysteresis, outward palm dodge, cross-guard confirmation, and immediate camera-loss release.
+- [ ] Verify these visual changes on a WebGL-capable browser, measure sustained hardware FPS, and validate webcam gestures and two-device matches physically.
+
+- [x] Expire stale authoritative movement/guard input after 500 ms and neutralize online input while settings are open or the page is hidden.
+- [x] Provide an opt-in, three-minute local device diagnostic report covering update cadence, WebGL submissions, hand detection, input actions, and authoritative duel outcomes.
+- [ ] Collect reports from two physical devices in the same anonymous duel; validate gestures, hand loss/recovery, spacing, sustained FPS and counterattack opportunities. Browser timing is not display-present FPS.
+- [x] Improve held-two-finger kick robustness, add duel fighter labels, and add consented voice-only relay for 1v1 where SFU secrets are unavailable.
+- [ ] Validate actual webcam kicks, both devices' identity labels, and bidirectional media on physical devices; measure Free-plan load before wider rollout.
+- [x] Simplify the Strike entry screen and anonymous search UI without removing advanced local and room modes.
+- [ ] Validate first-screen layout on physical phones and measure onboarding drop-off; verify camera/keyboard permission flow and matchmaking after the simplified landing change.
+
+- [x] Reduce the first screen to a single prominent Find opponent button and compact secondary links; show a central 3–2–1 start countdown for local fights and authoritative 1v1.
+- [ ] Verify the updated first screen and countdown in CI and on two physical devices, then deploy the verified commit.

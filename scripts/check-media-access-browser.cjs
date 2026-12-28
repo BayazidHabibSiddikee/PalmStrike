@@ -27,7 +27,7 @@ const assert = require('node:assert/strict');
       contentType: 'text/html',
       body: '<!doctype html><iframe src="' + base.pathname + '" allow="camera \'none\'; microphone \'none\'" style="width:100vw;height:95vh"></iframe>',
     }));
-    await page.goto(parent.href);
+    await page.goto(parent.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
     const frame = page.frameLocator('iframe');
     await frame.locator('#ps-title-cam').click({ timeout: 90000 });
     await frame.locator('#ps-camera-error').getByText('permissions policy', { exact: false }).waitFor({ timeout: 30000 });

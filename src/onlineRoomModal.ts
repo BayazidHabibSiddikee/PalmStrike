@@ -21,6 +21,7 @@ export interface OnlineRoomCallbacks {
   onRotateOnlineChallenger: () => void;
   onDisconnectOnline: () => void;
   // Authoritative Room Server callbacks (1v1, 4v4 Team Battle, Battle Royale, Spectators)
+  onAnonymousDuel: (roomCode?: string) => void;
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
@@ -45,7 +46,7 @@ export class OnlineRoomModal {
   private open = false;
   private archTab: 'server' | 'p2p' = 'server';
   private p2pMode: 'host' | 'join' = 'host';
-  private selectedServerMode: ServerRoomMode = '4v4';
+  private selectedServerMode: ServerRoomMode = '1v1';
   private selectedGamePack: GamePackId = 'hand_combat';
   private cachedRooms: AuthRoomSummary[] = [];
 
@@ -107,28 +108,39 @@ export class OnlineRoomModal {
       <div class="ps-studio-card" role="dialog" aria-modal="true" aria-label="Online Arena Rooms">
         <div class="ps-studio-head">
           <div>
-            <h2 class="ps-studio-title">Multiplayer Arena &middot; 8 Fighters at Once</h2>
-            <p class="ps-studio-sub">Server rooms support up to 8 active fighters. Create 4v4 for group play, or choose 1v1 / Battle Royale. Join before a match starts to fight; late arrivals spectate.</p>
+            <h2 class="ps-studio-title">Play online</h2>
+            <p class="ps-studio-sub">Find a rival or create a room code to share with friends.</p>
           </div>
           <button class="ps-tut-close" id="ps-net-close">Close</button>
         </div>
 
-        <div class="ps-net-input-row">
+        <div class="ps-net-input-row" id="ps-room-name-row">
           <input class="ps-net-name-input" id="ps-net-name" maxlength="18" placeholder="Your fighter name" value="Fighter" />
           <span class="ps-net-pill" id="ps-net-pill">IDLE</span>
         </div>
 
-        <div class="ps-vrm-actions" style="margin-bottom:12px;">
-          <button class="ps-btn-primary" id="ps-arch-server">Authoritative Room Server</button>
+        <div class="ps-vrm-actions" hidden style="display:none">
+          <button class="ps-btn-primary" id="ps-arch-server">Room server</button>
           <button class="ps-btn-secondary" id="ps-arch-p2p">Direct P2P (WebRTC)</button>
         </div>
 
         <!-- SERVER-AUTHORITATIVE MULTI-ROOM PANEL -->
         <div id="ps-srv-section">
+          <details id="ps-room-privacy" style="margin-bottom:10px">
+            <summary style="cursor:pointer">Room privacy · Video is opt-in</summary>
+            <p>Gesture tracking runs on your device. Joining a room or granting camera access for controls does not share video. During 1v1 fights, both players must agree to share live video. Your opponent can see and record you even with a guest name. The server relays low-resolution images and optional audio without saving them. Video is not end-to-end encrypted. Mic starts off. Stop ends sharing for both players.</p>
+            <p>Find Anonymous 1v1 assigns a temporary guest name and ID. Custom rooms use your fighter name. Room codes, game modes and player counts can appear publicly. The server processes gameplay and connection data and stores match results and leaderboard statistics. Guest play does not hide your network address from the service.</p>
+            <p>Quick chat sends preset messages to your 1v1 opponent. Voice requires a separate microphone action where available. Other people can record what you share. Avoid sharing personal details.</p>
+          </details>
+          <div id="ps-duel-search">
+            <button type="button" class="ps-btn-primary" id="ps-find-duel">Find opponent</button>
+            <p class="ps-vrm-meta">A real player first. If nobody joins in 15 seconds, play an unranked AI match.</p>
+          </div>
+          <div id="ps-custom-options">
           <div class="ps-srv-config-row">
             <div class="ps-srv-mode-group">
-              <button class="ps-cal-preset-btn" data-srv-mode="1v1">1v1 Duel</button>
-              <button class="ps-cal-preset-btn active" data-srv-mode="4v4">4v4 Team Battle</button>
+              <button class="ps-cal-preset-btn active" data-srv-mode="1v1">1v1 Duel</button>
+              <button class="ps-cal-preset-btn" data-srv-mode="4v4">4v4 Team Battle</button>
               <button class="ps-cal-preset-btn" data-srv-mode="royale">Battle Royale</button>
             </div>
             <select class="ps-srv-select" id="ps-srv-pack" aria-label="Game Pack"></select>
@@ -146,11 +158,16 @@ export class OnlineRoomModal {
           </div>
 
           <div class="ps-srv-dir" id="ps-srv-dir"></div>
-          <div class="ps-panel-label-row" style="margin-top:12px;"><span>COMMUNITY LEADERBOARD</span></div>
+          <details class="ps-control-card"><summary>Leaderboard</summary>
           <div class="ps-srv-dir" id="ps-srv-leaderboard">
             <span class="ps-vrm-meta">Finish a server match to appear here.</span>
-          </div>
+          </div></details>
 
+          </div>
+          <div id="ps-search-status" class="hidden" role="status">
+            <strong>Finding a rival…</strong>
+            <p>Keep this screen open. Your match starts automatically.</p>
+          </div>
           <div class="ps-net-roster-wrap hidden" id="ps-srv-active">
             <div class="ps-ros-label-row">
               <div>
@@ -324,6 +341,8 @@ export class OnlineRoomModal {
     this.srvJoinCodeEl.addEventListener('input', () => {
       this.srvJoinCodeEl.value = normalizeRoomCode(this.srvJoinCodeEl.value);
     });
+    const find = this.el.querySelector<HTMLButtonElement>('#ps-find-duel')!;
+    find.onclick = () => this.callbacks.onAnonymousDuel();
     this.srvCreateBtn.addEventListener('click', () => {
       this.callbacks.onSetLocalName(this.nameInputEl.value);
       this.callbacks.onServerCreateRoom(this.selectedServerMode, this.selectedGamePack);
@@ -501,11 +520,12 @@ export class OnlineRoomModal {
   private renderRoomDirectory(): void {
     if (!this.open || this.archTab !== 'server') return;
     if (this.cachedRooms.length === 0) {
-      this.srvRoomDirEl.innerHTML = `<span class="ps-vrm-meta">No active rooms yet — click Create Independent Room to launch one.</span>`;
+      this.srvRoomDirEl.innerHTML = `<span class="ps-vrm-meta">No active rooms yet — click Create Room to launch one.</span>`;
       return;
     }
     this.srvRoomDirEl.innerHTML = '';
     for (const r of this.cachedRooms) {
+      if (r.anonymous && (r.phase !== 'lobby' || r.players !== 1)) continue;
       const row = document.createElement('div');
       row.className = 'ps-net-roster-row';
       row.innerHTML = `
@@ -520,8 +540,10 @@ export class OnlineRoomModal {
       `;
       row.querySelector('[data-join]')!.addEventListener('click', () => {
         this.callbacks.onSetLocalName(this.nameInputEl.value);
-        this.callbacks.onServerJoinRoom(r.code, false);
+        if (r.anonymous) this.callbacks.onAnonymousDuel(r.code);
+        else this.callbacks.onServerJoinRoom(r.code, false);
       });
+      if (r.anonymous) row.querySelector('[data-watch]')!.classList.add('hidden');
       row.querySelector('[data-watch]')!.addEventListener('click', () => {
         this.callbacks.onSetLocalName(this.nameInputEl.value);
         this.callbacks.onServerJoinRoom(r.code, true);
@@ -603,6 +625,14 @@ export class OnlineRoomModal {
         : (srv?.status || 'idle').toUpperCase();
       this.statusPillEl.className = `ps-net-pill${srvConnected ? ' connected' : srv?.status === 'error' ? ' error' : ''}`;
 
+      this.el.querySelector('#ps-duel-search')!.classList.toggle('hidden', srvConnected || srv?.status === 'connecting');
+      const searching = !!srv?.anonymous && srvConnected && srv.phase === 'lobby';
+      this.el.querySelector('#ps-search-status')!.classList.toggle('hidden', !searching);
+      const busy = searching || srv?.status === 'connecting';
+      this.el.querySelector('#ps-custom-options')!.classList.toggle('hidden', busy);
+      this.el.querySelector('#ps-room-name-row')!.classList.toggle('hidden', busy);
+      this.el.querySelector('#ps-room-privacy')!.classList.toggle('hidden', busy);
+      this.el.querySelector('#ps-srv-leave')!.textContent = searching ? 'Cancel search' : 'Leave Room';
       this.srvActiveBoxEl.classList.toggle('hidden', !srvConnected);
       this.srvErrEl.textContent = srv?.error || '';
       this.srvErrEl.classList.toggle('hidden', !srv?.error);

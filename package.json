@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build:free": "node scripts/build-free.mjs",
+    "preview:free": "npm run build:free && npx --yes wrangler@4 dev --config wrangler.free.jsonc",
+    "deploy:free": "npm run build:free && npx --yes wrangler@4 deploy --config wrangler.free.jsonc",
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "NODE_ENV=production tsx server.ts",

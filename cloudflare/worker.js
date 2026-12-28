@@ -165,6 +165,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     roundTimer: mode === "1v1" ? 99 : 120,
     roundNumber: 1,
     roundTransitionTimer: 0,
+    countdown: 0,
     roundDraw: false,
     redScore: 0,
     blueScore: 0,
@@ -278,6 +279,7 @@ function makeFighter(conn, team) {
     deaths: 0,
     inputX: 0,
     inputZ: 0,
+    inputExpiresAt: 0,
     vx: 0,
     vz: 0,
   };
@@ -304,8 +306,11 @@ function resetFighter(fighter) {
   fighter.deaths = 0;
   fighter.inputX = 0;
   fighter.inputZ = 0;
+  fighter.inputExpiresAt = 0;
   fighter.vx = 0;
   fighter.vz = 0;
+  fighter.walkX = fighter.walkZ = 0;
+  fighter.think = fighter.attackPause = 0;
 }
 function pushEvent(room, event) {
   room.events.push({ ...event, id: room.nextEventId++, ttl: 1.5 });
@@ -319,6 +324,7 @@ function roomSummary(room) {
     mode: room.mode,
     gamePack: room.gamePack,
     players: room.fighters.size,
+    anonymous: !!room.anonymous,
     maxPlayers: maxFighters(room.mode),
     spectators,
     phase: room.phase,
@@ -326,6 +332,9 @@ function roomSummary(room) {
 }
 function serializeRoom(room) {
   return {
+    anonymous: !!room.anonymous,
+    botAt: room.botAt,
+    countdown: room.countdown || 0,
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -359,6 +368,7 @@ function restoreRoom(data) {
     rematchVotes: new Set(data.rematchVotes || []),
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
+    countdown: Number.isFinite(data.countdown) ? Math.max(0, Math.min(3, data.countdown)) : 0,
     roundDraw: data.roundDraw === true,
     matchId: data.matchId || "",
     matchStartedAt: data.matchStartedAt || 0,
@@ -366,6 +376,7 @@ function restoreRoom(data) {
     // Migrate rooms persisted before knockback velocity was introduced.
     fighters: new Map((data.fighters || []).map((fighter) => [fighter.id, {
       ...fighter,
+      inputX: 0, inputZ: 0, blocking: false, strongGuard: false, inputExpiresAt: 0,
       stamina: Number.isFinite(fighter.stamina) ? Math.max(0, Math.min(100, fighter.stamina)) : 100,
       exhausted: fighter.exhausted === true,
       vx: Number.isFinite(fighter.vx) ? fighter.vx : 0,
@@ -376,11 +387,60 @@ function restoreRoom(data) {
     events: Array.isArray(data.events) ? data.events : [],
   };
 }
+// Never serialize calls, consent or media. Bind grants to the original sockets.
+function endVideo(room) {
+  const call = room?.videoCall;
+  if (!call) return;
+  delete room.videoCall;
+  for (const ws of call.sockets) {
+    try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"duel_video", op:"stop", id:call.id})); } catch {}
+  }
+}
+function videoMessage(room, conn, msg) {
+  const seats = [...room.clients.values()].filter(c => !c.spectator && room.fighters.has(c.id));
+  const other = seats.find(c => c.id !== conn.id);
+  if (room.mode !== "1v1" || room.phase !== "fighting" || seats.length !== 2 ||
+      !seats.some(c => c.ws === conn.ws && c.id === conn.id) || !other) return;
+  const now = Date.now();
+  const call = room.videoCall;
+  const send = (ws, fields) => ws.send(JSON.stringify({type:"duel_video", ...fields}));
+  if (msg.op === "request" && !call) {
+    if (now < (room.nextVideoInvite || 0)) return;
+    room.nextVideoInvite = now + 15000;
+    const id = crypto.randomUUID();
+    const mode = msg.mode === "voice" ? "voice" : "video";
+    room.videoCall = {id, mode, sockets:[conn.ws,other.ws], expires:now+20000, last:new Map()};
+    send(conn.ws,{op:"waiting",id,mode});
+    send(other.ws,{op:"invite",id,mode});
+    return;
+  }
+  if (!call || call.id !== msg.id || !call.sockets.includes(conn.ws)) return;
+  if (msg.op === "stop" || call.expires < now || !call.sockets.includes(other.ws)) return endVideo(room);
+  if (msg.op === "accept" && !call.live && conn.ws === call.sockets[1]) {
+    call.live = true;
+    call.expires = now + 180000;
+    for (const ws of call.sockets) send(ws,{op:"live",id:call.id,mode:call.mode});
+    return;
+  }
+  if (!call.live || typeof msg.data !== "string") return;
+  const audio = msg.op === "audio";
+  if (!audio && (msg.op !== "frame" || call.mode === "voice")) return;
+  const key = conn.id + msg.op;
+  if (now - (call.last.get(key) || 0) < (audio ? 50 : 110)) return;
+  if (msg.data.length > (audio ? 4096 : 14000) || !/^[a-zA-Z0-9+/]+={0,2}$/.test(msg.data) ||
+      (!audio && !msg.data.startsWith("/9j/"))) return;
+  call.last.set(key,now);
+  send(other.ws,{op:msg.op,id:call.id,data:msg.data});
+}
 function broadcastRoom(room) {
+  if (room.videoCall && (room.phase !== "fighting" || room.videoCall.expires < Date.now() ||
+      room.videoCall.sockets.some(ws => ws.readyState !== WebSocket.OPEN))) endVideo(room);
   let spectators = 0;
   for (const conn of room.clients.values()) if (conn.spectator) spectators++;
   const payload = JSON.stringify({
     type: "room_state",
+    anonymous: !!room.anonymous,
+    countdown: Math.ceil(room.countdown || 0),
     roomCode: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -516,12 +576,75 @@ function resolveHit(room, attacker, pack) {
     }
   }
 }
-function stepRoom(room, dt) {
+function applyFighterInput(room, fighter, msg) {
+      const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
+      const moveZ = typeof msg.moveZ === "number" && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
+      fighter.inputX = Math.max(-1, Math.min(1, moveX));
+      fighter.inputZ = Math.max(-1, Math.min(1, moveZ));
+      const nextBlock = msg.blocking === true;
+      const nextGuard = msg.strongGuard === true;
+      if ((nextBlock || nextGuard) && (fighter.stamina <= 0 || fighter.exhausted)) { fighter.blocking = false; fighter.strongGuard = false; }
+      else {
+        if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
+        fighter.blocking = nextBlock;
+        fighter.strongGuard = nextGuard;
+      }
+      const action = typeof msg.action === "string" ? msg.action : "none";
+      if (msg.pressed === true && action !== "none" && action !== "block" &&
+        action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
+        const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
+        if (!spec) return;
+        if (action === "special" && fighter.chi < 100) return;
+        const staminaCost = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 }[action] || 0;
+        if (fighter.exhausted || fighter.stamina < staminaCost) return;
+        fighter.stamina = Math.max(0, fighter.stamina - staminaCost);
+        if (fighter.stamina <= 0) fighter.exhausted = true;
+        if (action === "special") fighter.chi = 0;
+        const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
+        fighter.move = action;
+        fighter.moveTimer = 0;
+        fighter.moveDur = spec.dur / (pack.speed * (usesSoulsucker(room, fighter) ? 0.9 / 0.96 : 1));
+        fighter.hitDone = false;
+        if (action === "dodge_left" || action === "dodge_right") fighter.dodgeTimer = 0.34;
+      }
+}
+
+// The bot sees current actions and distance, and obeys the same recovery and stamina rules.
+function driveBot(room, dt) {
+  const bot = room.fighters.get("bot-hard");
+  const human = room.fighters.get(room.hostId);
+  if (!bot || !human || bot.ko || human.ko || !room.clients.has(human.id)) return;
+  bot.attackPause = Math.max(0, (bot.attackPause || 0) - dt);
+  bot.think = (bot.think || 0) - dt;
+  if (bot.think > 0) return;
+  bot.think = 0.21 + Math.random() * 0.09;
+  const gap = Math.hypot(bot.x-human.x, bot.z-human.z);
+  const threat = human.move !== "none" && !human.hitDone && gap < 1.95;
+  const tired = bot.exhausted || bot.stamina < 14;
+  const guard = !tired && threat && bot.move === "none" && Math.random() < 0.57;
+  const punish = human.hitstunTimer > 0 || human.exhausted || human.hitDone && human.move !== "none";
+  let action = "none";
+  if (!guard && !tired && gap < 1.72 && bot.move === "none" && bot.attackPause <= 0) {
+    if (bot.chi >= 100 && gap < 1.5) action = "special";
+    else if (gap > 1.44) action = "kick";
+    else if ((human.blocking || punish) && bot.stamina >= 26) action = "heavy_strike";
+    else action = Math.random() < 0.5 ? "left_punch" : "right_punch";
+  }
+  if (action !== "none") bot.attackPause = 0.72 + Math.random() * 0.24;
+  applyFighterInput(room,bot,{action,pressed:true,blocking:guard,
+    moveZ:tired ? (gap < 2.35 ? -0.85 : 0) : gap > 1.34 ? 1 : 0,
+    moveX:gap > 1.9 ? Math.sin(room.roundTimer*3)*0.32 : 0});
+}
+function stepRoom(room, dt, now = Date.now()) {
   for (let index = room.events.length - 1; index >= 0; index--) {
     room.events[index].ttl -= dt;
     if (room.events[index].ttl <= 0) room.events.splice(index, 1);
   }
   if (room.phase !== "fighting") return;
+  if (room.countdown > 0) {
+    room.countdown = Math.max(0, Math.round((room.countdown - dt) * 1000) / 1000);
+    return;
+  }
   if (room.mode === "1v1" && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
     if (room.roundTransitionTimer > 0) return;
@@ -546,9 +669,16 @@ function stepRoom(room, dt) {
     return;
   }
   room.roundTimer = Math.max(0, room.roundTimer - dt);
+  driveBot(room, dt);
   const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
   const fighters = Array.from(room.fighters.values());
   for (const fighter of fighters) {
+    // Human input is a renewable lease, not persistent intent.
+    if (fighter.inputExpiresAt > 0 && now >= fighter.inputExpiresAt) {
+      fighter.inputX = fighter.inputZ = 0;
+      fighter.blocking = fighter.strongGuard = false;
+      fighter.inputExpiresAt = 0;
+    }
     fighter.parryTimer = Math.max(0, fighter.parryTimer - dt);
     fighter.dodgeTimer = Math.max(0, fighter.dodgeTimer - dt);
     fighter.hitstunTimer = Math.max(0, fighter.hitstunTimer - dt);
@@ -586,6 +716,7 @@ function stepRoom(room, dt) {
           fighter.hitstunTimer = 0;
           fighter.inputX = 0;
           fighter.inputZ = 0;
+          fighter.walkX = fighter.walkZ = 0;
           fighter.vx = 0;
           fighter.vz = 0;
         }
@@ -605,24 +736,26 @@ function stepRoom(room, dt) {
         nearest = other;
       }
     }
-    if (nearest) fighter.yaw = Math.atan2(nearest.x - fighter.x, nearest.z - fighter.z);
+    if (nearest) {
+      const aim = Math.atan2(nearest.x - fighter.x, nearest.z - fighter.z);
+      const delta = Math.atan2(Math.sin(aim - fighter.yaw), Math.cos(aim - fighter.yaw));
+      fighter.yaw += delta * -Math.expm1(-24 * dt);
+    }
     const speed = fighter.hitstunTimer > 0 ? 0 :
       fighter.move !== "none" || fighter.blocking || fighter.strongGuard ? 0.9 : 3.1 * pack.speed;
-    if (speed > 0 && (fighter.inputX !== 0 || fighter.inputZ !== 0)) {
-      // Normalize diagonal input so it cannot move faster than straight input.
-      let inputX = fighter.inputX;
-      let inputZ = fighter.inputZ;
-      const inputMagnitude = Math.hypot(inputX, inputZ);
-      if (inputMagnitude > 1) {
-        inputX /= inputMagnitude;
-        inputZ /= inputMagnitude;
-      }
-      const forwardX = Math.sin(fighter.yaw);
-      const forwardZ = Math.cos(fighter.yaw);
-      const rightX = -forwardZ;
-      const rightZ = forwardX;
-      fighter.x += (forwardX * inputZ + rightX * inputX) * speed * dt;
-      fighter.z += (forwardZ * inputZ + rightZ * inputX) * speed * dt;
+    const mag = Math.max(1, Math.hypot(fighter.inputX, fighter.inputZ));
+    const ix = fighter.inputX / mag, iz = fighter.inputZ / mag;
+    const fx = Math.sin(fighter.yaw), fz = Math.cos(fighter.yaw);
+    const tx = (fx * iz - fz * ix) * speed, tz = (fz * iz + fx * ix) * speed;
+    if (fighter.hitstunTimer > 0) {
+      fighter.walkX = fighter.walkZ = 0;
+    } else {
+      const vx = fighter.walkX || 0, vz = fighter.walkZ || 0;
+      const blend = -Math.expm1(-18 * dt), travel = blend / 18;
+      fighter.x += tx * dt + (vx - tx) * travel;
+      fighter.z += tz * dt + (vz - tz) * travel;
+      fighter.walkX = vx + (tx - vx) * blend;
+      fighter.walkZ = vz + (tz - vz) * blend;
     }
     clampToRing(fighter);
     if (fighter.move !== "none") {
@@ -730,6 +863,7 @@ export class RoomHub extends DurableObject {
     this.lastPersistAt = 0;
     this.ready = ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_state (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS duel_queue (slot INTEGER PRIMARY KEY, code TEXT, expires INTEGER)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_directory (code TEXT PRIMARY KEY, mode TEXT NOT NULL, game_pack TEXT NOT NULL, players INTEGER NOT NULL, max_players INTEGER NOT NULL, spectators INTEGER NOT NULL, phase TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS ps_match_history (match_id TEXT PRIMARY KEY, room_code TEXT NOT NULL, mode TEXT NOT NULL, game_pack TEXT NOT NULL, winner_team TEXT NOT NULL, duration_seconds INTEGER NOT NULL, ended_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS ps_player_stats (player_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, matches INTEGER NOT NULL DEFAULT 0, kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)");
@@ -771,7 +905,7 @@ export class RoomHub extends DurableObject {
     }
 
     for (const id of this.room.fighters.keys()) {
-      if (!live.has(id) && !this.room.reservations.has(id)) {
+      if (id !== "bot-hard" && !live.has(id) && !this.room.reservations.has(id)) {
         this.room.fighters.delete(id);
         this.room.rematchVotes.delete(id);
       }
@@ -809,7 +943,11 @@ export class RoomHub extends DurableObject {
     }
     await this.restoreLiveConnections();
 
-    const action = url.searchParams.get("action");
+    const intent = url.searchParams.get("action");
+    // Either socket can arrive first, even when the directory assigned them in order.
+    const action = intent === "pair" ? (this.room?.clients.size ? "join" : "create") : intent;
+    if (intent === "pair" && this.room?.clients.size && !this.room.anonymous)
+      return json({ error: "Room unavailable" }, 409);
     const requestedCode = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     const mode = validMode(url.searchParams.get("mode")) ? url.searchParams.get("mode") : "4v4";
     const gamePack = validPack(url.searchParams.get("gamePack")) ? url.searchParams.get("gamePack") : "hand_combat";
@@ -836,6 +974,7 @@ export class RoomHub extends DurableObject {
         return json({ error: "Room code collision. Please create the room again." }, 409);
       }
       this.room = makeRoom(code, mode, gamePack, "");
+      this.room.anonymous = mode === "1v1" && url.searchParams.get("anonymous") === "1";
     } else if (!this.room || this.room.code !== code) {
       return json({ error: "Room " + (code || "?") + " not found." }, 404);
     }
@@ -851,6 +990,8 @@ export class RoomHub extends DurableObject {
     const previous = reservation?.conn || active;
     if (resume && !previous) return json({ error: "Reconnect window expired." }, 403);
 
+    if (this.room.anonymous && !previous && (spectate || this.room.phase !== "lobby" || this.room.fighters.size >= 2))
+      return json({ error: "Duel unavailable. Search again." }, 409);
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -858,8 +999,8 @@ export class RoomHub extends DurableObject {
       id: previous ? previous.id : "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       ws: server,
       spectator: false,
-      playerId: previous ? previous.playerId : playerId,
-      name: previous ? previous.name : name,
+      playerId: previous ? previous.playerId : this.room.anonymous ? crypto.randomUUID() : playerId,
+      name: previous ? previous.name : this.room.anonymous ? "Guest " + crypto.randomUUID().slice(0, 6) : name,
       styleId: previous ? previous.styleId : styleId,
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
@@ -871,6 +1012,7 @@ export class RoomHub extends DurableObject {
     const full = room.fighters.size >= maxFighters(room.mode);
     conn.spectator = !previous && (spectate || full || room.phase === "fighting");
     if (previous) {
+      endVideo(room);
       room.reservations.delete(conn.id);
       room.clients.delete(conn.id);
       if (active) {
@@ -880,6 +1022,7 @@ export class RoomHub extends DurableObject {
       const fighter = room.fighters.get(conn.id);
       fighter.inputX = 0;
       fighter.inputZ = 0;
+      fighter.walkX = fighter.walkZ = 0;
       fighter.blocking = false;
       fighter.strongGuard = false;
       fighter.hitDone = true;
@@ -899,6 +1042,9 @@ export class RoomHub extends DurableObject {
     }
     if (!room.hostId) room.hostId = conn.id;
 
+    if (room.anonymous && action === "create") {
+      room.botAt = Date.now() + 15000;
+    }
     server.send(JSON.stringify({
       type: "joined",
       selfId: conn.id,
@@ -907,6 +1053,8 @@ export class RoomHub extends DurableObject {
       voiceToken: conn.voiceToken,
       resumeToken: conn.spectator ? "" : conn.resumeToken,
     }));
+    if (room.anonymous && room.phase === "lobby" && room.fighters.size === 2)
+      this.startRoomMatch(room);
     broadcastRoom(room);
     await this.persistRoom();
     await this.updateDirectory();
@@ -924,7 +1072,7 @@ export class RoomHub extends DurableObject {
       return;
     }
     const conn = attachment && this.room?.clients.get(attachment.id);
-    if (!conn) return;
+    if (!conn || conn.ws !== ws) return;
     const raw = typeof message === "string"
       ? message
       : message instanceof ArrayBuffer
@@ -1176,10 +1324,24 @@ export class RoomHub extends DurableObject {
   }
 
   async directoryFetch(request, url) {
+    if (url.pathname === "/_directory/pair" && request.method === "POST") {
+      // Synchronous SQL in the singleton directory keeps concurrent searches atomic.
+      const sql = this.ctx.storage.sql;
+      const now = Date.now();
+      const waiting = sql.exec("SELECT code FROM duel_queue WHERE slot = 1 AND expires > ?", now).toArray()[0];
+      if (waiting) {
+        sql.exec("DELETE FROM duel_queue WHERE slot = 1");
+        return json({ code: waiting.code });
+      }
+      const code = makeCode();
+      sql.exec("INSERT OR REPLACE INTO duel_queue VALUES (1, ?, ?)", code, now + 15000);
+      return json({ code });
+    }
     if (url.pathname === "/_directory/list" && request.method === "GET") {
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE updated_at < ?", Date.now() - 2 * 60 * 60 * 1000);
       const rows = this.ctx.storage.sql.exec("SELECT code, mode, game_pack AS gamePack, players, max_players AS maxPlayers, spectators, phase FROM room_directory ORDER BY updated_at DESC LIMIT 100").toArray();
-      return json({ rooms: rows });
+      return json({ rooms: rows.map(row => row.mode === "anonymous"
+        ? { ...row, mode: "1v1", anonymous: true } : row) });
     }
     if (url.pathname === "/_directory/leaderboard" && request.method === "GET") {
       const requested = Number(url.searchParams.get("limit") || 10);
@@ -1229,14 +1391,17 @@ export class RoomHub extends DurableObject {
     }
     if (url.pathname === "/_directory/upsert" && request.method === "POST") {
       const summary = await request.json();
+      if (summary.players >= 2 || summary.phase !== "lobby")
+        this.ctx.storage.sql.exec("DELETE FROM duel_queue WHERE code = ?", summary.code);
       this.ctx.storage.sql.exec(
         "INSERT INTO room_directory (code, mode, game_pack, players, max_players, spectators, phase, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO UPDATE SET mode=excluded.mode, game_pack=excluded.game_pack, players=excluded.players, max_players=excluded.max_players, spectators=excluded.spectators, phase=excluded.phase, updated_at=excluded.updated_at",
-        summary.code, summary.mode, summary.gamePack, summary.players, summary.maxPlayers, summary.spectators, summary.phase, Date.now(),
+        summary.code, summary.anonymous ? "anonymous" : summary.mode, summary.gamePack, summary.players, summary.maxPlayers, summary.spectators, summary.phase, Date.now(),
       );
       return json({ ok: true });
     }
     if (url.pathname === "/_directory/delete" && request.method === "POST") {
       const body = await request.json();
+      this.ctx.storage.sql.exec("DELETE FROM duel_queue WHERE code = ?", String(body.code || ""));
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE code = ?", String(body.code || ""));
       return json({ ok: true });
     }
@@ -1297,8 +1462,10 @@ export class RoomHub extends DurableObject {
       await this.detachClient(conn);
       return;
     }
+    endVideo(room);
     fighter.inputX = 0;
     fighter.inputZ = 0;
+      fighter.walkX = fighter.walkZ = 0;
     fighter.blocking = false;
     fighter.strongGuard = false;
     // Suppress pending hits without resetting recovery or attack cooldowns.
@@ -1328,6 +1495,7 @@ export class RoomHub extends DurableObject {
   async detachClient(conn) {
     const room = this.room;
     if (!room || (!room.clients.has(conn.id) && !room.reservations.has(conn.id))) return;
+    if (!conn.spectator) endVideo(room);
     this.ctx.waitUntil(this.discardVoiceSessions(conn));
     room.clients.delete(conn.id);
     room.reservations.delete(conn.id);
@@ -1375,6 +1543,17 @@ export class RoomHub extends DurableObject {
     }
   }
 
+  async fillEmptyDuel(room) {
+    if (this.room !== room || !room.anonymous || room.mode !== "1v1" || room.phase !== "lobby" ||
+        room.fighters.size !== 1 || !room.clients.has(room.hostId) || !room.fighters.has(room.hostId)) return;
+    const bot = makeFighter({id:"bot-hard",name:"Riven",playerId:crypto.randomUUID(),styleId:"boxing"},pickTeam(room));
+    room.fighters.set(bot.id,bot);
+    this.startRoomMatch(room);
+    broadcastRoom(room);
+    await this.persistRoom();
+    await this.updateDirectory();
+  }
+
   startRoomMatch(room) {
     if (room.mode === "4v4") {
       const red = [...room.fighters.values()].filter(f => f.team === "red").length;
@@ -1382,6 +1561,7 @@ export class RoomHub extends DurableObject {
     }
     room.rematchVotes.clear();
     room.phase = "fighting";
+    room.countdown = room.mode === "1v1" ? 3 : 0;
     room.redScore = 0;
     room.blueScore = 0;
     room.roundNumber = 1;
@@ -1421,12 +1601,27 @@ export class RoomHub extends DurableObject {
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "ping") {
       conn.ws.send(JSON.stringify({ type: "pong", ts: msg.ts }));
+      if (this.room?.anonymous && this.room.phase === "lobby" && Date.now() >= this.room.botAt)
+        await this.fillEmptyDuel(this.room);
       return;
     }
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
 
-    if (msg.type === "room_config" && conn.id === room.hostId && room.phase === "lobby") {
+    if (msg.type === "duel_video") return videoMessage(room, conn, msg);
+    if (msg.type === "quick_chat") {
+      if (room.phase !== "fighting" || room.mode !== "1v1" || conn.spectator ||
+          !room.fighters.has(conn.id) || !["Nice hit!", "Good luck!", "Well played!", "Rematch?"].includes(msg.text)) return;
+      const now = Date.now();
+      if (now - (conn.lastChatAt ?? 0) < 2000) return;
+      conn.lastChatAt = now;
+      for (const other of room.clients.values()) {
+        if (other.id !== conn.id && !other.spectator && room.fighters.has(other.id) && other.ws.readyState === WebSocket.OPEN)
+          other.ws.send(JSON.stringify({ type: "quick_chat", text: msg.text }));
+      }
+      return;
+    }
+    if (msg.type === "room_config" && !room.anonymous && conn.id === room.hostId && room.phase === "lobby") {
       for (const fighter of room.fighters.values()) fighter.ready = false;
       if (validMode(msg.mode) && room.fighters.size <= maxFighters(msg.mode)) {
         room.mode = msg.mode;
@@ -1460,6 +1655,7 @@ export class RoomHub extends DurableObject {
       return;
     }
     if (msg.type === "rematch" && room.phase === "ended" && !conn.spectator && room.fighters.has(conn.id)) {
+      if (room.fighters.has("bot-hard")) room.rematchVotes.add("bot-hard");
       room.rematchVotes.add(conn.id);
       if (room.fighters.size >= 2 && room.rematchVotes.size === room.fighters.size) this.startRoomMatch(room);
       broadcastRoom(room);
@@ -1488,49 +1684,13 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "input" && !conn.spectator && room.phase === "fighting") {
+    if (msg.type === "input" && !(room.countdown > 0) && !conn.spectator && room.phase === "fighting") {
       const fighter = room.fighters.get(conn.id);
       if (!fighter || fighter.ko) return;
-      const moveX = typeof msg.moveX === "number" && Number.isFinite(msg.moveX) ? msg.moveX : 0;
-      const moveZ = typeof msg.moveZ === "number" && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
-      fighter.inputX = Math.max(-1, Math.min(1, moveX));
-      fighter.inputZ = Math.max(-1, Math.min(1, moveZ));
-      const nextBlock = msg.blocking === true;
-      const nextGuard = msg.strongGuard === true;
-      if ((nextBlock || nextGuard) && (fighter.stamina <= 0 || fighter.exhausted)) { fighter.blocking = false; fighter.strongGuard = false; }
-      else {
-        if ((nextBlock && !fighter.blocking) || (nextGuard && !fighter.strongGuard)) fighter.parryTimer = 0.24;
-        fighter.blocking = nextBlock;
-        fighter.strongGuard = nextGuard;
-      }
-      const action = typeof msg.action === "string" ? msg.action : "none";
-      if (msg.pressed === true && action !== "none" && action !== "block" &&
-        action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
-        const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
-        if (!spec) return;
-        if (action === "special" && fighter.chi < 100) return;
-        const staminaCost = { left_punch: 8, right_punch: 9, heavy_strike: 20, kick: 16, special: 24, dodge_left: 10, dodge_right: 10 }[action] || 0;
-        if (fighter.exhausted || fighter.stamina < staminaCost) return;
-        fighter.stamina = Math.max(0, fighter.stamina - staminaCost);
-        if (fighter.stamina <= 0) fighter.exhausted = true;
-        if (action === "special") fighter.chi = 0;
-        const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
-        fighter.move = action;
-        fighter.moveTimer = 0;
-        fighter.moveDur = spec.dur / (pack.speed * (usesSoulsucker(room, fighter) ? 0.9 / 0.96 : 1));
-        fighter.hitDone = false;
-        if (action === "dodge_left" || action === "dodge_right") fighter.dodgeTimer = 0.34;
-      }
+      fighter.inputExpiresAt = Date.now() + 500;
+      applyFighterInput(room, fighter, msg);
       try {
-        conn.ws.serializeAttachment({
-          id: conn.id,
-          playerId: conn.playerId,
-          name: conn.name,
-          styleId: conn.styleId,
-          spectator: conn.spectator,
-          messageWindowStartedAt: conn.messageWindowStartedAt,
-          messageCount: conn.messageCount,
-        });
+        conn.ws.serializeAttachment(serializeRoomClient(conn));
       } catch {
         // Socket may have closed while the input was being processed.
       }
@@ -1545,6 +1705,7 @@ export class RoomHub extends DurableObject {
   }
 
   async recordMatch(room) {
+    if (room.fighters.has("bot-hard")) return true;
     const fighters = Array.from(room.fighters.values());
     if (fighters.length < 2) return false;
     let winnerTeam = "draw";
@@ -1603,7 +1764,7 @@ export class RoomHub extends DurableObject {
     const now = Date.now();
     const dt = Math.max(0.001, Math.min(0.1, (now - this.lastTickAt) / 1000));
     this.lastTickAt = now;
-    stepRoom(room, dt);
+    stepRoom(room, dt, now);
     if (room.phase === "ended" && !room.matchRecorded) {
       room.matchRecorded = await this.recordMatch(room);
     }
@@ -1740,6 +1901,19 @@ export default {
       if (action === "join" && !/^[A-Z0-9]{6}$/.test(code)) return json({ error: "Enter a valid six-character room code." }, 400);
       const rejection = await arenaAdmission(request, env, action === "create");
       if (rejection) return rejection;
+      if (action === "create" && url.searchParams.get("anonymous") === "1" &&
+          url.searchParams.get("mode") === "1v1" && url.searchParams.get("gamePack") === "hand_combat" &&
+          url.searchParams.get("spectate") !== "1") {
+        const directory = env.ROOMS.getByName("__directory__");
+        url.searchParams.set("action", "pair");
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const slot = await directory.fetch(new Request("https://internal/_directory/pair", { method: "POST" }));
+          const { code: assigned } = await slot.json();
+          url.searchParams.set("room", assigned);
+          const result = await env.ROOMS.getByName(assigned).fetch(new Request(url.toString(), request));
+          if (result.status !== 409 || attempt) return result;
+        }
+      }
       if (action === "create") code = makeCode();
       url.searchParams.set("room", code);
       const target = new Request(url.toString(), request);

@@ -73,6 +73,9 @@ interface ServerFighter {
   deaths: number;
   inputX: number;
   inputZ: number;
+  inputExpiresAt?: number;
+  walkX?: number;
+  walkZ?: number;
   vx: number;
   vz: number;
 }
@@ -110,6 +113,7 @@ interface ArenaRoom {
   roundTimer: number;
   roundNumber: number;
   roundTransitionTimer: number;
+  countdown: number;
   roundDraw: boolean;
   redScore: number;
   blueScore: number;
@@ -218,6 +222,9 @@ function resetFighterForFight(f: ServerFighter): void {
   f.deaths = 0;
   f.vx = 0;
   f.vz = 0;
+  f.walkX = f.walkZ = 0;
+  f.inputX = f.inputZ = 0;
+  f.inputExpiresAt = 0;
 }
 
 function pushEvent(
@@ -249,6 +256,7 @@ function broadcastRoom(room: ArenaRoom): void {
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
     roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
+    countdown: Math.ceil(room.countdown),
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerId: room.winnerId || '',
@@ -295,6 +303,7 @@ function broadcastRoom(room: ArenaRoom): void {
 }
 
 function stepRoom(room: ArenaRoom, dt: number): void {
+  const now = Date.now();
   // Expire transient combat events
   for (let i = room.events.length - 1; i >= 0; i--) {
     room.events[i].ttl -= dt;
@@ -302,6 +311,10 @@ function stepRoom(room: ArenaRoom, dt: number): void {
   }
 
   if (room.phase !== 'fighting') return;
+  if (room.countdown > 0) {
+    room.countdown = Math.max(0, Math.round((room.countdown - dt) * 1000) / 1000);
+    return;
+  }
 
   if (room.mode === '1v1' && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
@@ -333,6 +346,11 @@ function stepRoom(room: ArenaRoom, dt: number): void {
 
   // 1. Update timers, movement & attacks
   for (const f of list) {
+    if (f.inputExpiresAt && now >= f.inputExpiresAt) {
+      f.inputX = f.inputZ = 0;
+      f.blocking = f.strongGuard = false;
+      f.inputExpiresAt = 0;
+    }
     if (f.parryTimer > 0) f.parryTimer = Math.max(0, f.parryTimer - dt);
     if (f.dodgeTimer > 0) f.dodgeTimer = Math.max(0, f.dodgeTimer - dt);
     if (f.hitstunTimer > 0) f.hitstunTimer = Math.max(0, f.hitstunTimer - dt);
@@ -352,6 +370,7 @@ function stepRoom(room: ArenaRoom, dt: number): void {
         f.respawnTimer -= dt;
         if (f.respawnTimer <= 0) {
           f.ko = false;
+          f.walkX = f.walkZ = 0;
           f.hp = f.maxHp;
           f.guard = 0;
           f.stamina = 100;
@@ -380,33 +399,26 @@ function stepRoom(room: ArenaRoom, dt: number): void {
     }
 
     if (nearest) {
-      f.yaw = Math.atan2(nearest.x - f.x, nearest.z - f.z);
+      const aim = Math.atan2(nearest.x - f.x, nearest.z - f.z);
+      const delta = Math.atan2(Math.sin(aim - f.yaw), Math.cos(aim - f.yaw));
+      f.yaw += delta * -Math.expm1(-24 * dt);
     }
-
-    // Move along world-space or facing-relative axes
-    const spd =
-      f.hitstunTimer > 0
-        ? 0
-        : f.move !== 'none' || f.blocking || f.strongGuard
-          ? 0.9
-          : 3.1 * pack.speed;
-    if (spd > 0 && (f.inputX !== 0 || f.inputZ !== 0)) {
-      // Normalize movement so diagonal input cannot exceed straight-line speed.
-      let ix = f.inputX;
-      let iz = f.inputZ;
-      const inputMagnitude = Math.hypot(ix, iz);
-      if (inputMagnitude > 1) {
-        ix /= inputMagnitude;
-        iz /= inputMagnitude;
-      }
-      const fwdX = Math.sin(f.yaw);
-      const fwdZ = Math.cos(f.yaw);
-      const rightX = -fwdZ;
-      const rightZ = fwdX;
-      f.x += (fwdX * iz + rightX * ix) * spd * dt;
-      f.z += (fwdZ * iz + rightZ * ix) * spd * dt;
+    const speed = f.hitstunTimer > 0 ? 0 :
+      f.move !== 'none' || f.blocking || f.strongGuard ? 0.9 : 3.1 * pack.speed;
+    const mag = Math.max(1, Math.hypot(f.inputX, f.inputZ));
+    const ix = f.inputX / mag, iz = f.inputZ / mag;
+    const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    const tx = (fx * iz - fz * ix) * speed, tz = (fz * iz + fx * ix) * speed;
+    if (f.hitstunTimer > 0) {
+      f.walkX = f.walkZ = 0;
+    } else {
+      const vx = f.walkX || 0, vz = f.walkZ || 0;
+      const blend = -Math.expm1(-18 * dt), travel = blend / 18;
+      f.x += tx * dt + (vx - tx) * travel;
+      f.z += tz * dt + (vz - tz) * travel;
+      f.walkX = vx + (tx - vx) * blend;
+      f.walkZ = vz + (tz - vz) * blend;
     }
-
     clampToRing(f);
 
     if (f.move !== 'none') {
@@ -668,6 +680,7 @@ function startRoomMatch(room: ArenaRoom): void {
     if (Math.abs(2 * red - room.fighters.size) > 1) rebalanceTeams(room);
   }
   room.phase = 'fighting';
+  room.countdown = room.mode === '1v1' ? 3 : 0;
   room.redScore = 0;
   room.blueScore = 0;
   room.roundNumber = 1;
@@ -812,6 +825,7 @@ async function main(): Promise<void> {
     const fighter = room.fighters.get(conn.id)!;
     fighter.inputX = 0;
     fighter.inputZ = 0;
+    fighter.walkX = fighter.walkZ = 0;
     fighter.blocking = false;
     fighter.strongGuard = false;
     // Suppress pending hits without resetting recovery or attack cooldowns.
@@ -911,6 +925,7 @@ async function main(): Promise<void> {
             roundTimer: mode === '1v1' ? 99 : 120,
             roundNumber: 1,
             roundTransitionTimer: 0,
+            countdown: 0,
             roundDraw: false,
             redScore: 0,
             blueScore: 0,
@@ -1076,11 +1091,12 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'input' && !conn.spectator && room.phase === 'fighting') {
+      if (msg.type === 'input' && room.countdown <= 0 && !conn.spectator && room.phase === 'fighting') {
         const f = room.fighters.get(conn.id);
         if (!f || f.ko) return;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;
         const mz = typeof msg.moveZ === 'number' && Number.isFinite(msg.moveZ) ? msg.moveZ : 0;
+        f.inputExpiresAt = Date.now() + 500;
         f.inputX = Math.max(-1, Math.min(1, mx));
         f.inputZ = Math.max(-1, Math.min(1, mz));
 
@@ -1161,6 +1177,7 @@ async function main(): Promise<void> {
         const fighter = room.fighters.get(conn.id)!;
         fighter.inputX = 0;
         fighter.inputZ = 0;
+        fighter.walkX = fighter.walkZ = 0;
         fighter.blocking = false;
         fighter.strongGuard = false;
         fighter.hitDone = true;

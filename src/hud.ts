@@ -1,3 +1,5 @@
+import { DuelVideo } from './duelVideo.ts';
+import { landscapes, parseLandscape, readLandscape, type Landscape } from './game/landscapes.ts';
 import { readCameraDevice, readCameraMirrored } from './input/cameraDevice.ts';
 import { readMicrophoneDevice } from './input/microphoneDevice.ts';
 import { MicrophoneTest } from './input/microphoneTest.ts';
@@ -71,6 +73,9 @@ export interface HudCallbacks {
   onCameraDeviceChange: (id: string) => void;
   onCameraMirroredChange: (mirrored: boolean) => void;
   onMicrophoneDeviceChange: (id: string) => void;
+  onLandscapeChange: (next: Landscape) => void;
+  onToggleDeviceTest?: () => void;
+  onDownloadDeviceTest?: () => void;
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onVisualComfortChange: (value: VisualComfort) => void;
   onUiTextSizeChange: (value: UiTextSize) => void;
@@ -108,6 +113,10 @@ export interface HudCallbacks {
   onStartOnlineMatch: () => void;
   onRotateOnlineChallenger: () => void;
   onDisconnectOnline: () => void;
+  onAnonymousDuel: (roomCode?: string) => void;
+  sendVideo: (msg: Record<string, unknown>) => void;
+  cameraForCall: () => MediaStreamTrack | undefined;
+  onQuickChat: (text: string) => void;
   onServerCreateRoom: (mode: ServerRoomMode, gamePack: GamePackId) => void;
   onServerJoinRoom: (roomCode: string, spectate: boolean) => void;
   onServerSwitchTeam: (team: TeamSide) => void;
@@ -298,6 +307,8 @@ export class GameHUD {
   private pBranchBarEl!: HTMLDivElement;
   private pBranchTimerEl!: HTMLDivElement;
   private dangerEl!: HTMLDivElement;
+  private countdownEl!: HTMLElement;
+  private countdownNumberEl!: HTMLElement;
   private roundBannerEl!: HTMLDivElement;
   private roundBannerTextEl!: HTMLDivElement;
   private popupLayerEl!: HTMLDivElement;
@@ -377,6 +388,15 @@ export class GameHUD {
   private dockMuteBtn!: HTMLButtonElement;
   private dockModeBtn!: HTMLButtonElement;
   private dockWeaponBtn!: HTMLButtonElement;
+  public videoCall!: DuelVideo;
+  private duelChat!: HTMLDetailsElement;
+  private duelMessage!: HTMLOutputElement;
+  private nextChat = 0;
+  private messageUntil = 0;
+  public showDuelMessage(text: string): void {
+    this.duelMessage.textContent = 'Opponent · ' + text;
+    this.messageUntil = performance.now() + 3000;
+  }
   private voiceControlEl!: HTMLDivElement;
   private voiceMicBtn!: HTMLButtonElement;
   private voiceLeaveBtn!: HTMLButtonElement;
@@ -519,58 +539,55 @@ export class GameHUD {
     this.titleEl.className = 'ps-title-screen';
     this.titleEl.innerHTML = `
       <div class="ps-title-top">
-        <div class="ps-brand-lockup" aria-label="PalmStrike">
-          <span class="ps-brand-mark" aria-hidden="true">P</span>
+        <div class="ps-brand-lockup" aria-label="Strike">
+          
           <span class="ps-brand-type">
-            <strong>PALMSTRIKE</strong>
-            <small>THE GESTURE ARENA</small>
+            <strong>STRIKE</strong>
           </span>
         </div>
         <div class="ps-title-top-right">
-          <div class="ps-title-badge"><span class="ps-status-dot"></span> WEBCAM OR KEYBOARD</div>
-          <div class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</div>
           <button class="ps-btn-secondary ps-settings-shortcut" id="ps-open-settings" type="button">Settings</button>
         </div>
       </div>
 
       <main class="ps-title-center">
         <section class="ps-title-hero" aria-labelledby="ps-title-heading">
-          <div class="ps-hero-kicker">
-            <span class="ps-kicker-line"></span>
-            <span>REAL-TIME GESTURE COMBAT</span>
-            <span class="ps-kicker-index">01 / ENTER THE ARENA</span>
-          </div>
-          <h1 class="ps-sr-only" id="ps-title-heading">PalmStrike: The Gesture Arena</h1>
-          ${LOGO_SVG}
-          <p class="ps-tagline">Your hands are the controller. Read your opponent, master your timing, and fight your way to the top.</p>
-
+          <h1 id="ps-title-heading" class="ps-simple-heading">Find your rival.</h1>
+          <p class="ps-tagline">Anonymous 1v1. No account needed.</p>
           <div class="ps-hero-cta-row">
-            <button class="ps-btn-primary ps-hero-play" id="ps-start-duel" type="button">
-              <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
-              Enter Arena
-            </button>
-            <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
+            <button class="ps-btn-primary ps-hero-play" id="ps-quick-duel" type="button">Find opponent</button>
           </div>
+          <p class="ps-match-note">No player after 15s? Fight AI instead.</p>
 
-          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button>
-          <p class="ps-camera-note"><span class="ps-status-dot"></span><span id="ps-input-note">Hold both open palms apart; shift them together to steer, raise them to move forward and lower them to retreat.</span></p>
+          <div class="ps-input-switch" role="group" aria-label="Fight controls">
+            <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
+
+          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Keyboard</button></div>
+          <p class="ps-camera-note"><span id="ps-input-note">Choose your controls.</span></p>
           <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
-          <div class="ps-title-features" aria-label="Game features">
-            <span>WEBCAM GESTURES</span>
-            <span>ADAPTIVE AI</span>
-            <span>ONLINE ROOMS</span>
+          <details class="ps-control-card">
+            <summary>Controls</summary>
+            <div><b>Move</b><span>Shift two open palms</span><kbd>WASD</kbd></div>
+            <div><b>Punch</b><span>Thrust a fist</span><kbd>J / K</kbd></div>
+            <div><b>Kick</b><span>Hold ✌ for 0.35s</span><kbd>V</kbd></div>
+            <div><b>Block</b><span>One open palm</span><kbd>L</kbd></div>
+            <div><b>Guard</b><span>Hands together</span><kbd>G</kbd></div>
+            <div><b>Dodge</b><span>Sweep one palm outward</span><kbd>Q / E</kbd></div>
+          </details>
+          <div class="ps-simple-secondary">
+            <button class="ps-btn-secondary" id="ps-start-duel" type="button">Practice vs AI</button>
+            <button class="ps-btn-secondary" id="ps-quick-friend" type="button">Play with a friend</button>
           </div>
-          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">Match options <span aria-hidden="true">↓</span></button>
+          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">More options</button>
         </section>
 
         <section class="ps-title-menu" id="ps-title-menu" aria-label="Main game menu">
           <div class="ps-menu-heading">
             <div>
-              <span class="ps-menu-eyebrow">YOUR NEXT MATCH</span>
-              <h2 id="ps-menu-heading" tabindex="-1">Choose your fight</h2>
+              <h2 id="ps-menu-heading" tabindex="-1">More ways to play</h2>
             </div>
-            <span class="ps-player-count"><span class="ps-status-dot"></span> 1&ndash;8 PLAYERS</span>
+            <span class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</span>
           </div>
 
           <div class="ps-title-summary" id="ps-title-summary">HAND COMBAT &middot; BOXING &middot; TRAINING VILLAGE</div>
@@ -588,10 +605,10 @@ export class GameHUD {
                 <span>SOLO &middot; LOCAL</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span class="ps-mode-icon" aria-hidden="true">01</span> <span id="ps-arcade-label">Arcade Ladder</span></button>
+                <button class="ps-btn-secondary" id="ps-start-arcade" type="button"><span id="ps-arcade-label">Arcade Ladder</span></button>
                 <button class="ps-btn-secondary hidden" id="ps-new-arcade" type="button">New Arcade Run</button>
-                <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
-                  <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
+                <button class="ps-btn-secondary" id="ps-start-daily" type="button">Daily Trial</button>
+                  <button class="ps-btn-secondary" id="ps-start-training" type="button">Training Dojo</button>
               </div>
               <details class="ps-arcade-route" id="ps-arcade-route-panel">
                 <summary>Arcade route <span>${ARENA_ORDER.length} stages</span></summary>
@@ -632,21 +649,18 @@ export class GameHUD {
                 <span>ROOMS &amp; COMMUNITY</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>4v4 / 8-player Royale</span></button>
+                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>Custom rooms / Teams / Royale</span></button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
                 <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
               </div>
               <p class="ps-hub-note">Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.</p>
             </div>
           </div>
-          <button class="ps-mobile-jump" id="ps-mobile-start" type="button">Back to start <span aria-hidden="true">↑</span></button>
+          <button class="ps-mobile-jump" id="ps-mobile-start" type="button">Back to start</button>
         </section>
       </main>
 
-      <footer class="ps-title-footer">
-        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; BOTH FISTS RAISED · SPECIAL</p>
-        <span class="ps-footer-note">HAND GESTURES ONLY</span>
-      </footer>
+
     `;
     this.root.appendChild(this.titleEl);
 
@@ -719,6 +733,11 @@ export class GameHUD {
       this.packCards.set(pId, card);
     }
 
+    this.titleEl.querySelector('#ps-quick-duel')!.addEventListener('click', () => {
+      this.onlineModal.show();
+      if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
+      if (!this.lastSnapCache?.serverRoom?.connected) this.callbacks.onAnonymousDuel();
+    });
     this.titleEl.querySelector('#ps-start-duel')!.addEventListener('click', () => {
       this.callbacks.onStartDuel(this.currentSelectedArena());
     });
@@ -739,10 +758,12 @@ export class GameHUD {
     this.startDailyBtn.addEventListener('click', () => {
       this.callbacks.onStartDailyTrial();
     });
-    this.titleEl.querySelector('#ps-open-online')!.addEventListener('click', () => {
+    const openFriendRoom = () => {
       this.onlineModal.show();
       if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
-    });
+    };
+    this.titleEl.querySelector('#ps-open-online')!.addEventListener('click', openFriendRoom);
+    this.titleEl.querySelector('#ps-quick-friend')!.addEventListener('click', openFriendRoom);
     this.openReplaysBtn.addEventListener('click', () => {
       this.replayModal.show(this.lastSnapCache);
     });
@@ -772,7 +793,7 @@ export class GameHUD {
     this.titleEl.querySelector('#ps-mobile-options')!.addEventListener('click', () =>
       jumpTo(this.titleEl.querySelector<HTMLElement>('#ps-menu-heading')!));
     this.titleEl.querySelector('#ps-mobile-start')!.addEventListener('click', () => {
-      this.titleEl.querySelector<HTMLElement>('#ps-start-duel')!.focus({ preventScroll: true });
+      this.titleEl.querySelector<HTMLElement>('#ps-quick-duel')!.focus({ preventScroll: true });
       this.titleEl.scrollTo({ top: 0, behavior: 'auto' });
     });
 
@@ -860,6 +881,7 @@ export class GameHUD {
         <button class="ps-dock-btn" id="ps-voice-leave" type="button" aria-label="Leave room voice" hidden>Leave</button>
       </div>
       <div class="ps-popup-layer" id="ps-popup-layer"></div>
+      <div class="ps-fight-countdown hidden" id="ps-fight-countdown" role="status" aria-live="polite" aria-atomic="true"><span>GET READY</span><strong id="ps-countdown-number"></strong></div>
       <div class="ps-round-banner hidden" id="ps-round-banner">
         <div class="ps-round-banner-text" id="ps-round-banner-text">ROUND 1</div>
       </div>
@@ -896,7 +918,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
-        <p class="ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. Hand command only; no leg tracking.</p>
+        <p class="ps-kick-help"><strong>Kick command:</strong> hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up. Hand command only; no leg tracking.</p>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -973,6 +995,8 @@ export class GameHUD {
     this.pBranchBarEl = this.hudLayerEl.querySelector('#ps-branch-bar')!;
     this.pBranchTimerEl = this.hudLayerEl.querySelector('#ps-branch-timer')!;
     this.dangerEl = this.hudLayerEl.querySelector('#ps-danger')!;
+    this.countdownEl = this.hudLayerEl.querySelector('#ps-fight-countdown')!;
+    this.countdownNumberEl = this.hudLayerEl.querySelector('#ps-countdown-number')!;
     this.roundBannerEl = this.hudLayerEl.querySelector('#ps-round-banner')!;
     this.roundBannerTextEl = this.hudLayerEl.querySelector('#ps-round-banner-text')!;
     this.popupLayerEl = this.hudLayerEl.querySelector('#ps-popup-layer')!;
@@ -1052,6 +1076,29 @@ export class GameHUD {
     this.pipStatusEl = this.hudLayerEl.querySelector('#ps-pip-status')!;
     this.pipGestureEl = this.hudLayerEl.querySelector('#ps-pip-gesture')!;
     this.pipHandsEl = this.hudLayerEl.querySelector('#ps-pip-hands')!;
+    this.videoCall = new DuelVideo(this.hudLayerEl, this.callbacks.sendVideo, this.callbacks.cameraForCall);
+    this.duelChat = document.createElement('details');
+    this.duelChat.style.cssText = 'position:absolute;right:12px;top:32%;pointer-events:auto;background:#101729ed;color:white;padding:8px;border-radius:10px;z-index:20;cursor:pointer';
+    this.duelChat.innerHTML = '<summary>Quick chat</summary>';
+    this.duelMessage = document.createElement('output');
+    this.duelMessage.style.cssText = 'position:absolute;right:12px;top:24%;background:#101729ed;color:white;padding:7px;border-radius:8px;pointer-events:none';
+    this.duelChat.hidden = this.duelMessage.hidden = true;
+    for (const text of ['Nice hit!', 'Good luck!', 'Well played!', 'Rematch?']) {
+      const button = document.createElement('button');
+      button.className = 'ps-cal-preset-btn';
+      button.style.display = 'block';
+      button.textContent = text;
+      button.onclick = () => {
+        this.duelChat.open = false;
+        if (performance.now() < this.nextChat) return;
+        this.nextChat = performance.now() + 2000;
+        this.callbacks.onQuickChat(text);
+        this.duelMessage.textContent = 'You · ' + text;
+        this.messageUntil = performance.now() + 1600;
+      };
+      this.duelChat.append(button);
+    }
+    this.hudLayerEl.append(this.duelChat, this.duelMessage);
     this.voiceControlEl = this.hudLayerEl.querySelector('#ps-voice-control')!;
     this.voiceMicBtn = this.hudLayerEl.querySelector('#ps-voice-mic')!;
     this.voiceLeaveBtn = this.hudLayerEl.querySelector('#ps-voice-leave')!;
@@ -1147,6 +1194,7 @@ export class GameHUD {
       onStartOnlineMatch: () => this.callbacks.onStartOnlineMatch(),
       onRotateOnlineChallenger: () => this.callbacks.onRotateOnlineChallenger(),
       onDisconnectOnline: () => this.callbacks.onDisconnectOnline(),
+      onAnonymousDuel: code => this.callbacks.onAnonymousDuel(code),
       onServerCreateRoom: (mode, gamePack) => this.callbacks.onServerCreateRoom(mode, gamePack),
       onServerJoinRoom: (roomCode, spectate) => this.callbacks.onServerJoinRoom(roomCode, spectate),
       onServerSwitchTeam: (team) => this.callbacks.onServerSwitchTeam(team),
@@ -1200,7 +1248,7 @@ export class GameHUD {
 
         <div class="ps-tut-stepper" id="ps-tut-stepper"></div>
         <p class="ps-studio-note">Move with both open palms held apart: shift them left or right to steer, raise them to advance and lower them to retreat.</p>
-        <p class="ps-studio-note ps-kick-help"><strong>Kick command:</strong> ✌ low for a moment → ✊ quick straight up. Return to ✌ low to reset. This hand gesture commands a fighter kick; it does not track your legs.</p>
+        <p class="ps-studio-note ps-kick-help"><strong>Kick command:</strong> hold ✌ for 0.35 seconds, then release to reset. Alternatively, start ✌ low and sweep a fist up. This hand gesture commands a fighter kick; it does not track your legs.</p>
 
         <div class="ps-tut-body">
           <div class="ps-tut-cam-col">
@@ -1244,7 +1292,6 @@ export class GameHUD {
             </label>
 
             <button class="ps-btn-secondary ps-tut-cam-toggle" id="ps-tut-cam-toggle">Enable Camera</button>
-          </div>
 
           <div class="ps-tut-info-col">
             <div id="ps-tut-step-body" style="display:flex;flex-direction:column;gap:14px;flex:1;justify-content:space-between;">
@@ -1458,6 +1505,12 @@ export class GameHUD {
               <h3 id="ps-setting-performance-title">Renderer performance</h3>
               <p>Counts Three.js WebGL render submissions over one-second windows.</p></div></div>
             <div class="ps-setting-row">
+              <label class="ps-setting-copy" for="ps-landscape"><strong>Fight environment</strong><span>Changes scenery on this device. Your opponent and score stay the same.</span></label>
+              <select id="ps-landscape" class="ps-camera-device-select">
+                <option value="original">Arena default</option>
+              </select>
+            </div>
+            <div class="ps-setting-row">
               <label class="ps-setting-copy" for="ps-graphics-quality"><strong>Graphics quality</strong><span>Auto adjusts resolution during sustained load.</span></label>
               <select id="ps-graphics-quality" class="ps-camera-device-select">
                 <option value="auto">Auto</option><option value="low">Low</option><option value="high">High</option>
@@ -1478,6 +1531,12 @@ export class GameHUD {
             </div>
             <p id="ps-renderer-performance" role="status" aria-live="polite">Collecting renderer samples…</p>
             <small>Submission rate does not measure completed GPU work or display-present FPS. Use representative devices and sustained sessions for release performance checks.</small>
+            <div class="ps-setting-row">
+              <div class="ps-setting-copy"><strong>Device test</strong><span>Collect up to three minutes of active gameplay timing, hand detection counts, action counts and online duel results. No camera images, audio, names or room codes are exported. Nothing is uploaded.</span></div>
+              <button type="button" class="ps-btn-secondary" id="ps-device-test-toggle">Start test</button>
+            </div>
+            <p id="ps-device-test-status" role="status">Not recording.</p>
+            <button type="button" class="ps-btn-secondary" id="ps-device-test-download" disabled>Download test report</button>
           </section>
 
           <details class="ps-settings-advanced">
@@ -1652,6 +1711,10 @@ export class GameHUD {
       const value = uiTextSize.value;
       if (value === 'standard' || value === 'large') this.callbacks.onUiTextSizeChange(value);
     });
+    const landscape = this.settingsEl.querySelector<HTMLSelectElement>('#ps-landscape')!;
+    for (const [key, theme] of Object.entries(landscapes)) landscape.add(new Option(theme.name, key));
+    landscape.value = readLandscape();
+    landscape.addEventListener('change', () => this.callbacks.onLandscapeChange(parseLandscape(landscape.value)));
     const graphicsQuality = this.settingsEl.querySelector<HTMLSelectElement>('#ps-graphics-quality')!;
     const visualComfort = this.settingsEl.querySelector<HTMLSelectElement>('#ps-visual-comfort')!;
     visualComfort.value = readVisualComfort();
@@ -1659,6 +1722,8 @@ export class GameHUD {
       const value = visualComfort.value;
       if (value === 'system' || value === 'reduced') this.callbacks.onVisualComfortChange(value);
     });
+    this.settingsEl.querySelector('#ps-device-test-toggle')!.addEventListener('click', () => this.callbacks.onToggleDeviceTest?.());
+    this.settingsEl.querySelector('#ps-device-test-download')!.addEventListener('click', () => this.callbacks.onDownloadDeviceTest?.());
     graphicsQuality.value = readGraphicsQuality();
     graphicsQuality.addEventListener('change', () => {
       const quality = graphicsQuality.value;
@@ -1752,6 +1817,8 @@ export class GameHUD {
       this.callbacks.onSensitivityChange(1);
       this.callbacks.onSfxVolumeChange(0.85);
       this.callbacks.onAmbianceVolumeChange(0.45);
+      landscape.value = 'original';
+      this.callbacks.onLandscapeChange('original');
       graphicsQuality.value = 'auto';
       this.callbacks.onGraphicsQualityChange('auto');
       visualComfort.value = 'system';
@@ -2373,6 +2440,14 @@ export class GameHUD {
     return this.selectedArenaCache;
   }
 
+  public setDeviceTestState(running: boolean, hasReport: boolean): void {
+    this.settingsEl.querySelector('#ps-device-test-toggle')!.textContent = running ? 'Stop test' : 'Start test';
+    this.settingsEl.querySelector('#ps-device-test-status')!.textContent = running
+      ? 'Recording locally. Close Settings and play; stops automatically after three minutes.'
+      : 'Test stopped. Download the local report to review or share it.';
+    this.settingsEl.querySelector<HTMLButtonElement>('#ps-device-test-download')!.disabled = !hasReport || running;
+  }
+
   public setRendererPerformance(summary:string):void {
     this.rendererPerformanceEl.textContent=summary;
   }
@@ -2427,12 +2502,12 @@ export class GameHUD {
     const keyboardButton = this.titleEl.querySelector<HTMLButtonElement>('#ps-title-keyboard')!;
     if (keyboardButton.getAttribute('aria-pressed') !== String(snap.keyboardMode)) {
       keyboardButton.setAttribute('aria-pressed', String(snap.keyboardMode));
-      keyboardButton.textContent = snap.keyboardMode ? 'Keyboard Controls On' : 'Use Keyboard Controls';
+      keyboardButton.textContent = snap.keyboardMode ? 'Keyboard on' : 'Keyboard';
     }
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
-      ? 'WASD/arrows move · J/K punch · V kick · L/G guard · Q/E dodge · H heavy · U special.'
-      : 'Open palms move. Kick command: hold ✌ low, close to ✊ and flick straight up; return to ✌ low to reset.';
+      ? 'Keyboard ready'
+      : camActive ? 'Camera ready' : 'Choose your controls';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
@@ -2443,7 +2518,15 @@ export class GameHUD {
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();
-    const canUseVoice =
+    const botDuel = snap.serverRoom?.fighters.some(f => f.id === 'bot-hard');
+    const duel = !botDuel && !isReplay && snap.mode === 'server_arena' && snap.serverRoom?.connected &&
+      snap.serverRoom.mode === '1v1' && snap.serverRoom.phase === 'fighting' && snap.serverRoom.selfTeam !== 'spectator';
+    this.videoCall.enable(!!duel);
+    this.duelChat.hidden = !duel;
+    if (!duel) { this.duelChat.open = false; this.messageUntil = 0; }
+    this.duelMessage.hidden = !duel || performance.now() >= this.messageUntil;
+    // 1v1 uses consented voice-only media over the existing room socket, without SFU credentials.
+    const canUseVoice = !duel && !botDuel &&
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
       !!snap.serverRoom.voiceToken &&
@@ -2704,7 +2787,9 @@ export class GameHUD {
         this.eNameEl.textContent = `SURVIVORS ${aliveCount}/${srv.fighters.length}`;
       } else {
         const opp = srv.fighters.find((f) => f.id !== srv.selfId);
-        this.eNameEl.textContent = opp ? `${opp.name.toUpperCase()} (${opp.team.toUpperCase()})` : 'AWAITING RIVAL';
+        const self = srv.fighters.find((f) => f.id === srv.selfId);
+        this.pNameEl.textContent = self ? `YOU · ${self.name.toUpperCase()} · ${self.team.toUpperCase()}` : 'SPECTATOR';
+        this.eNameEl.textContent = opp ? `RIVAL · ${opp.name.toUpperCase()} · ${opp.team.toUpperCase()}${opp.id === 'bot-hard' ? ' · AI' : ''}` : 'AWAITING RIVAL';
       }
     } else {
       this.eNameEl.textContent =
@@ -2730,6 +2815,11 @@ export class GameHUD {
     } else if (snap.enemyTelegraphKind === 'normal') {
       this.dangerEl.textContent = 'STRIKE — BLOCK (L) TO PARRY!';
     }
+
+    const countdown = snap.phase === GamePhase.PLAYING ? snap.fightCountdown ?? 0 : 0;
+    this.countdownEl.classList.toggle('hidden', countdown <= 0);
+    const countdownText = countdown > 0 ? String(countdown) : '';
+    if (this.countdownNumberEl.textContent !== countdownText) this.countdownNumberEl.textContent = countdownText;
 
     // Round transition / KO banner (also shown during replay KO moments)
     const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || isReplay);
@@ -3138,7 +3228,7 @@ export class GameHUD {
       });
       addBtn('Settings', false, () => this.openSettings());
       if (!isServer) addBtn('Restart', false, () => this.callbacks.onRematch());
-      addBtn('Title', false, () => {
+      addBtn('Main Menu', false, () => {
         if (isServer) this.callbacks.onServerLeaveRoom();
         this.callbacks.onReturnTitle();
       });
@@ -3163,20 +3253,20 @@ export class GameHUD {
       const nextId = ARENA_ORDER[idx + 1];
       if (isDaily) {
         addBtn('Play Trial Again', true, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else if (isArcade && !isFinalArcade && nextId) {
         addBtn(`Next Bout · ${ARENAS[nextId].name}`, true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else if (!isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
         addBtn('Next Arena', true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Rematch', false, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       } else {
         addBtn(isFinalArcade ? 'Play Arcade Again' : 'Rematch', true, () => this.callbacks.onRematch());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
       }
       if (snap.lastReplayId) {
         addBtn(lastRep?.starred ? '★ Starred' : '☆ Star Replay', false, () =>
@@ -3187,7 +3277,7 @@ export class GameHUD {
       addBtn(isDaily ? 'Retry Trial' : isArcade ? 'Retry Stage' : 'Rematch', true, () => this.callbacks.onRematch());
       if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
       if (!isOnline) addBtn('Train Moves', false, () => this.callbacks.onStartTraining());
-      addBtn('Title', false, () => this.callbacks.onReturnTitle());
+      addBtn('Main Menu', false, () => this.callbacks.onReturnTitle());
     }
   }
 
@@ -3285,6 +3375,7 @@ export class GameHUD {
   }
 
   public dispose(): void {
+    this.videoCall.dispose();
     this.replaySeekControl?.dispose();
     this.releaseSaveHealth?.();
     this.releaseSettingsFocus?.();

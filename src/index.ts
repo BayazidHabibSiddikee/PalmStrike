@@ -1,3 +1,6 @@
+import { DeviceTest } from './game/deviceTest.ts';
+import { advanceFootwork, turnTowards } from './game/footwork.ts';
+import { landscapes, readLandscape, type Landscape } from './game/landscapes.ts';
 import { publicAssetUrl } from './game/publicAssetUrl.ts';
 import { FINAL_KO_SECONDS, nextLocalRoundNumber, resolveLocalRound, roundTimeoutOutcome, roundTransitionPose, type RoundOutcome } from './game/roundOutcome.ts';
 import { cameraVideoConstraints, readCameraDevice, saveCameraDevice, readCameraMirrored, saveCameraMirrored } from './input/cameraDevice.ts';
@@ -18,13 +21,13 @@ import { FootstepCadence } from './game/footstepCadence.ts';
 import { KnockoutPresentation } from './game/knockoutPresentation.ts';
 import { downloadVrmBackup } from './game/vrmBackup.ts';
 import type { StrikePath } from './input/handIntent.ts';
-import { advanceStamina, meleeStrikeHitsTarget, spendMoveStamina } from './combatRules.ts';
+import { advanceStamina, duelYaw, meleeStrikeHitsTarget, spendMoveStamina } from './combatRules.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as xb from 'xrblocks';
 import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
 import { SoundEngine } from './audio.ts';
-import { CombatAI, type CombatPersonality } from './combatAI.ts';
+import { handReach, CombatAI, type CombatPersonality } from './combatAI.ts';
 import {
   ARENA_ORDER,
   ARENAS,
@@ -137,6 +140,7 @@ class PalmStrikeScript extends xb.Script {
   private handTrails!: HandFingertipTrails;
   private ai = new CombatAI();
 
+  private landscape: Landscape = readLandscape();
   private arena: BuiltArena | null = null;
   private playerRig!: FighterRig;
   private enemyRig!: FighterRig;
@@ -170,6 +174,7 @@ class PalmStrikeScript extends xb.Script {
   private playerRounds = 0;
   private enemyRounds = 0;
   private roundBanner = '';
+  private localFightCountdown = 0;
   private pausedFrom = GamePhase.PLAYING;
   private roundTransitionTimer = 0;
   private pendingRoundWinner: RoundOutcome | null = null;
@@ -193,6 +198,7 @@ class PalmStrikeScript extends xb.Script {
   private simTime = 0;
   private lastFrameMs = 0;
   private releaseContextRecovery?: () => void;
+  private readonly deviceTest = new DeviceTest();
   private readonly renderCallRate = new RenderCallRateMonitor();
   private readonly adaptiveResolution = new AdaptiveResolution();
   private graphicsQuality = readGraphicsQuality();
@@ -387,6 +393,10 @@ class PalmStrikeScript extends xb.Script {
   // Scratch vectors (zero GC in update loop)
   private readonly _camTarget = new THREE.Vector3();
   private readonly _camLook = new THREE.Vector3();
+  private readonly playerFootwork = { x: 0, z: 0 };
+  private readonly enemyFootwork = { x: 0, z: 0 };
+  private readonly fightForward = new THREE.Vector3();
+  private readonly fightRight = new THREE.Vector3();
   private readonly _scratchA = new THREE.Vector3();
   private readonly _scratchB = new THREE.Vector3();
   private readonly _projVec = new THREE.Vector3();
@@ -500,6 +510,8 @@ class PalmStrikeScript extends xb.Script {
       (srvSnap) => this.handleServerRoomSnapshot(srvSnap),
       (events) => this.handleServerEvents(events),
     );
+    this.authClient.onVideo = msg => this.hud.videoCall.receive(msg);
+    this.authClient.onQuickChat = text => this.hud.showDuelMessage(text);
     this.voiceChat = new RoomVoiceChat(
       (action, payload, identity) => this.authClient.voiceRequest(action, payload, identity),
       () => this.pushHud(),
@@ -652,6 +664,26 @@ class PalmStrikeScript extends xb.Script {
       onMicrophoneDeviceChange: (id) => {
         this.microphoneDeviceId = id;
         saveMicrophoneDevice(id);
+      },
+      onLandscapeChange: (next) => {
+        if (next === this.landscape) return;
+        this.landscape = next;
+        try { localStorage.setItem('palmstrike_landscape', next); } catch { /* Session only. */ }
+        if (this.arena) this.refreshLandscape(this.arenaId);
+      },
+      onToggleDeviceTest: () => {
+        if (this.deviceTest.running) this.deviceTest.stop(performance.now());
+        else this.deviceTest.start(performance.now());
+        this.hud.setDeviceTestState(this.deviceTest.running, true);
+      },
+      onDownloadDeviceTest: () => {
+        const report = this.deviceTest.report(performance.now());
+        const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'strike-device-test.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       },
       onGraphicsQualityChange: (quality) => {
         this.graphicsQuality = quality;
@@ -806,6 +838,7 @@ class PalmStrikeScript extends xb.Script {
       },
       onSettingsVisibilityChange: (open) => {
         this.settingsOpen = open;
+        if (open) this.releaseNetworkInput();
         this.gesture?.setCalibrationOverlay(open);
         this.pushHud();
       },
@@ -944,6 +977,19 @@ class PalmStrikeScript extends xb.Script {
         }
         this.pushHud();
       },
+      sendVideo: msg => this.authClient.sendVideo(msg),
+      cameraForCall: () => this.gesture?.cameraForCall(),
+      onQuickChat: text => this.authClient.quickChat(text),
+      onAnonymousDuel: (roomCode) => {
+        this.sound.unlock();
+        this.requestCameraThen(() => {
+          this.setGamePack('hand_combat');
+          this.authClient.connectAndJoin({
+            action: roomCode ? 'join' : 'create', roomCode, anonymous: true,
+            mode: '1v1', gamePack: 'hand_combat', name: 'Guest', styleId: this.styleId,
+          });
+        });
+      },
       onServerCreateRoom: (mode, gamePack) => {
         this.sound.unlock();
         this.requestCameraThen(() => {
@@ -1056,28 +1102,14 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  // XR Pinch parity for desktop click or headset pinch
-  private loadArena(id: ArenaId): void {
+  private refreshLandscape(id: ArenaId): void {
     if (this.arena) {
       this.remove(this.arena.group);
       this.arena.dispose();
     }
-    if (this.enemyRig) {
-      if (this.p2CustomVrm) {
-        if (this.p2PinnedCustomVrm) {
-          this.enemyRig.detachVrm(false);
-        } else {
-          this.enemyRig.detachVrm(true);
-          this.p2CustomVrm = null;
-        }
-      }
-      this.remove(this.enemyRig.root);
-      this.enemyRig.dispose();
-    }
-
-    this.arenaId = id;
-    const cfg = ARENAS[id];
-    this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas);
+    const theme = this.landscape === 'original' ? undefined : landscapes[this.landscape];
+    const cfg = { ...ARENAS[id], ...theme, fogDensity: this.landscape === "canyon" ? 0.042 : theme ? 0.028 : ARENAS[id].fogDensity };
+    this.arena = buildArenaEnvironment(id, this.textures, this.save.unlockedArenas, this.landscape);
     this.add(this.arena.group);
 
     // Match fog, sky & lighting to arena mood
@@ -1093,7 +1125,26 @@ class PalmStrikeScript extends xb.Script {
     this.hemiLight.color.setHex(cfg.hemiSky);
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.hemiLight.intensity = cfg.hemiIntensity;
-    this.rimLight.color.setHex(id === ArenaId.DARK_ARENA ? 0xff6e3a : 0xaad0ff);
+    this.rimLight.color.setHex(theme?.accent ?? (id === ArenaId.DARK_ARENA ? 0xff6e3a : 0xaad0ff));
+  }
+
+  private loadArena(id: ArenaId): void {
+    if (this.enemyRig) {
+      if (this.p2CustomVrm) {
+        if (this.p2PinnedCustomVrm) {
+          this.enemyRig.detachVrm(false);
+        } else {
+          this.enemyRig.detachVrm(true);
+          this.p2CustomVrm = null;
+        }
+      }
+      this.remove(this.enemyRig.root);
+      this.enemyRig.dispose();
+    }
+
+    this.arenaId = id;
+    const cfg = ARENAS[id];
+    this.refreshLandscape(id);
 
     // Create opponent rig (Boss Vaelor is larger & armored!)
     const isBoss = id === ArenaId.DARK_ARENA;
@@ -1213,6 +1264,7 @@ class PalmStrikeScript extends xb.Script {
             }
           },
           (gSnap) => {
+            if (!this.settingsOpen && !document.hidden) this.deviceTest.gesture(gSnap);
             this.gestureLabel = gSnap.label;
             const marker = gSnap.trackedHands.left?.marker ?? gSnap.trackedHands.right?.marker;
             const weapon = marker && marker.confidence! >= 0.7 ? marker.weaponId : undefined;
@@ -1514,12 +1566,13 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private resetPositions(): void {
+    this.playerFootwork.x = this.playerFootwork.z = this.enemyFootwork.x = this.enemyFootwork.z = 0;
     this.playerPos.set(0, 0, 1.35);
     this.enemyPos.set(0, 0, -1.05);
     this.playerRig.root.position.copy(this.playerPos);
     this.enemyRig.root.position.copy(this.enemyPos);
-    this.playerRig.root.lookAt(this.enemyPos.x, 0, this.enemyPos.z);
-    this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
+    this.playerRig.root.rotation.set(0, duelYaw(this.playerPos, this.enemyPos), 0);
+    this.enemyRig.root.rotation.set(0, duelYaw(this.enemyPos, this.playerPos), 0);
   }
 
   private resetRoundState(preserveAiRead = false): void {
@@ -1608,6 +1661,7 @@ class PalmStrikeScript extends xb.Script {
     this.cameraPausePhase = null;
     this.pausedFrom = GamePhase.PLAYING;
     this.phase = targetPhase;
+    this.localFightCountdown = targetPhase === GamePhase.PLAYING && this.mode !== 'online' && this.mode !== 'server_arena' ? 3 : 0;
     this.roundNumber = 1;
     this.playerRounds = 0;
     this.enemyRounds = 0;
@@ -1621,6 +1675,7 @@ class PalmStrikeScript extends xb.Script {
     this.hitsBlocked = 0;
     this.unlockMessage = '';
     this.resetRoundState();
+    if (this.localFightCountdown > 0) this.triggerCallout('');
     if (targetPhase === GamePhase.TRAINING) {
       this.sound.setAmbianceIntensity('calm');
       this.training = {
@@ -1633,8 +1688,8 @@ class PalmStrikeScript extends xb.Script {
       this.triggerCallout('TRAINING DOJO');
     } else {
     this.sound.setAmbianceIntensity('combat');
-      this.sound.playGong(true);
-      this.triggerCallout(this.mode === 'arcade'
+      if (!this.localFightCountdown) this.sound.playGong(true);
+      if (!this.localFightCountdown) this.triggerCallout(this.mode === 'arcade'
         ? `STAGE ${this.arcadeStage} · ${ARENAS[this.arenaId].opponentName.toUpperCase()} · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`
         : this.mode === 'versus' ? 'VERSUS · ROUND 1!' : 'ROUND 1 · FIGHT!');
       if (this.mode !== 'daily' && this.mode !== 'server_arena') {
@@ -1773,6 +1828,7 @@ class PalmStrikeScript extends xb.Script {
 
   private releaseNetworkInput(): void {
     this.keyboard.clearKeys();
+    this.webcamProvider?.reset();
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     if (this.mode === 'server_arena' && this.authClient?.isConnected) {
@@ -2351,6 +2407,17 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private stepIntoPunch(from: THREE.Vector3, to: THREE.Vector3, move: MoveType,
+    elapsed: number, duration: number, dt: number, ringMax: number): void {
+    if (this.gamePack !== 'hand_combat' || !Number.isFinite(handReach(move))) return;
+    const gap = from.distanceTo(to);
+    const windup = duration * 0.36;
+    if (gap <= 1.38 || gap > 2.1 || elapsed >= windup) return;
+    const step = Math.min(gap - 1.38, 0.30 * Math.min(dt, windup - elapsed) / windup);
+    from.lerp(to, step / gap);
+    if (from.length() > ringMax) from.setLength(ringMax);
+  }
+
   private resolvePlayerHit(): void {
     if (this.mode === 'online' && this.net.role === 'guest') return;
     const move = this.playerMove;
@@ -2382,12 +2449,13 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
+    const dist = this.playerPos.distanceTo(this.enemyPos);
     const weaponReach = this.gamePack === 'sword_duel'
       ? weaponStatAdjustment(this.playerRig.getWeaponId(), 'reachMultiplier')
       : 1;
     const reach = data.range * pack.rangeMult * weaponReach;
     const side = move === MoveType.LEFT_PUNCH ? -0.22 : move === MoveType.RIGHT_PUNCH ? 0.22 : 0;
-    if (!meleeStrikeHitsTarget(
+    if ((this.gamePack === 'hand_combat' && dist > handReach(move)) || !meleeStrikeHitsTarget(
       { x: this.playerPos.x, z: this.playerPos.z }, this.playerRig.root.rotation.y,
       { x: this.enemyPos.x, z: this.enemyPos.z }, reach, side,
       move === MoveType.KICK ? 0.28 : 0.18, 0.28,
@@ -2434,7 +2502,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const enemyBlocking =
-      this.mode === 'versus' ? this.enemyHeldBlock || this.enemyHeldStrongGuard : this.ai.isBlocking();
+      this.mode === 'versus' ? this.enemyHeldBlock || this.enemyHeldStrongGuard : !this.enemyExhausted && this.ai.isBlocking();
     const isStrongBlock =
       this.mode === 'versus' ? this.enemyHeldStrongGuard : this.ai.getDefenseReduction() > 0.7;
     const guardBroken =
@@ -2759,6 +2827,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private resolveEnemyAttack(move: MoveType, isP2Finisher = false): void {
+    const dist = this.playerPos.distanceTo(this.enemyPos);
     if (this.mode === 'online' && this.net.role === 'guest') return;
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
@@ -2770,7 +2839,7 @@ class PalmStrikeScript extends xb.Script {
       : 1;
     const reach = data.range * pack.rangeMult * weaponReach;
     const side = move === MoveType.LEFT_PUNCH ? -0.22 : move === MoveType.RIGHT_PUNCH ? 0.22 : 0;
-    if (move !== MoveType.SPECIAL && !meleeStrikeHitsTarget(
+    if ((this.gamePack === 'hand_combat' && dist > handReach(move)) || move !== MoveType.SPECIAL && !meleeStrikeHitsTarget(
       { x: this.enemyPos.x, z: this.enemyPos.z }, this.enemyRig.root.rotation.y,
       { x: this.playerPos.x, z: this.playerPos.z }, reach, side,
       move === MoveType.KICK ? 0.28 : 0.18, 0.28,
@@ -3191,6 +3260,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private clearRemoteRigs(): void {
+    this.playerRig?.setIdentityLabel('', '');
     for (const rig of this.remoteRigs.values()) {
       this.remove(rig.root);
       rig.dispose();
@@ -3213,7 +3283,9 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
+  private duelCount = 0;
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
+    if (!srv.connected || srv.phase !== 'fighting') this.duelCount = 0;
     const previousConnectionStatus = this.lastServerConnectionStatus;
     if (!srv.connected || srv.phase !== 'fighting') this.remoteMotion.clear();
     else {
@@ -3248,7 +3320,7 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRig.root.visible = false;
       this.playerRig.root.visible = srv.selfTeam !== 'spectator';
       this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
-      if (this.phase === GamePhase.PLAYING) this.sound.playGong(true);
+      if (this.phase === GamePhase.PLAYING && !srv.countdown) this.sound.playGong(true);
       this.triggerCallout(this.phase === GamePhase.PLAYING ? 'REMATCH · ROUND 1!' : 'ENABLE CAMERA TO FIGHT');
     }
     if ((!srv.connected || srv.phase === 'ended' || srv.selfTeam === 'spectator') &&
@@ -3289,12 +3361,17 @@ class PalmStrikeScript extends xb.Script {
         this.enemyRig.root.visible = false;
         this.playerRig.root.visible = srv.selfTeam !== 'spectator';
         this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
-        this.sound.playGong(true);
+        if (!srv.countdown) this.sound.playGong(true);
         this.triggerCallout(
           this.phase === GamePhase.PLAYING
             ? `${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.badge ?? 'FIGHT'}!`
             : 'ENABLE CAMERA TO FIGHT',
         );
+      }
+      const count = srv.countdown ?? 0;
+      if (this.duelCount !== count) {
+        this.duelCount = count;
+        if (!count) { this.triggerCallout('FIGHT!'); this.sound.playGong(true); }
       }
       this.roundTimer = srv.roundTimer;
     } else if (
@@ -3368,8 +3445,15 @@ class PalmStrikeScript extends xb.Script {
 
   private updateServerArena(dt: number): void {
     const input = this.inputHub.poll(dt, performance.now());
+    if (this.settingsOpen || document.hidden || this.duelCount > 0) {
+      input.moveX = input.moveZ = 0;
+      input.guardHeld = input.strongGuardHeld = false;
+      input.actions = [];
+    }
     this.playerRig.setTrackedHands(input.trackedHands, xb.core.camera);
     const srv = this.authClient.getSnapshot();
+    if (!srv.countdown && srv.roundTransitionTimer <= 0) this.deviceTest.input(input);
+    this.deviceTest.server(srv);
     const pack = GAME_PACKS[srv.gamePack] ?? GAME_PACKS.hand_combat;
     this.roundTimer = srv.roundTimer;
     if (srv.mode === '1v1') {
@@ -3381,6 +3465,7 @@ class PalmStrikeScript extends xb.Script {
     // Dispatch immediate action events (plus local audio feedback)
     let triggeredAction: MoveType = MoveType.NONE;
     for (const ev of input.actions) {
+      if (srv.countdown) break;
       if (!ev.pressed || ev.action === MoveType.NONE) continue;
       if (ev.action === MoveType.BLOCK || ev.action === MoveType.STRONG_GUARD) continue;
       if (ev.action === MoveType.DODGE_LEFT || ev.action === MoveType.DODGE_RIGHT) {
@@ -3497,6 +3582,7 @@ class PalmStrikeScript extends xb.Script {
                 ? 'block'
                 : speed > 0.12 ? 'walk' : 'idle';
       rig.setMoveState(anim, motion.ko ? koProgress : motion.moveProgress || 0, speed, vz * sin - vx * cos, vx * sin + vz * cos);
+      if (srv.mode === '1v1') rig.setIdentityLabel((f.id === 'bot-hard' ? 'AI · ' : 'RIVAL · ') + f.name, f.team);
       rig.setWeapon(f.weaponId);
       rig.setChiAura(f.chi / MAX_CHI);
       rig.update(dt);
@@ -3521,6 +3607,7 @@ class PalmStrikeScript extends xb.Script {
     this.onlineKnockouts.retain(activeIds, srv.selfId);
 
     if (selfFighter) {
+      this.playerRig.setIdentityLabel(srv.mode === '1v1' ? 'YOU · ' + selfFighter.name : '', selfFighter.team);
       this.playerRig.setWeapon(selfFighter.weaponId);
       this._scratchA.set(selfFighter.x, 0, selfFighter.z);
       const respawned = this.onlineKnockouts.isDown(selfFighter.id) && !selfFighter.ko;
@@ -3596,6 +3683,10 @@ class PalmStrikeScript extends xb.Script {
       const rate=this.renderCallRate.snapshot();
       this.hud?.setRendererPerformance(`WebGL render submissions/s · median ${rate.medianCallsPerSecond!.toFixed(1)} · p95 ${rate.p95CallsPerSecond!.toFixed(1)} · ${rate.sampleCount} one-second windows.`);
     }
+    const wasRecording = this.deviceTest.running;
+    this.deviceTest.frame(nowMs, rendererFrame, !document.hidden && !this.settingsOpen &&
+      (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE));
+    if (wasRecording && !this.deviceTest.running) this.hud?.setDeviceTestState(false, true);
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
     if (renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting) {
@@ -3615,7 +3706,7 @@ class PalmStrikeScript extends xb.Script {
       (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
        this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
     const steps = localFrameSteps(rawDt, activeLocalPlay);
-    const transitionDt = this.phase === GamePhase.ROUND_TRANSITION
+    const transitionDt = (this.phase === GamePhase.ROUND_TRANSITION || (this.phase === GamePhase.PLAYING && this.localFightCountdown > 0))
       ? transitionFrameSeconds(rawDt, !document.hidden) / steps.count : steps.dt;
     for (let i = 0; i < steps.count; i++) this.updateSimulation(steps.dt, nowMs, transitionDt);
     // Follow the rendered positions once per frame, including remote fighters.
@@ -3631,7 +3722,7 @@ class PalmStrikeScript extends xb.Script {
     this.shadowFraming.update(this.keyLight, this.sunOffset, this.shadowFighters);
     // Arena decoration is presentation-only. Update its instance matrices
     // once per rendered frame even when simulation needs catch-up steps.
-    this.arena?.update(this.simTime, steps.dt * steps.count);
+    this.arena?.update(this.simTime, steps.dt * steps.count, this.graphicsQuality === "low" || (this.graphicsQuality === "auto" && (this.graphicsLowPower || this.graphicsScale < 0.8)));
     if (this.arena) for (const portal of this.arena.portals) {
       if (portal.ringMesh.parent) portal.ringMesh.parent.visible = this.phase === GamePhase.EXPLORE;
     }
@@ -3776,6 +3867,25 @@ class PalmStrikeScript extends xb.Script {
         this.captureReplayFrame(0.01, true);
       }
       this.pushHud();
+      return;
+    }
+
+    // Pre-fight: consume gesture/key edges without advancing combat, AI, stamina or the clock.
+    if (this.phase === GamePhase.PLAYING && this.localFightCountdown > 0) {
+      const previous = Math.ceil(this.localFightCountdown - 1e-8);
+      this.localFightCountdown = Math.max(0, this.localFightCountdown - transitionDt);
+      if (this.localFightCountdown < 1e-8) this.localFightCountdown = 0;
+      this.inputHub.poll(dt, nowMs);
+      this.playerRig.setMoveState('idle', 0, 0);
+      this.enemyRig.setMoveState('idle', 0, 0);
+      this.playerRig.update(dt);
+      this.enemyRig.update(dt);
+      this.updateCamera(dt);
+      if (this.localFightCountdown === 0) {
+        this.sound.playGong(true);
+        this.triggerCallout('FIGHT!');
+      }
+      if (previous !== Math.ceil(this.localFightCountdown - 1e-8)) this.pushHud();
       return;
     }
 
@@ -3924,6 +4034,7 @@ class PalmStrikeScript extends xb.Script {
     }
 
     const inputState = this.inputHub.poll(dt, nowMs);
+    this.deviceTest.input(inputState);
     this.playerRig.setTrackedHands(inputState.trackedHands, xb.core.camera);
 
     const canGuard = !this.playerExhausted && this.playerStamina > 0;
@@ -3974,17 +4085,20 @@ class PalmStrikeScript extends xb.Script {
       this.queuePlayerAttack(ev.action, ev.strikePath);
     }
 
-    const moveForward = inputState.moveZ;
-    const moveStrafe = inputState.moveX;
+    const inputLength = Math.max(1, Math.hypot(inputState.moveX, inputState.moveZ));
+    const moveForward = inputState.moveZ / inputLength;
+    const moveStrafe = inputState.moveX / inputLength;
 
-    const toEnemy = this._scratchA.subVectors(this.enemyPos, this.playerPos).setY(0);
+    const toEnemy = this.fightForward.subVectors(this.enemyPos, this.playerPos).setY(0);
     const dist = Math.max(0.001, toEnemy.length());
     toEnemy.divideScalar(dist);
-    const rightVec = this._scratchB.set(-toEnemy.z, 0, toEnemy.x);
+    const rightVec = this.fightRight.set(-toEnemy.z, 0, toEnemy.x);
 
     const playerMoveSpeed = this.playerMove !== MoveType.NONE || this.playerHeldBlock || this.playerHeldStrongGuard ? 0.6 : 2.9;
-    this.playerPos.addScaledVector(toEnemy, moveForward * playerMoveSpeed * dt);
-    this.playerPos.addScaledVector(rightVec, moveStrafe * playerMoveSpeed * 0.85 * dt);
+    advanceFootwork(this.playerFootwork, this.playerPos,
+      (toEnemy.x * moveForward + rightVec.x * moveStrafe * 0.85) * playerMoveSpeed,
+      (toEnemy.z * moveForward + rightVec.z * moveStrafe * 0.85) * playerMoveSpeed,
+      dt, this.playerHitstunTimer > 0);
 
     // Keep inside fighting ring
     const ringMax = ARENAS[this.arenaId].ringRadius - 0.55;
@@ -4005,6 +4119,8 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimState = this.p1DodgeSide === 'left' ? 'dodge_left' : 'dodge_right';
       this.p1AnimP = 1 - this.p1DodgeTimer / DODGE_DURATION_SEC;
     } else if (this.playerMove !== MoveType.NONE) {
+      if (moveForward >= 0) this.stepIntoPunch(this.playerPos, this.enemyPos, this.playerMove,
+        this.playerMoveTimer, this.playerMoveDuration, dt, ringMax);
       this.playerMoveTimer += dt;
       const p = Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration));
       const isDodge =
@@ -4040,12 +4156,14 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimState = 'block';
       this.p1AnimP = 1;
     } else {
-      const mag = Math.hypot(moveForward, moveStrafe);
+      const mag = Math.min(1, Math.hypot(this.playerFootwork.x, this.playerFootwork.z) / 2.9);
       this.p1AnimState = mag > 0.1 ? 'walk' : 'idle';
       this.p1AnimP = 0;
       this.p1MoveSpd = mag;
     }
-    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, moveStrafe, moveForward, this.strikePath);
+    const gaitX = (this.playerFootwork.x * rightVec.x + this.playerFootwork.z * rightVec.z) / 2.9;
+    const gaitZ = (this.playerFootwork.x * toEnemy.x + this.playerFootwork.z * toEnemy.z) / 2.9;
+    this.playerRig.setMoveState(this.p1AnimState, this.p1AnimP, this.p1MoveSpd, gaitX, gaitZ, this.strikePath);
     if (this.playerSteps.update(dt, this.p1MoveSpd, this.p1AnimState === 'walk')) {
       this.sound.playFootstep(-0.25, this.p1MoveSpd);
     }
@@ -4068,6 +4186,8 @@ class PalmStrikeScript extends xb.Script {
         this.p2AnimState = this.p2DodgeSide === 'left' ? 'dodge_left' : 'dodge_right';
         this.p2AnimP = 1 - this.p2DodgeTimer / DODGE_DURATION_SEC;
       } else if (this.enemyMove !== MoveType.NONE) {
+        this.stepIntoPunch(this.enemyPos, this.playerPos, this.enemyMove,
+          this.enemyMoveTimer, this.enemyMoveDuration, dt, ringMax);
         this.enemyMoveTimer += dt;
         const p = Math.min(1, this.enemyMoveTimer / Math.max(0.01, this.enemyMoveDuration));
         const isDodge =
@@ -4154,12 +4274,22 @@ class PalmStrikeScript extends xb.Script {
       if (decision.triggerTelegraphAudio) {
         this.sound.playTelegraph();
       }
-      if (decision.triggerDodge) {
+      const guarding = !this.enemyExhausted && this.ai.isBlocking();
+      this.enemyHeldStrongGuard = guarding && decision.move === MoveType.STRONG_GUARD;
+      this.enemyHeldBlock = guarding && !this.enemyHeldStrongGuard;
+      const payForAction = (move: MoveType) => {
+        const next = spendMoveStamina({ value: this.enemyStamina, exhausted: this.enemyExhausted }, move);
+        if (!next) return false;
+        this.enemyStamina = next.value;
+        this.enemyExhausted = next.exhausted;
+        return true;
+      };
+      if (decision.triggerDodge && payForAction(decision.triggerDodge)) {
         this.p2DodgeTimer = DODGE_DURATION_SEC;
         this.p2DodgeSide = decision.triggerDodge === MoveType.DODGE_LEFT ? 'left' : 'right';
         this.sound.playDodge(decision.triggerDodge === MoveType.DODGE_LEFT ? -0.35 : 0.35);
       }
-      if (decision.executeAttack) {
+      if (decision.executeAttack && payForAction(decision.executeAttack)) {
         this.sound.playWhoosh(0.82);
         this.resolveEnemyAttack(decision.executeAttack, false);
       }
@@ -4167,9 +4297,11 @@ class PalmStrikeScript extends xb.Script {
       // AI footwork
       const enemySpeed = this.enemyHitstunTimer > 0 ? 0 : 2.15;
       const strafe = this.gamePack === 'hand_combat' || this.gamePack === 'wrestling_brawl' ? decision.desiredStrafe : 0;
-      this.enemyPos.addScaledVector(toEnemy, -decision.desiredAdvance * enemySpeed * dt);
-      this.enemyPos.addScaledVector(rightVec, strafe * enemySpeed * dt);
-      if (decision.state === AIState.DODGE) {
+      advanceFootwork(this.enemyFootwork, this.enemyPos,
+        (-toEnemy.x * decision.desiredAdvance + rightVec.x * strafe) * enemySpeed,
+        (-toEnemy.z * decision.desiredAdvance + rightVec.z * strafe) * enemySpeed,
+        dt, this.enemyHitstunTimer > 0);
+      if (decision.state === AIState.DODGE && this.p2DodgeTimer > 0) {
         const side = decision.move === MoveType.DODGE_LEFT ? 1 : -1;
         this.enemyPos.addScaledVector(rightVec, side * 1.25 * dt);
       }
@@ -4190,18 +4322,19 @@ class PalmStrikeScript extends xb.Script {
         let anim: typeof this.enemyAnimState = 'idle';
         if (decision.state === AIState.APPROACH || decision.state === AIState.RETREAT || decision.state === AIState.RECOVER ||
             Math.abs(strafe) > 0.02) anim = 'walk';
-        else if (decision.state === AIState.DODGE) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
+        else if (decision.state === AIState.DODGE && this.p2DodgeTimer > 0) anim = decision.move === MoveType.DODGE_LEFT ? 'dodge_left' : 'dodge_right';
         else if (decision.state === AIState.TELEGRAPH) anim = 'telegraph';
-        else if (decision.state === AIState.DEFEND) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
+        else if (decision.state === AIState.DEFEND && guarding) anim = decision.move === MoveType.STRONG_GUARD ? 'strong_guard' : 'block';
         else if (decision.state === AIState.SPECIAL) anim = 'special';
         else if (decision.state === AIState.ATTACK) {
           anim = this.enemyRig.mapMoveToAnim(decision.move);
         }
         this.p2AnimState = anim;
         this.p2AnimP = p;
-        this.p2MoveSpd = Math.min(1, Math.hypot(decision.desiredAdvance, strafe));
-        this.p2MoveX = -strafe;
-        this.p2MoveZ = decision.desiredAdvance;
+        this.p2MoveSpd = Math.min(1, Math.hypot(this.enemyFootwork.x, this.enemyFootwork.z) / 2.15);
+        this.p2MoveX = -(this.enemyFootwork.x * rightVec.x + this.enemyFootwork.z * rightVec.z) / 2.15;
+        this.p2MoveZ = -(this.enemyFootwork.x * toEnemy.x + this.enemyFootwork.z * toEnemy.z) / 2.15;
+        if (this.p2AnimState === 'idle' && this.p2MoveSpd > 0.1) this.p2AnimState = 'walk';
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd, this.p2MoveX, this.p2MoveZ);
       if (this.opponentSteps.update(dt, this.p2MoveSpd, this.p2AnimState === 'walk')) {
@@ -4225,8 +4358,8 @@ class PalmStrikeScript extends xb.Script {
     // Sync transforms facing each other
     this.playerRig.root.position.copy(this.playerPos);
     this.enemyRig.root.position.copy(this.enemyPos);
-    this.playerRig.root.lookAt(this.enemyPos.x, 0, this.enemyPos.z);
-    this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
+    this.playerRig.root.rotation.set(0, turnTowards(this.playerRig.root.rotation.y, duelYaw(this.playerPos, this.enemyPos), dt), 0);
+    this.enemyRig.root.rotation.set(0, turnTowards(this.enemyRig.root.rotation.y, duelYaw(this.enemyPos, this.playerPos), dt), 0);
 
     this.playerRig.setChiAura(this.playerChi / MAX_CHI);
 
@@ -4850,6 +4983,7 @@ class PalmStrikeScript extends xb.Script {
       enemyRounds: isRep ? this.replayP2Rounds : this.enemyRounds,
       roundsToWin: ROUNDS_TO_WIN,
       roundBanner: isRep ? this.replayRoundBanner : this.roundBanner,
+      fightCountdown: this.mode === 'server_arena' ? this.duelCount : Math.ceil(this.localFightCountdown - 1e-8),
       roundTimer: isRep ? this.replayTimerSec : this.roundTimer,
       comboCount: isRep ? this.replayComboCount : this.comboCount,
       enemyComboCount: this.enemyComboCount,

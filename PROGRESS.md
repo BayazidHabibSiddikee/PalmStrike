@@ -265,22 +265,66 @@
 - Added persistent Auto, Low and High graphics profiles in Settings. Auto retains frame-pressure adaptation, Low caps render resolution and shadow size, and High uses the higher bounded profile. The settings show the applied pixel ratio and shadow size. Chromium verified profile changes and persistence. Full suite passed 240/240, lint/build/bundle, Worker syntax and asset inventory checks passed. Device FPS and GPU power impact remain unmeasured.
 - Added a local-only microphone test that measures a bounded RMS input level without playback, recording or network transmission. It uses the selected microphone, times out after 15 seconds, and releases stream/context resources when stopped, settings close, the page is hidden or the track ends. Unit tests and production Chromium verified input level and track cleanup. Full suite passed 247/247, lint/build/bundle and asset inventory checks passed. Added the Chromium smoke to the quality workflow; live physical microphones and CI execution remain unverified.
 - Camera selection during a pending permission request now preserves the requested game action and rejects a late stream from the canceled device. Extended the production Chromium camera-device smoke to verify pending-start switching, stale-stream cleanup, Training resumption, and a later active-camera switch. On current HEAD, the full suite passed 253/253; lint, production build, bundle budget, Worker syntax and asset inventory passed, and the Chromium smoke passed. Physical-device behavior remains unverified.
-# Combat rules and kick action — 2026-12-27
 
-- Added `src/combatRules.ts` with bounded stamina costs, passive recovery, light/strong guard drain, exhaustion recovery and segment-to-hurtbox distance checks.
-- Local combat now charges moves, prevents actions while exhausted, releases guard at zero, and renders a stamina meter. P2P state sync and authoritative room snapshots carry stamina/exhaustion.
-- Node and Cloudflare room servers validate move costs, charge held guard, regenerate after release, reject guard at zero, and reset/migrate stamina state. Server hit checks use a narrow forward strike capsule plus a documented 0.46 m combined hurtbox allowance.
-- Added a front kick on keyboard `V`, deterministic 1.6 m server reach and procedural/VRM kick animation routing (the existing kick FBX action is reused when loaded).
-- Added unit coverage for stamina, in/out/side/behind capsule checks, kick keyboard input, server-authoritative stamina, long-gap rejection, kick reach and legacy Worker room-state migration.
-- Verified 426/426 tests, both client/server TypeScript lint passes, production build, bundle budget check, Cloudflare Worker syntax check, and `git diff --check`. Multiplayer suite passed 11/11 after punch reach was tuned to preserve the 1.8 m duel spawn while rejecting the 3.2 m regression case.
-- Bundle check reports entry 465.6 KB (122.1 KB gzip) and 3D engine 2708.8 KB (767.3 KB gzip). Build retains its existing >1 MB chunk advisory.
-- No physical-camera kick recognition was implemented: the current camera provider has hand landmarks only. No training was run locally.
-# Webcam kick hand command — 2026-12-27
+- 2026-12-27 — Tuned AI spacing with 27 settings. The chosen settings put 508 of 532 swings within the proposed reach on 64 held-out simulated bouts. All 32 idle-target bouts had at least one reach opportunity. The old controller reached that same envelope on 52 of 598 swings. These are kinematic simulations with simplified knockback, not measured hits in rendered matches. Isolated movement vectors from impact effects and animated the step during wind-up. Independent desktop and mobile gameplay validation remains open.
 
-- Added `KickGestureDetector`: hold two fingers extended with the palm center in the lower camera area (normalized y >=0.58) for 120 ms; then close to fist and sweep upward by at least 0.16 normalized y / 0.18 total distance, within 360 ms, at >=1.15 normalized units/s, with <=0.12 horizontal drift and >=0.72 handedness confidence.
-- One trigger requires the preparation pose again and has a 750 ms cooldown. A tracking gap over 120 ms, ambiguous/inferred hands, low confidence, marker mode, or incomplete preparation cancels/rejects the command.
-- The detector runs before ordinary punch arbitration. A successful gesture emits existing `MoveType.KICK` through `WebcamHandProvider`; no separate client damage path was added. Keyboard `V` remains available.
-- Onboarding, the training panel, calibration settings and the controls note now show `✌ low → ✊ quick up`, plus the reset pose. They explain this commands a kick and does not track legs. The active HUD label briefly shows kick ready/triggered.
-- Deterministic unit tests cover one-shot behavior, cooldown/reset, distance/speed/confidence thresholds, loss, left/right independence, punch/block/parry/dodge separation and provider routing. GestureEngine integration checks the synthetic landmark sequence emits KICK exactly once. Node multiplayer test checks the existing server charges 16 stamina and applies server-owned damage; Worker tests already cover kick and stamina.
-- These are synthetic/software tests only. No physical webcam run has validated recognition reliability or mobile ergonomics.
-- Final verification: `npm test` passed 434/434; `npm run lint`, `npm run build`, `npm run check:bundle`, `node --check cloudflare/worker.js`, and `git diff --check` passed. Bundle budget reports entry 470.1 KB (123.5 KB gzip), engine 2708.8 KB (767.3 KB gzip). Build retains the existing >1 MB chunk advisory. No physical-camera performance or accuracy claim is made.
+- Added Lantern Harbor, Sunset Canyon and Neon Rooftop as device-local settings. Both servers now enforce the same 1.56 punch and 1.69 heavy limits as local hand combat. Added a Cloudflare Free packaging command with same-origin arena routing, asset checks and a separate SQLite room namespace. Production deployment remains separate.
+- Four room checks exposed the difference between the 1.8 starting gap and 1.56 hand reach. Added a bounded 0.30-unit approach during player wind-up in local play and both authoritative simulations. Damage still uses the position at impact.
+
+## Duel facing and damage
+
+Replaced local lookAt Euler extraction with explicit horizontal yaw. Five focused combat tests passed locally. Added a staged Chromium check for a player punch reducing opponent HP.
+
+## Guest duels
+
+Added guest matchmaking via the public directory and rival-only quick chat. All 12 focused Worker room tests passed. Simultaneous searches can open separate rooms. No camera sharing or payments enabled.
+
+## Opt-in duel calls
+
+Added socket-bound consent, optional microphone, bounded server relay and teardown for 1v1. Calls are excluded from room persistence. Focused Worker tests passed 14/14. No checkout enabled. Browser tests use simulated hardware.
+
+Anonymous fallback uses the server input rules. Focused Worker tests 16/16 passed including human priority, damage, stamina and unranked fallback.
+
+Anonymous 1v1 now freezes inputs and the round clock during the server countdown. Worker room tests 16/16 passed locally.
+
+Anonymous 1v1 now uses the Cloudflare directory to pair simultaneous requests. The local Worker and Chromium checks cover two separate searches and automatic match start.
+
+## 2026-12-28 — Strike gameplay and environment polish
+
+Introduced an analytic velocity response for local fighters and both arena servers, with distinct control and knockback velocities and shortest-arc turning. Riven now makes decisions every 210–300 ms, has less reliable guarding, and leaves 720–960 ms between attack attempts. Local tactical AI reactions and combo frequency were modestly reduced.
+
+Preserved arena layouts and added deterministic roughness/flake/relief maps, dark painted rooftop fissures, desaturated sand, small partly buried canyon rocks with grazing-angle lighting and subtle ripple shimmer, and 96 lit instanced dust grains (24 in low graphics mode), with distance fog. Dust is a particle approximation of suspended dust; the ripple shimmer is local shading, not full scene refraction.
+
+Existing MediaPipe landmarks now use movement-axis hysteresis, confirmed tracking, brief cross-guard confirmation, single-palm outward dodge and immediate neutral input when hands disappear. Existing gesture actions and authoritative checks are reused.
+
+Focused Node tests: 61 passed, covering server ring boundaries, damage, AI reactions/recovery, constant-input acceleration/reversal/braking at 20/30/60/120 Hz, minimum-angle turning, texture-map variation, palm dead zones and loss, and kick routing. Worker syntax passed. Full CI, WebGL appearance, physical-camera reliability, and device performance remain pending.
+
+### Device-validation follow-up
+
+- Added a renewable 500 ms human movement/guard lease in both authoritative simulators; old Worker room restores clear held input rather than replaying it. Opening settings clears held input and suppresses online command dispatch; hidden tabs send neutral commands.
+- Added local opt-in test reports (Settings > graphics/performance). Aggregate data only; no uploaded media, identities or room codes. The report distinguishes update cadence, WebGL submission rate, detected hand samples, recognized input actions and server-observed moves, damage and opponent type.
+- Focused Node tests: 20/20 passed (Worker room and device report); Worker syntax passed. No physical webcam or GPU is available in the execution environment. Real-device user observations and reports remain required.
+
+### Duel usability and free-tier media follow-up
+
+- CI exposed a 4v4 fixture that depended on stale movement persisting forever. The fixture now renews the input like a live client, preserving the 500 ms safety lease.
+- Hold two fingers anywhere in the frame for 350 ms to kick, with lower classification threshold and tolerance for brief uncertain frames; kick takes precedence over the generic punch cooldown. Physical camera verification remains open.
+- Anonymous and custom 1v1 show local/opponent names, teams and in-world labels. The opponent remains visibly identified as AI if it is a bot.
+- The live Worker's secret-name list contains no Realtime SFU/TURN credentials. Added a separate, mutually accepted voice-only mode to the existing low-bandwidth duel media relay (no camera opening/forwarding, explicit mic enable, three-minute maximum). Kept video consent, improved JPEG size handling and simultaneous invite recovery. Kept SFU for other modes; it still needs configuration. Browser/device audio quality, cost under load and real webcam validation are not established.
+- Focused Worker and kick tests passed (27/27); updated two-client Chromium smoke to exercise voice-only mode too. Worker and smoke syntax passed. Full CI is required before deployment.
+
+### First-screen simplification
+
+- Replaced the dashboard-like start screen with one prominent Find opponent action, a short description, camera/keyboard choices and a compact how-to-play disclosure. Practice and friend rooms are secondary; arcade, fighters, advanced rooms and other features remain reachable in the lower menu.
+- Online room UI now defaults to 1v1, removes the obsolete architecture toggle from view and hides configuration/privacy details while actively searching (privacy information remains available before joining).
+- Added browser smoke assertions that the primary button is visible on first view at 320, 375 and 680 px and the advanced menu is below it. Explicitly select 4v4 in team smoke now that the default is 1v1. Local script syntax checks passed. No local Chromium binary or dependencies are available; production CI remains the browser validation gate.
+
+- Redesign CI run 52168711198 passed 453 tests (0 failures, 1 skip), production build, the three-width first-screen/mobile menu test, 4v4 browser movement and earlier browser checks. It stopped at the camera-cancellation race because its raw pointer helper did not scroll the now-below-fold Training button. Updated that helper to scroll and verify the actual pointer hit before clicking, keeping the cancellation and track-release assertions intact. Awaiting a complete rerun.
+
+- Full redesign CI run 52170212512 succeeded, including production Chromium and staged release checks. The previously truncated progress log has been restored from the last intact revision; the first-screen and camera retry entries are preserved.
+
+### Minimal lobby and fight-start countdown
+
+- Simplified the landing screen further with a solid dark background, compact brand, one prominent Find opponent action, short control choices and understated secondary links. Advanced modes remain below the fold.
+- Added a central accessible 3–2–1 countdown for local first fights/rematches and authoritative 1v1 starts, including custom rooms. During the countdown, the simulation, timer, health and stamina stay unchanged; authoritative servers reject input. Legacy peer-to-peer and team modes retain their existing start rules.
+- Worker regression suite passed 20/20 locally, including new custom 1v1 countdown tests. Source and browser scripts passed Node syntax checks. Added deterministic Chromium countdown and four-width landing checks. Full CI and physical-device verification remain pending.

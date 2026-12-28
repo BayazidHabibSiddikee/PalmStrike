@@ -39,6 +39,7 @@ test('Worker enforces lobby weapon selection, reach, damage and attack speed', a
   assert.equal(snapshots.at(-1).fighters[0].weaponId, 'soulsucker_sword');
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   await send(0, 'select_weapon', { weaponId: 'chevalier_sword' });
   await send(0, 'input', { action: 'right_punch', pressed: true, damage: 999 });
   const weapon = WEAPONS.soulsucker_sword;
@@ -54,6 +55,7 @@ test('Worker rejects long-gap hits and enforces authoritative stamina and kick r
   const { room, send } = fixture();
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   const attacker = room.fighters.get('p0');
   const victim = room.fighters.get('p1');
   victim.z = attacker.z - 3.2;
@@ -76,6 +78,7 @@ test('Worker drains held guard, releases it at zero stamina and restores stamina
   const { room, send } = fixture();
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   const fighter = room.fighters.get('p0');
   await send(0, 'input', { blocking: true });
   for (let i = 0; i < 20; i++) api.stepRoom(room, 0.05);
@@ -303,4 +306,175 @@ test('team respawns avoid occupied slots and clear stale input and guard state',
     assert.ok(Math.hypot(fighter.x, fighter.z) < 5.6);
   }
   assert.ok(Math.hypot(first.x - second.x, first.z - second.z) > 1.2);
+});
+
+test('anonymous duel persists and only the rival receives rate-limited fighting chat', async () => {
+  const { room, send, snapshots } = fixture();
+  room.anonymous = true;
+  assert.equal(api.restoreRoom(api.serializeRoom(room)).anonymous, true);
+  await send(0, 'quick_chat', { text: 'Nice hit!' });
+  assert.equal(snapshots.length, 0);
+  room.phase = 'fighting';
+  await send(2, 'quick_chat', { text: 'Nice hit!' });
+  await send(0, 'quick_chat', { text: '<script>' });
+  await send(0, 'quick_chat', { text: 'Nice hit!' });
+  await send(0, 'quick_chat', { text: 'Well played!' });
+  assert.deepEqual(snapshots, [{ type: 'quick_chat', text: 'Nice hit!' }]);
+});
+
+test('duel media requires two distinct fighter grants and ends on withdrawal', async () => {
+  const { room, send, snapshots } = fixture();
+  room.phase = 'fighting';
+  const signal = (i:number, op:string, id = '') => send(i,'duel_video',{op,id,data:'/9j/AAAA'});
+  await signal(2,'request');
+  assert.equal(snapshots.length,0);
+  await signal(0,'request');
+  const id = room.videoCall.id;
+  snapshots.length = 0;
+  await signal(0,'accept',id);
+  await signal(2,'accept',id);
+  await signal(0,'frame',id);
+  assert.equal(snapshots.length,0);
+  await signal(1,'accept',id);
+  assert.equal(snapshots.length,2);
+  assert.equal(api.serializeRoom(room).videoCall,undefined);
+  snapshots.length=0;
+  await signal(2,'frame',id);
+  await signal(1,'frame','old');
+  await signal(0,'frame',id);
+  assert.equal(snapshots.length,1);
+  await signal(1,'stop',id);
+  snapshots.length=0;
+  await signal(1,'audio',id);
+  assert.equal(snapshots.length,0);
+  assert.equal(room.videoCall,undefined);
+});
+
+test('declining a video invite clears the pending call', async () => {
+  const {room,send}=fixture();
+  room.phase='fighting';
+  await send(0,'duel_video',{op:'request'});
+  await send(1,'duel_video',{op:'stop',id:room.videoCall.id});
+  assert.equal(room.videoCall,undefined);
+});
+
+test('empty anonymous duel gets a visible unranked hard bot that closes and deals damage', async () => {
+  const {room,hub}=fixture('1v1',1);
+  room.clients.delete('p1');
+  room.gamePack='hand_combat';
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.fighters.size,1);
+  room.anonymous=true;
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.phase,'fighting');
+  const player=room.fighters.get('p0');
+  const hp=player.hp;
+  const bot=room.fighters.get('bot-hard');
+  assert.equal(bot.name,'Riven');
+  assert.equal(room.countdown,3);
+  await hub.handleMessage(room.clients.get('p0'),JSON.stringify({type:'input',action:'kick',pressed:true}));
+  assert.equal(player.move,'none');
+  for(const expected of [2,1,0]) {
+    for(let i=0;i<20;i++) api.stepRoom(room,0.05);
+    assert.equal(room.countdown,expected);
+    assert.equal(room.roundTimer,99);
+    assert.equal(player.hp,hp);
+    assert.equal(bot.stamina,100);
+  }
+  let minimumStamina=100, attacks=0, lastMove='none';
+  for(let i=0;i<120;i++) {
+    api.stepRoom(room,0.05);
+    minimumStamina=Math.min(minimumStamina,bot.stamina);
+    if(bot.move!=='none' && lastMove==='none') attacks++;
+    lastMove=bot.move;
+  }
+  assert.ok(player.hp<hp);
+  assert.ok(minimumStamina<100);
+  assert.ok(attacks>=1 && attacks<=8, 'bot leaves recovery windows');
+  assert.equal(await hub.recordMatch(room),true);
+});
+
+test('second player takes priority over bot timeout',async()=>{
+  const {room,hub}=fixture();
+  room.anonymous=true;
+  await hub.fillEmptyDuel(room);
+  assert.equal(room.phase,'lobby');
+  assert.equal(room.fighters.has('bot-hard'),false);
+});
+
+test('authoritative footwork accelerates, stops and stays inside the ring', () => {
+  const {room}=fixture();
+  room.phase='fighting';
+  const a=room.fighters.get('p0'), b=room.fighters.get('p1');
+  a.x=0; a.z=0; a.yaw=0; b.x=0; b.z=4;
+  a.inputZ=1;
+  api.stepRoom(room,0.05);
+  assert.ok(a.z>0 && a.z<3.1*0.05);
+  const first=a.z;
+  api.stepRoom(room,0.05);
+  assert.ok(a.z-first>first);
+  a.inputZ=0;
+  for(let i=0;i<20;i++) api.stepRoom(room,0.05);
+  assert.ok(Math.hypot(a.walkX,a.walkZ)<0.001);
+  a.inputZ=-1;
+  for(let i=0;i<100;i++) api.stepRoom(room,0.05);
+  assert.ok(Math.hypot(a.x,a.z)<=5.6+1e-6);
+});
+
+test('Worker expires held human movement and guard after 500ms without input', async () => {
+  const { room, send } = fixture();
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
+  await send(0, 'input', { moveX: 1, moveZ: -1, blocking: true });
+  const fighter = room.fighters.get('p0');
+  const expires = fighter.inputExpiresAt;
+  api.stepRoom(room, 0.05, expires - 1);
+  assert.equal(fighter.inputX, 1);
+  assert.equal(fighter.blocking, true);
+  api.stepRoom(room, 0.05, expires);
+  assert.equal(fighter.inputX, 0);
+  assert.equal(fighter.inputZ, 0);
+  assert.equal(fighter.blocking, false);
+  await send(0, 'input', { moveZ: 1, strongGuard: true });
+  assert.equal(fighter.inputZ, 1);
+  assert.equal(fighter.strongGuard, true);
+  const restored = api.restoreRoom(api.serializeRoom(room)).fighters.get('p0');
+  assert.equal(restored.inputZ, 0);
+  assert.equal(restored.strongGuard, false);
+});
+
+test('voice-only consent grants audio but never camera frames', async () => {
+  const {room,send,snapshots}=fixture();
+  room.phase='fighting';
+  await send(0,'duel_video',{op:'request',mode:'voice'});
+  const id=room.videoCall.id;
+  assert.equal(snapshots.at(-1).mode,'voice');
+  await send(1,'duel_video',{op:'accept',id,mode:'video'});
+  assert.equal(snapshots.at(-1).mode,'voice');
+  snapshots.length=0;
+  await send(0,'duel_video',{op:'frame',id,data:'/9j/AAAA'});
+  assert.equal(snapshots.length,0);
+  await send(0,'duel_video',{op:'audio',id,data:'AAAA'});
+  assert.equal(snapshots.length,1);
+  assert.equal(snapshots[0].op,'audio');
+});
+
+test('custom 1v1 starts at three, rejects early input and freezes the combat clock', async () => {
+  const { room, send, snapshots } = fixture();
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  const fighter = room.fighters.get('p0');
+  const initial = { x: fighter.x, z: fighter.z, hp: fighter.hp, stamina: fighter.stamina };
+  assert.equal(snapshots.at(-1).countdown, 3);
+  await send(0, 'input', { action: 'kick', pressed: true, moveX: 1, blocking: true });
+  assert.equal(fighter.move, 'none');
+  for (const expected of [2, 1, 0]) {
+    for (let i = 0; i < 20; i++) api.stepRoom(room, 0.05);
+    assert.equal(room.countdown, expected);
+    assert.equal(room.roundTimer, 99);
+    assert.deepEqual({ x: fighter.x, z: fighter.z, hp: fighter.hp, stamina: fighter.stamina }, initial);
+  }
+  await send(0, 'input', { action: 'kick', pressed: true });
+  assert.equal(fighter.move, 'kick');
 });
