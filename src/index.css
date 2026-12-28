@@ -5388,3 +5388,13 @@ canvas {
   .ps-landscape-card { padding:12px 16px; gap:8px; }
   .ps-landscape-icon { max-height:36px; }
 }
+
+
+/* Camera setup: a stable, opaque menu instead of an expensive live backdrop.
+   This selector does not affect the skeleton preview or match canvas. */
+body.ps-camera-preflight .ps-title-screen {
+  background:
+    radial-gradient(ellipse at 18% 35%, #351d1b 0%, transparent 48%),
+    radial-gradient(ellipse at 80% 58%, #30251b 0%, transparent 48%),
+    #0b090c;
+}

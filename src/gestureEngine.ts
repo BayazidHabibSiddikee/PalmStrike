@@ -102,6 +102,7 @@ export class GestureEngine {
       move: MoveType,
     ) => void,
     onTelemetry?: (snap: GestureSnapshot) => void,
+    private readonly cpuFirst = false,
   ) {
     this.onGesture = onGesture;
     this.onStatusChange = onStatusChange;
@@ -211,11 +212,11 @@ export class GestureEngine {
         });
         let detector: HandLandmarker;
         try {
-          detector = await create('GPU');
+          detector = await create(this.cpuFirst ? 'CPU' : 'GPU');
         } catch (error) {
-          // A cancelled GPU load must not launch a CPU load.
+          // A cancelled delegate load must not launch another detector.
           if (gen !== this.startGeneration) return;
-          detector = await create('CPU');
+          detector = await create(this.cpuFirst ? 'GPU' : 'CPU');
         }
         if (gen !== this.startGeneration) {
           detector.close();
@@ -424,6 +425,14 @@ export class GestureEngine {
       return;
     }
 
+    // A synchronous inference may stall on a slow GPU. Never emit an attack
+    // or readiness observation from a result that is already stale.
+    if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
+      const priorTime = this.lastVideoTime;
+      this.resetTracking('Waiting for camera frames');
+      this.lastVideoTime = priorTime;
+      return;
+    }
     this.lastGoodFrameMs = now;
     const hands = result.landmarks ?? [];
     const handedness = result.handedness ?? [];

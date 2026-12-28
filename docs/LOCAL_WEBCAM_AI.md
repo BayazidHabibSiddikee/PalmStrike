@@ -67,7 +67,7 @@ test photo. It is not a deployable game asset. Download separately and set
 photo hash). Follow the portable Playwright/Chromium configuration in
 [BROWSER_DEVICE_READINESS.md](BROWSER_DEVICE_READINESS.md).
 
-Observed actual Chromium/SwiftShader results:
+Initial actual Chromium/SwiftShader results (before the preflight responsiveness change):
 - No camera requests or hand model downloads on title before Enable Camera.
 - Local WASM loader JS, WASM binary and pinned task all returned HTTP 200;
   the real detector initialized with external requests blocked.
@@ -79,3 +79,5 @@ Observed actual Chromium/SwiftShader results:
 - Headless software rendering was too slow to confirm three consecutive
   fresh hand frames; competitive entry was correctly still gated. This is
   not a physical camera, phone FPS or gesture-recognition benchmark.
+
+The follow-up [camera preflight responsiveness](CAMERA_PREFLIGHT_RESPONSIVENESS.md) stage achieved three fresh observations in the same browser. The browser script now requires readiness and verifies the render pause/resume as well.

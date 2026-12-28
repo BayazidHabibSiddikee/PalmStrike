@@ -181,3 +181,35 @@ test('actual multiplayer input serializer never sends extra video, landmarks or 
   expect(Object.keys(packets[0]).sort()).toEqual(['action','blocking','moveX','moveZ','pressed','seq','strongGuard','type']);
   expect(packets[0].moveX).toBe(0.123);
 });
+
+test('inference arriving after the freshness deadline cannot publish a gesture or reused frame', async () => {
+  await engine.start(fakeStream().stream);
+  const e=engine as any;
+  Object.assign(e.lastSnapshot,{handsDetected:2,moveX:1,moveZ:1,timestamp:clock});
+  let calls=0;
+  detector.detectForVideo=()=>{calls++;clock+=CAMERA_FRAME_MAX_AGE_MS+1;return {landmarks:[],handedness:[]};};
+  e.processFrame();
+  expect(engine.getSnapshot().handsDetected).toBe(0);
+  expect(engine.getSnapshot().moveX).toBe(0);
+  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
+  e.processFrame();
+  expect(calls).toBe(1);
+  video.currentTime=1;
+  detector.detectForVideo=()=>{calls++;return {landmarks:[],handedness:[]};};
+  e.processFrame();
+  expect(calls).toBe(2);
+  expect(engine.getSnapshot().label).toBe('Show Hands');
+});
+
+test('software renderer prefers CPU inference and retains guarded GPU fallback',async()=>{
+  engine.dispose();engine=new GestureEngine(()=>{},()=>{},undefined,undefined,true);
+  const delegates:string[]=[];
+  HandLandmarker.createFromOptions=async(_vision,options)=>{
+    const delegate=options.baseOptions?.delegate??'';delegates.push(delegate);
+    if(delegate==='CPU')throw Error('unsupported');
+    return detector;
+  };
+  await engine.start(fakeStream().stream);
+  expect(delegates).toEqual(['CPU','GPU']);
+  expect(engine.getStatus()).toBe('active');
+});

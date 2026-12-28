@@ -91,6 +91,7 @@ import { InputHub, type AggregatedInputState } from './input/inputHub.ts';
 import { LandscapeGate } from './game/landscapeGate.ts';
 import { PendingCameraCapture } from './input/cameraCapture.ts';
 import { CameraReadiness } from './input/cameraReadiness.ts';
+import { cameraPreflightIdle, prefersCpuHandTracking } from './game/cameraPreflight.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
@@ -117,6 +118,36 @@ class PalmStrikeScript extends xb.Script {
   private textures!: ProceduralTextureSet;
   private vrmTextureQuality = NO_TEXTURE_ENHANCEMENT;
   private renderQualityGovernor: RenderQualityGovernor | null = null;
+  private handTrackingCpuFirst = false;
+  private restorePreflightRender: (() => void) | null = null;
+
+  private cameraPreflightIdle(): boolean {
+    const renderer = xb.core.renderer;
+    return renderer instanceof THREE.WebGLRenderer && cameraPreflightIdle({
+      phase: this.phase, cameraStatus: this.cameraStatus,
+      tutorialOpen: this.tutorialOpen, studioOpen: this.studioOpen,
+      xrPresenting: renderer.xr.isPresenting,
+    });
+  }
+
+  private installPreflightRender(): void {
+    const core = xb.core;
+    const previous = core.renderSceneOverride;
+    const render = (renderer: typeof core.renderer, scene: THREE.Scene, camera: THREE.Camera) => {
+      const idle = this.cameraPreflightIdle();
+      document.body.classList.toggle('ps-camera-preflight', idle);
+      if (idle) return;
+      // Preserve XRBlocks' normal effects path and any pre-existing override.
+      if (previous) previous(renderer, scene, camera);
+      else if (core.effects) core.effects.render(camera);
+      else renderer.render(scene, camera);
+    };
+    core.renderSceneOverride = render;
+    this.restorePreflightRender = () => {
+      if (core.renderSceneOverride === render) core.renderSceneOverride = previous;
+      document.body.classList.remove('ps-camera-preflight');
+    };
+  }
   private renderQualityDisposed = false;
   private appliedGraphicsProfile: GraphicsProfile | null = null;
   private sound!: SoundEngine;
@@ -403,6 +434,15 @@ class PalmStrikeScript extends xb.Script {
     let maxAniso = 4;
     let shadowResolution = 1024;
     if (renderer instanceof THREE.WebGLRenderer) {
+      // Treat explicit software GL as a CPU inference device. Inspect only
+      // locally; do not persist or transmit renderer identity.
+      try {
+        const gl = renderer.getContext();
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        this.handTrackingCpuFirst = prefersCpuHandTracking(String(
+          gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) ?? '',
+        ));
+      } catch { /* masked or unavailable: retain GPU-first */ }
       const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
       const constrained = window.matchMedia('(pointer: coarse)').matches ||
         (typeof deviceMemory === 'number' && deviceMemory <= 4);
@@ -440,6 +480,7 @@ class PalmStrikeScript extends xb.Script {
         maxAniso, renderer.capabilities.maxTextureSize, constrained,
       );
     }
+    this.installPreflightRender();
     this.textures = createProceduralTextures(maxAniso);
 
     // Balanced warm/cool 3-point lighting rig
@@ -1173,6 +1214,7 @@ class PalmStrikeScript extends xb.Script {
             if (ready || this.pendingCameraAction && !this.pendingCameraNeedsHands) this.runCameraReadyAction();
             if (changed || this.tutorialOpen || this.settingsOpen) this.pushHud();
           },
+          this.handTrackingCpuFirst,
         );
 
         engine.setSensitivity(this.save.sensitivity);
@@ -3819,6 +3861,9 @@ class PalmStrikeScript extends xb.Script {
     this.lastFrameMs = nowMs;
     this.cameraFrameDt = rawDt;
     const orientationBlocked=this.syncLandscape();
+    // The title has no match clock. Do not animate rigs, particles or camera
+    // while the detector is acquiring hands; network/lifecycle callbacks stay live.
+    if (this.cameraPreflightIdle()) return;
     // Offline play actually pauses. The server/peer match continues; the
     // rotated player's input is neutral, never used to stop its shared clock.
     if(orientationBlocked && (this.phase===GamePhase.EXPLORE ||
@@ -5290,6 +5335,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   dispose() {
+    this.restorePreflightRender?.();
+    this.restorePreflightRender = null;
     this.renderQualityDisposed = true;
     this.avatarSelection.invalidateAll();
     this.discardStagedVrm('p1');

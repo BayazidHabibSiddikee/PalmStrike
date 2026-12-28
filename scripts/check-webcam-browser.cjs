@@ -27,7 +27,17 @@ async function check(){
   });
   await page.addInitScript(()=>{
    localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'mountain_dojo'}));
-   window.cameraFixture={requests:0,tracks:[],show:false};
+   window.cameraFixture={requests:0,tracks:[],show:false,draws:0};
+   for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
+     if(!proto)continue;
+     for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+       const original=proto[name];if(typeof original!=='function')continue;
+       proto[name]=function(...args){
+         if(this.canvas===window.cameraFixture.sceneCanvas) window.cameraFixture.draws++;
+         return original.apply(this,args);
+       };
+     }
+   }
    navigator.mediaDevices.getUserMedia=async options=>{
     if(options.audio!==false)throw new Error('Unexpected microphone request');
     window.cameraFixture.requests++;
@@ -52,24 +62,39 @@ async function check(){
   });
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
+  await page.evaluate(()=>{
+    window.cameraFixture.sceneCanvas=[...document.querySelectorAll('canvas')].find(c=>!c.closest('#ps-ui-root')&&c.width>=500);
+    if(!window.cameraFixture.sceneCanvas)throw Error('No scene canvas');
+  });
+  await page.waitForFunction(()=>window.cameraFixture.draws>0);
   const titleCam=page.locator('#ps-title-cam'),readiness=page.locator('#ps-camera-ready');
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),0);
   assert.equal(assets.length,0);
   console.log('Title: no webcam or AI asset download before explicit enable.');
   await titleCam.tap();
+  await page.waitForFunction(()=>document.body.classList.contains('ps-camera-preflight'));
   await page.waitForFunction(()=>document.querySelector('#ps-title-cam')?.getAttribute('aria-pressed')==='true',null,{timeout:90000});
   console.log('Actual MediaPipe camera initialized:',await readiness.innerText());
   await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.textContent.includes('Show a hand'));
   assert.equal(await readiness.getAttribute('data-ready'),'false');
+  const drawCount=await page.evaluate(()=>window.cameraFixture.draws);
+  const acquisitionStart=Date.now();
   await page.evaluate(()=>{window.cameraFixture.show=true;});
   await page.waitForFunction(()=>/(Hold your hand|Ready · (one|both) hand)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
   console.log('Real model detected a hand from the official static-photo stream:',await readiness.innerText());
+  await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.getAttribute('data-ready')==='true',null,{timeout:45000});
   const ready=await readiness.getAttribute('data-ready');
+  console.log('Three fresh real detections reached ready in',Date.now()-acquisitionStart,'ms');
+  assert.equal(await page.evaluate(()=>window.cameraFixture.draws),drawCount,'3D scene rendered during preflight');
+  await page.evaluate(()=>{window.cameraFixture.show=false;});
+  await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.getAttribute('data-ready')==='false',null,{timeout:15000});
+  console.log('Removing the hand revoked readiness.');
   await titleCam.tap();
   await page.waitForFunction(()=>document.querySelector('#ps-title-cam')?.textContent==='Enable Camera');
   assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended')),true);
   assert.equal(await readiness.getAttribute('data-ready'),'false');
-  console.log('Camera stopped; native media track closed.');
+  await page.waitForFunction(previous=>!document.body.classList.contains('ps-camera-preflight')&&window.cameraFixture.draws>previous,drawCount);
+  console.log('Camera stopped; native media track closed; 3D title rendering resumed.');
   const model=assets.find(a=>a.url.endsWith('/hand_landmarker.task')),wasm=assets.find(a=>a.url.endsWith('.wasm'));
   assert.ok(model&&model.status===200,'Missing local task');
   assert.ok(wasm&&wasm.status===200&&wasm.mime?.includes('application/wasm'),'Missing local WASM or incorrect MIME');
