@@ -6,7 +6,7 @@
     <title>PalmStrike – The Gesture Arena</title>
     <meta
       name="description"
-      content="Enter the PalmStrike gesture arena. Fight using real-time webcam hand gestures, challenge friends online, and master three explorable arenas."
+      content="Enter the PalmStrike gesture arena. Fight using real-time webcam hand gestures, challenge friends online, and master five combat arenas."
     />
     <meta name="google-adsense-account" content="ca-pub-8111347450226500" />
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8111347450226500" crossorigin="anonymous"></script>
@@ -30,6 +30,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <div id="ps-boot" role="status" aria-live="polite">
+      <strong>PALMSTRIKE</strong>
+      <p id="ps-boot-message">Preparing the arena…</p>
+      <button id="ps-boot-retry" type="button" hidden>Reload game</button>
+    </div>
     <script type="module" src="/src/index.ts"></script>
   </body>
 </html>

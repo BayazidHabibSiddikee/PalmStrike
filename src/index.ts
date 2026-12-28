@@ -5271,8 +5271,22 @@ class PalmStrikeScript extends xb.Script {
 document.addEventListener('DOMContentLoaded', () => {
   const options = new xb.Options();
   options.enableVR();
+  // PalmStrike renders its own 3D world and uses the native webcam directly.
+  // XRBlocks' desktop simulator otherwise auto-starts without WebXR and
+  // awaits a remote living-room GLB before the game's first frame.
+  options.enableSimulator = false;
+  options.xrButton.alwaysAutostartSimulator = false;
+  options.xrButton.showEnterSimulatorButton = false;
+  options.xrButton.enabled = !!navigator.xr;
   xb.add(new PalmStrikeScript());
-  xb.init(options).catch((err) => {
+  const boot = document.getElementById('ps-boot');
+  document.getElementById('ps-boot-retry')?.addEventListener('click', () => location.reload());
+  xb.init(options).then(() => {
+    boot?.remove();
+  }).catch((err) => {
     console.error('PalmStrike initialization error:', err);
+    const message = document.getElementById('ps-boot-message');
+    if (message) message.textContent = 'PalmStrike could not start. Try reloading or use a browser with WebGL 2.';
+    document.getElementById('ps-boot-retry')?.removeAttribute('hidden');
   });
 });

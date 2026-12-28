@@ -5319,3 +5319,45 @@ canvas {
   .ps-practice-head span { flex-basis: 100%; }
   .ps-practice-head button { flex: 1; }
 }
+
+/* Visible startup/error feedback even before the game renderer mounts. */
+#ps-boot {
+  position: fixed; inset: 0; z-index: 2147483647; display: flex;
+  flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; background: var(--ps-bg); color: var(--ps-ink);
+}
+#ps-boot strong { color: var(--ps-gold-bright); font: 700 24px var(--font-display); letter-spacing: .15em; }
+#ps-boot-message { max-width: 360px; line-height: 1.5; }
+#ps-boot-retry:not([hidden]) { padding: 12px 18px; min-height: 44px; background: var(--ps-panel); color: var(--ps-ink); border: 1px solid var(--ps-gold); border-radius: 6px; cursor: pointer; }
+
+/* Short landscape screens: leave the center of the ring open in practice,
+   with independent clusters at the left/right and the view/exit bar low. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #ps-practice-pad {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    width: calc(100% - 16px);
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1.45fr);
+    align-items: end;
+    gap: 7px;
+    pointer-events: none;
+  }
+  #ps-practice-pad.hidden { display: none; }
+  #ps-practice-pad .ps-practice-controls { display: contents; }
+  #ps-practice-pad .ps-practice-head {
+    grid-column: 2; grid-row: 1;
+    margin: 0; display: flex; flex-wrap: wrap;
+    max-width: 157px; justify-content: center;
+    pointer-events: none;
+  }
+  #ps-practice-pad .ps-practice-head span { flex-basis: 100%; text-align: center; background: var(--ps-panel); padding: 3px; border-radius: 4px; }
+  #ps-practice-pad .ps-practice-movement { grid-column: 1; grid-row: 1; max-width: 154px; }
+  #ps-practice-pad .ps-practice-actions { grid-column: 3; grid-row: 1; justify-self: end; width: 100%; max-width: 295px; }
+  #ps-practice-pad button { pointer-events: auto; min-height: 38px; }
+  #ps-practice-pad .ps-practice-head button { min-height: 34px; }
+  @media (pointer: coarse) {
+    #ps-practice-pad button, #ps-practice-pad .ps-practice-head button { min-height: 44px; }
+  }
+}

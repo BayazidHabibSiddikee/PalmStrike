@@ -241,6 +241,7 @@ export class GameHUD {
   // Title controls
   private titleCamBtn!: HTMLButtonElement;
   private arenaStripEl!: HTMLDivElement;
+  private readonly titleArenaButtons = new Map<ArenaId, HTMLButtonElement>();
   private titleStatsEl!: HTMLDivElement;
 
   // HUD elements
@@ -527,7 +528,7 @@ export class GameHUD {
               </div>
               <div class="ps-panel-label-row ps-arena-label-row">
                 <span>CHOOSE AN ARENA</span>
-                <span>UNLOCK MORE AS YOU WIN</span>
+                <span>5 COMBAT MAPS</span>
               </div>
               <div class="ps-arena-strip" id="ps-arena-strip"></div>
               <details class="ps-optional-practice"><summary>Optional local controls</summary><button class="ps-btn-secondary" id="ps-start-practice" type="button">Practice without camera (unscored)</button></details>
@@ -2711,19 +2712,29 @@ export class GameHUD {
   }
 
   private renderTitleArenaStrip(snap: CombatSnapshot): void {
-    this.arenaStripEl.innerHTML = '';
     for (const id of SELECTABLE_ARENAS) {
       const cfg = ARENAS[id];
       const unlocked = snap.save.unlockedArenas.includes(id);
-      const btn = document.createElement('button');
-      btn.className = `ps-arena-chip${snap.arenaId === id ? ' selected' : ''}`;
+      let btn = this.titleArenaButtons.get(id);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ps-arena-chip';
+        btn.dataset.arena = id;
+        btn.innerHTML = `<span class="ps-arena-chip-name">${cfg.name}</span>
+          <span class="ps-arena-chip-meta"></span>`;
+        btn.addEventListener('click', () => this.callbacks.onSelectArena(id));
+        this.titleArenaButtons.set(id, btn);
+        this.arenaStripEl.appendChild(btn);
+      }
+      // Preserve button identity, focus and pointer targets during HUD polls.
       btn.disabled = !unlocked;
-      btn.innerHTML = `
-        <span class="ps-arena-chip-name">${cfg.name}</span>
-        <span class="ps-arena-chip-meta">${unlocked ? `${cfg.opponentName} · ${cfg.opponentTitle}` : `Locked · ${cfg.unlockWins} Win${cfg.unlockWins === 1 ? '' : 's'}`}</span>
-      `;
-      btn.addEventListener('click', () => this.callbacks.onSelectArena(id));
-      this.arenaStripEl.appendChild(btn);
+      btn.classList.toggle('selected', snap.arenaId === id);
+      btn.setAttribute('aria-pressed', String(snap.arenaId === id));
+      const meta = btn.querySelector('.ps-arena-chip-meta')!;
+      const label = unlocked ? `${cfg.opponentName} · ${cfg.opponentTitle}` :
+        `Locked · ${cfg.unlockWins} Win${cfg.unlockWins === 1 ? '' : 's'}`;
+      if (meta.textContent !== label) meta.textContent = label;
     }
   }
 
