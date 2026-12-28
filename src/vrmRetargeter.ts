@@ -1,3 +1,4 @@
+import type { Footwork } from './game/footwork.ts';
 import { LicensedLegMotion, LICENSED_MOTION_BETA, MOTION_LEGS, allowsLegMotion, motionSpeed } from './game/locomotion.ts';
 import { sampleKickPose } from './game/kickPose.ts';
 import * as THREE from 'three';
@@ -255,6 +256,7 @@ export class VrmSkeletalRetargeter {
     progress: number,
     moveSpeed: number,
     replayTime?: number,
+    footwork?: Readonly<Footwork>,
   ): void {
     this.time += dt;
     const t = this.time;
@@ -309,20 +311,24 @@ export class VrmSkeletalRetargeter {
 
     // 2. Presentation-only legs. The beta cannot touch hips, arms,
     // attached spell origins, collision, root motion or game timing.
-    const useMotion = this.motionEnabled && allowsLegMotion(animState) &&
-      MOTION_LEGS.every(bone => this.bones.has(bone));
+    const motionRigReady = this.motionEnabled && MOTION_LEGS.every(bone => this.bones.has(bone));
+    const directionAware = motionRigReady && footwork !== undefined &&
+      (allowsLegMotion(animState) || animState === 'idle');
+    const useMotion = motionRigReady && (directionAware
+      ? Number.isFinite(footwork!.strength) && footwork!.strength>0
+      : allowsLegMotion(animState));
     const replaySample = replayTime !== undefined && Number.isFinite(replayTime);
-    const weightTarget = useMotion ? .60 + .18 * motionSpeed(moveSpeed) : 0;
+    const weightTarget = useMotion ? .60 + .18 * motionSpeed(directionAware?footwork!.strength:moveSpeed) : 0;
     this.motionWeight = useMotion
       ? replaySample ? weightTarget : THREE.MathUtils.lerp(this.motionWeight, weightTarget, blend)
       : 0; // attacks/guards/KO immediately target the original authored pose
     const motionTime = replaySample ? replayTime! : t;
-    this.slerpLeg(0, spec.leftLegRot[0], spec.leftLegRot[1], spec.leftLegRot[2], blend, motionTime, moveSpeed, replaySample);
-    this.slerpLeg(1, spec.leftKneeBend, 0, 0, blend, motionTime, moveSpeed, replaySample);
-    this.slerpLeg(2, -(spec.leftLegRot[0] + spec.leftKneeBend) * .68, 0, 0, blend, motionTime, moveSpeed, replaySample);
-    this.slerpLeg(3, spec.rightLegRot[0], spec.rightLegRot[1], spec.rightLegRot[2], blend, motionTime, moveSpeed, replaySample);
-    this.slerpLeg(4, spec.rightKneeBend, 0, 0, blend, motionTime, moveSpeed, replaySample);
-    this.slerpLeg(5, -(spec.rightLegRot[0] + spec.rightKneeBend) * .68, 0, 0, blend, motionTime, moveSpeed, replaySample);
+    this.slerpLeg(0, spec.leftLegRot[0], spec.leftLegRot[1], spec.leftLegRot[2], blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
+    this.slerpLeg(1, spec.leftKneeBend, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
+    this.slerpLeg(2, -(spec.leftLegRot[0] + spec.leftKneeBend) * .68, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
+    this.slerpLeg(3, spec.rightLegRot[0], spec.rightLegRot[1], spec.rightLegRot[2], blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
+    this.slerpLeg(4, spec.rightKneeBend, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
+    this.slerpLeg(5, -(spec.rightLegRot[0] + spec.rightKneeBend) * .68, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
 
     // Update matrices so shoulder world positions match the new spine pose before solving arm IK
     this.vrm.scene.updateMatrixWorld(true);
@@ -711,18 +717,28 @@ export class VrmSkeletalRetargeter {
 
   private slerpLeg(
     index: number, rx: number, ry: number, rz: number, blend: number,
-    time: number, speed: number, replaySample: boolean,
+    time: number, speed: number, replaySample: boolean, footwork?:Readonly<Footwork>,
   ): void {
     const bone = MOTION_LEGS[index];
-    if (this.motionWeight <= 0) {
+    if (this.motionWeight <= 0 && footwork === undefined) {
       this.slerpBone(bone, rx, ry, rz, blend);
       return;
     }
     const node = this.bones.get(bone);
     if (!node) return;
+    // Direction-aware walking blends from a stable combat stance instead
+    // of the forward sine-wave baseline. A blocked or stationary fighter
+    // keeps these guard legs even if walk input is held.
+    if (footwork !== undefined) {
+      const left=index<3,part=index%3;
+      const hip=left?-.2:.22,knee=left?.32:.24;
+      rx=part===0?hip:part===1?knee:-(hip+knee)*.68;
+      ry=part===0?(left?.06:-.06):0;
+      rz=part===0?(left?.06:-.06):0;
+    }
     // For replay seeks, derive this leg's procedural baseline from the same
     // requested timestamp, not the free-running render clock.
-    if (replaySample) {
+    if (replaySample && footwork === undefined) {
       const w = Math.sin(time * 11);
       const left = index < 3;
       const stride = (left ? w : -w) * .54;
@@ -733,7 +749,7 @@ export class VrmSkeletalRetargeter {
       rz = part === 0 ? (left ? .05 : -.05) : 0;
     }
     this._qTarget.setFromEuler(this._euler.set(rx, ry, rz, 'YXZ'));
-    if (this.licensedMotion.sample(index,time,speed,this.motionTarget)) {
+    if (this.motionWeight>0 && this.licensedMotion.sample(index,time,speed,this.motionTarget,footwork)) {
       this._qTarget.slerp(this.motionTarget,this.motionWeight);
     }
     if (replaySample) node.quaternion.copy(this._qTarget);

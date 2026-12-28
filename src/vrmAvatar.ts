@@ -1,3 +1,4 @@
+import type { Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
@@ -325,8 +326,9 @@ export class VrmAvatarController {
     progress: number,
     moveSpeed: number,
     replayTime?: number,
+    footwork?: Readonly<Footwork>,
   ): void {
-    this.retargeter.update(dt, animState, progress, moveSpeed, replayTime);
+    this.retargeter.update(dt, animState, progress, moveSpeed, replayTime, footwork);
   }
 
   public dispose(): void {

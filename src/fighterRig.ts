@@ -1,3 +1,5 @@
+import { LICENSED_MOTION_BETA, LicensedLegMotion } from './game/locomotion.ts';
+import { FootworkTracker, STATIONARY_FOOTWORK, type Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
 import type { GamePackId } from './platform/gamePack.ts';
 import { FighterPalette, MoveType } from './types.ts';
@@ -68,6 +70,12 @@ export class FighterRig {
   private animProgress = 0;
   private moveSpeed = 0;
   private poseReplayTime: number | undefined;
+  private poseReplayFootwork: Readonly<Footwork> | undefined;
+  private readonly footworkTracker = new FootworkTracker();
+  private readonly proceduralLegMotion = new LicensedLegMotion();
+  private readonly proceduralMotionBeta: boolean;
+  private readonly proceduralLegQ = new THREE.Quaternion();
+  private readonly proceduralLegEuler = new THREE.Euler(0,0,0,'YXZ');
   private isBoss = false;
   private vrmAvatar: VrmAvatarController | null = null;
   private packId: GamePackId = 'hand_combat';
@@ -91,9 +99,10 @@ export class FighterRig {
   constructor(
     palette: FighterPalette,
     textures: ProceduralTextureSet,
-    options?: { isBoss?: boolean; scale?: number; name?: string },
+    options?: { isBoss?: boolean; scale?: number; name?: string; proceduralMotionBeta?: boolean },
   ) {
     this.isBoss = !!options?.isBoss;
+    this.proceduralMotionBeta=options?.proceduralMotionBeta??LICENSED_MOTION_BETA;
     this.root.name = options?.name ?? 'Fighter';
 
     const giMat = new THREE.MeshStandardMaterial({
@@ -703,11 +712,13 @@ export class FighterRig {
     progress: number,
     moveSpeed = 0,
     replayTime?: number,
+    replayFootwork?: Readonly<Footwork>,
   ): void {
     this.animState = anim;
     this.animProgress = Math.max(0, Math.min(1, progress));
     this.moveSpeed = moveSpeed;
     this.poseReplayTime = replayTime;
+    this.poseReplayFootwork = replayFootwork;
   }
 
   public setChiAura(ratio: number): void {
@@ -840,6 +851,9 @@ export class FighterRig {
     this.time += dt;
     const t = this.time;
     const p = this.animProgress;
+    const footwork = this.poseReplayTime !== undefined
+      ? (this.footworkTracker.reset(), this.poseReplayFootwork ?? STATIONARY_FOOTWORK)
+      : this.footworkTracker.observe(this.root.position.x,this.root.position.z,this.root.rotation.y,dt);
 
     // Reset baseline fighting stance
     let torsoY = 0.9 + Math.sin(t * 3.8) * 0.025;
@@ -864,6 +878,7 @@ export class FighterRig {
 
     let lHipX = 0.16;
     let rHipX = -0.16;
+    let lHipY=0,rHipY=0,lHipZ=0,rHipZ=0;
     let lKneeX = 0;
     let rKneeX = 0;
     let shieldVisible = false;
@@ -1160,8 +1175,36 @@ export class FighterRig {
       }
     }
 
+    // Procedural rivals use the same observed direction and licensed leg
+    // data in the opt-in beta. Their simplified rig has no animated ankles,
+    // so only hip rotation and knee flex are copied. Upper body stays authored.
+    const proceduralDirectional = this.proceduralMotionBeta && !this.vrmAvatar &&
+      (this.animState==='walk'||this.animState==='idle');
+    if(proceduralDirectional){
+      lHipX=.16;rHipX=-.16;lKneeX=rKneeX=.12;
+      const sampleTime=this.poseReplayTime??t;
+      const mix=.60+.18*footwork.strength;
+      if(footwork.strength>0){
+        const motion=this.proceduralLegMotion, q=this.proceduralLegQ, e=this.proceduralLegEuler;
+        if(motion.sample(0,sampleTime,footwork.strength,q,footwork)){
+          e.setFromQuaternion(q,'YXZ');lHipX=THREE.MathUtils.lerp(lHipX,e.x,mix);
+          lHipY=e.y*mix;lHipZ=e.z*mix;
+        }
+        if(motion.sample(3,sampleTime,footwork.strength,q,footwork)){
+          e.setFromQuaternion(q,'YXZ');rHipX=THREE.MathUtils.lerp(rHipX,e.x,mix);
+          rHipY=e.y*mix;rHipZ=e.z*mix;
+        }
+        if(motion.sample(1,sampleTime,footwork.strength,q,footwork)){
+          e.setFromQuaternion(q,'YXZ');lKneeX=THREE.MathUtils.lerp(lKneeX,e.x,mix);
+        }
+        if(motion.sample(4,sampleTime,footwork.strength,q,footwork)){
+          e.setFromQuaternion(q,'YXZ');rKneeX=THREE.MathUtils.lerp(rKneeX,e.x,mix);
+        }
+      }
+    }
+
     if (this.vrmAvatar) {
-      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.poseReplayTime);
+      this.vrmAvatar.update(dt, this.animState, p, this.moveSpeed, this.poseReplayTime, footwork);
       if (this.packId === 'sorcery_clash') {
         this.sorceryOrbiters.forEach((orb, idx) => {
           const dir = idx === 0 ? 1 : -1;
@@ -1213,6 +1256,17 @@ export class FighterRig {
     this.rightHip.rotation.x = dampAngle(this.rightHip.rotation.x, rHipX, poseBlend);
     this.leftKnee.rotation.x = dampAngle(this.leftKnee.rotation.x, lKneeX, poseBlend);
     this.rightKnee.rotation.x = dampAngle(this.rightKnee.rotation.x, rKneeX, poseBlend);
+    if(this.proceduralMotionBeta){
+      const direct=proceduralDirectional&&this.poseReplayTime!==undefined;
+      this.leftHip.rotation.x=direct?lHipX:this.leftHip.rotation.x;
+      this.rightHip.rotation.x=direct?rHipX:this.rightHip.rotation.x;
+      this.leftKnee.rotation.x=direct?lKneeX:this.leftKnee.rotation.x;
+      this.rightKnee.rotation.x=direct?rKneeX:this.rightKnee.rotation.x;
+      this.leftHip.rotation.y=direct?lHipY:dampAngle(this.leftHip.rotation.y,lHipY,poseBlend);
+      this.rightHip.rotation.y=direct?rHipY:dampAngle(this.rightHip.rotation.y,rHipY,poseBlend);
+      this.leftHip.rotation.z=direct?lHipZ:dampAngle(this.leftHip.rotation.z,lHipZ,poseBlend);
+      this.rightHip.rotation.z=direct?rHipZ:dampAngle(this.rightHip.rotation.z,rHipZ,poseBlend);
+    }
 
     this.shieldMesh.visible = shieldVisible;
     if (shieldVisible) {

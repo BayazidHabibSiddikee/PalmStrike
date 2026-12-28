@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { LOCOMOTION_DATA } from './locomotionData.ts';
+import { DIRECTIONAL_DATA } from './directionalData.ts';
+import type { Footwork } from './footwork.ts';
 import type { FighterAnimState } from '../fighterRig.ts';
 
 // The source clips were converted from the actual mannequin inverse bind
@@ -45,17 +47,36 @@ export class LicensedLegMotion {
   private readonly walk = new THREE.Quaternion();
   private readonly jog = new THREE.Quaternion();
   private readonly scratch = new THREE.Quaternion();
-  public sample(bone: number, timeSec: number, speed: number, out: THREE.Quaternion): boolean {
+  private readonly side = new THREE.Quaternion();
+  private readonly kneeEuler = new THREE.Euler(0,0,0,'YXZ');
+  public sample(bone: number, timeSec: number, speed: number, out: THREE.Quaternion, footwork?:Readonly<Footwork>): boolean {
     if (!Number.isInteger(bone) || bone < 0 || bone >= MOTION_LEGS.length || !Number.isFinite(timeSec)) return false;
     const phase = normalizedMotionPhase(timeSec);
     // Explicit walk state sometimes has speed=0 on an opponent. Use a
     // conservative walk in that case, never infer running from missing data.
     const normalized = motionSpeed(speed);
-    const jogMix = Math.max(0,(normalized-.70)/.30)*.45;
-    sampleClip(LOCOMOTION_DATA.walk,phase,bone,this.walk,this.scratch);
+    if(footwork && (![footwork.forward,footwork.lateral,footwork.strength].every(Number.isFinite)||
+      footwork.strength<=0||Math.hypot(footwork.forward,footwork.lateral)<.01))return false;
+    const back = !!footwork && footwork.forward < 0;
+    const jogMix = back ? 0 : Math.max(0,(normalized-.70)/.30)*.45;
+    sampleClip(back?DIRECTIONAL_DATA.back:LOCOMOTION_DATA.walk,phase,bone,this.walk,this.scratch);
     if (jogMix > 0) {
       sampleClip(LOCOMOTION_DATA.jog,phase,bone,this.jog,this.scratch);
       this.walk.slerp(this.jog,jogMix);
+    }
+    if(footwork){
+      const sideMix=Math.abs(footwork.lateral)/(Math.abs(footwork.forward)+Math.abs(footwork.lateral));
+      if(sideMix>0){
+        sampleClip(footwork.lateral>0?DIRECTIONAL_DATA.left:DIRECTIONAL_DATA.right,phase,bone,this.side,this.scratch);
+        this.walk.slerp(this.side,sideMix);
+      }
+      // The new source includes a small negative knee extension in
+      // sideways clips. Prevent visible reverse knee bending at the rig.
+      if(bone%3===1){
+        this.kneeEuler.setFromQuaternion(this.walk,'YXZ');
+        this.kneeEuler.x=Math.max(.025,this.kneeEuler.x);
+        this.walk.setFromEuler(this.kneeEuler);
+      }
     }
     out.copy(this.walk);
     return true;

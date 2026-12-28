@@ -124,3 +124,38 @@ for (const model of BUNDLED_VRM_MODELS) {
     expect(newLeg.quaternion.angleTo(oldLeg.quaternion)).toBeLessThan(.01);
   });
 }
+
+for(const model of BUNDLED_VRM_MODELS) {
+  test(model.name+' uses directional leg motion for retreat, sidestep, diagonal and stationary replay',()=>{
+    const a=loadBoneHierarchy(model.fileName), b=loadBoneHierarchy(model.fileName);
+    const old=new VrmSkeletalRetargeter(a,false), next=new VrmSkeletalRetargeter(b,true);
+    (old as any).time=(next as any).time=0;
+    const f=next.getBoneNode('leftUpperLeg')!,knee=next.getBoneNode('leftLowerLeg')!;
+    const original=old.getBoneNode('rightHand')!,updated=next.getBoneNode('rightHand')!;
+    const va=new THREE.Vector3(),vb=new THREE.Vector3();
+    const dir=(forward:number,lateral:number,strength=1)=>({forward,lateral,strength});
+    const rotations:THREE.Quaternion[]=[];
+    for(const direction of [dir(1,0),dir(-1,0),dir(0,1),dir(0,-1),dir(Math.SQRT1_2,Math.SQRT1_2)]){
+      old.update(1/60,'idle',0,0,.42);
+      next.update(1/60,'idle',0,0,.42,direction);
+      expect(original.getWorldPosition(va).distanceTo(updated.getWorldPosition(vb))).toBeLessThan(1e-6);
+      expect(knee.quaternion.toArray().every(Number.isFinite)).toBe(true);
+      rotations.push(f.quaternion.clone());
+    }
+    for(let i=1;i<4;i++)expect(rotations[i].angleTo(rotations[0])).toBeGreaterThan(.06);
+    const stopped=dir(0,0,0);
+    next.update(1/60,'walk',0,1,.42,stopped);
+    const still=f.quaternion.clone();
+    next.update(1/60,'walk',0,1,5,dir(0,1));
+    next.update(1/60,'walk',0,1,1.9,stopped);
+    expect(f.quaternion.angleTo(still)).toBeLessThan(1e-6);
+    next.update(1/60,'idle',0,0,.42,dir(0,1));
+    expect(f.quaternion.angleTo(rotations[2])).toBeLessThan(1e-6);
+    // Guard ignores motion even if a correction or knockback supplies displacement.
+    for(let i=0;i<90;i++){
+      old.update(1/60,'block',1,0);
+      next.update(1/60,'block',1,0,undefined,dir(0,-1));
+    }
+    expect(f.quaternion.angleTo(old.getBoneNode('leftUpperLeg')!.quaternion)).toBeLessThan(.015);
+  });
+}

@@ -155,6 +155,19 @@
         "scripts/bake-locomotion.py"
       ],
       "status": "documented"
+    },
+    {
+      "path": "src/game/directionalData.ts",
+      "sha256": "0c06fd3172e937c8c02f9989bbc3b0452a676e3aaa4b1816fded0604fe90d7a2",
+      "name": "Retreat and lateral leg motion (retargeted)",
+      "creator": "Mesh2Motion contributors",
+      "license": "CC0 1.0; derived from verified pinned GLBs",
+      "sources": [
+        "https://github.com/Mesh2Motion/mesh2motion-app/tree/342da14956893dab0d2a4687588c2ce09f423e01/static/assets/human",
+        "https://github.com/Mesh2Motion/mesh2motion-app/blob/342da14956893dab0d2a4687588c2ce09f423e01/LICENSE-CC0.MD",
+        "scripts/bake-directional-motion.mjs"
+      ],
+      "status": "documented"
     }
   ]
 }

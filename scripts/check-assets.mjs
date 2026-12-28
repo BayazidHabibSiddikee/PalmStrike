@@ -44,7 +44,7 @@ export function readVrmMeta(bytes) {
 
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function renderCredits(entries) {
-  const entriesHtml = entries.filter(e => (e.path.startsWith('public/') || e.path === 'src/game/locomotionData.ts')).map(e => {
+  const entriesHtml = entries.filter(e => (e.path.startsWith('public/') || ['src/game/locomotionData.ts','src/game/directionalData.ts'].includes(e.path))).map(e => {
     const links = e.sources.filter(s => s.startsWith('https://')).map(s =>
       '<a href="' + escapeHtml(s) + '" rel="noreferrer">Source</a>').join(' · ');
     return '<li><strong>' + escapeHtml(e.name) + '</strong><br>' +
@@ -65,7 +65,7 @@ export function renderCredits(entries) {
 export function auditAssets(base, entries, {strict=false}={}) {
   const failures=[], pending=[], seen=new Set();
   for (const e of entries) {
-    if (typeof e.path !== 'string' || !/^(public\/[^\\]+|src\/game\/(?:render-quality\.wasm|locomotionData\.ts))$/.test(e.path) ||
+    if (typeof e.path !== 'string' || !/^(public\/[^\\]+|src\/game\/(?:render-quality\.wasm|(?:locomotionData|directionalData)\.ts))$/.test(e.path) ||
         e.path.split('/').some(p=>p==='..'||p==='.'||!p) || e.path===creditsPath || seen.has(e.path)) {
       failures.push('duplicate or invalid manifest path: '+e.path); continue;
     }

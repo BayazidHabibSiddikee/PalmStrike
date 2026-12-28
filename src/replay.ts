@@ -1,3 +1,4 @@
+import { measureFootwork, STATIONARY_FOOTWORK, type Footwork } from './game/footwork.ts';
 import { intersectCast, type ReplayCast } from './game/replayCast.ts';
 import { FighterAnimState } from './fighterRig.ts';
 import { GamePackId } from './platform/gamePack.ts';
@@ -627,4 +628,16 @@ export function sampleReplayAt(
       p2: interpFighter(a.p2, b.p2, snapP2),
     },
   };
+}
+
+
+// Derive direction from the same recorded segment used to interpolate the
+// replay. No schema change and no dependence on the previously viewed frame.
+export function replayFootworkAt(
+  replay: SavedReplay, index:number, timestamp:number, slot:'p1'|'p2',yaw:number,
+):Readonly<Footwork> {
+  const a=replay.keyframes[index], b=replay.keyframes[index+1];
+  if(!a||!b||timestamp<a.t||timestamp>=b.t||a.round!==b.round)return STATIONARY_FOOTWORK;
+  const dx=b[slot].x-a[slot].x,dz=b[slot].z-a[slot].z;
+  return measureFootwork(dx,dz,yaw,b.t-a.t);
 }
