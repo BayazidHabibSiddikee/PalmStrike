@@ -3,7 +3,7 @@ import { ASSET_REHEARSAL, BUNDLED_VRM_MODELS, DEFAULT_DUEL_VRM, FEATURED_VRM_MOD
 
 export interface VrmStudioCallbacks {
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
+  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, expectedDigest?: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onToggleAutoPlayerVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
@@ -233,7 +233,7 @@ export class VrmStudioModal {
         const model = BUNDLED_VRM_MODELS.find((entry) => entry.id === btn.dataset.vrm);
         if (!model) return;
         const url = new URL(model.url, window.location.href).toString();
-        void runLoad(slot, () => this.callbacks.onLoadVrmUrl(slot, url));
+        void runLoad(slot, () => this.callbacks.onLoadVrmUrl(slot, url, model.sha256));
       });
     });
 

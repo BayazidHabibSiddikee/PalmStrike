@@ -78,6 +78,10 @@ async function check() {
       }
       await page.locator('#ps-practice-pad').waitFor();
       console.log(name,'practice started');
+      if(process.env.PALMSTRIKE_REHEARSAL==='1'){
+        await page.waitForFunction(()=>document.querySelector('#ps-p-name')?.textContent.includes('RONIN ZERO')&&document.querySelector('#ps-e-name')?.textContent.includes('ARCANE SHADE'),null,{timeout:60000});
+        console.log(name,'original VRM pair present');
+      }
       // The fight viewpoint switch is distinct from webcam login/pause and
       // works in the unscored sandbox even when the camera is disabled.
       const viewpoint=page.locator('#ps-practice-viewpoint');

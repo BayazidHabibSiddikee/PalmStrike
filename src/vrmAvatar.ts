@@ -7,7 +7,7 @@ import {
   VRMLoaderPlugin,
   VRMUtils,
 } from '@pixiv/three-vrm';
-import { avatarDigest } from './game/replayCast.ts';
+import { avatarDigest, assertBundledAvatarDigest } from './game/replayCast.ts';
 import type { FighterAnimState } from './fighterRig.ts';
 import { createPresetVrmBuffer, VrmPresetId } from './vrmPresets.ts';
 import { VrmRetargetStats, VrmSkeletalRetargeter } from './vrmRetargeter.ts';
@@ -123,7 +123,7 @@ export class VrmAvatarController {
     return { controller, buffer };
   }
 
-  public static async loadFromUrl(url: string): Promise<{
+  public static async loadFromUrl(url: string, expectedDigest?: string): Promise<{
     controller: VrmAvatarController;
     buffer: ArrayBuffer;
   }> {
@@ -148,6 +148,7 @@ export class VrmAvatarController {
     if (buffer.byteLength > MAX_VRM_BYTES) {
       throw new Error('Remote VRM exceeds 40 MB size limit.');
     }
+    await assertBundledAvatarDigest(buffer, expectedDigest);
     const fileName = parsedUrl.pathname.split('/').pop() || 'remote_avatar.vrm';
     const controller = await VrmAvatarController.loadFromBuffer(
       buffer,

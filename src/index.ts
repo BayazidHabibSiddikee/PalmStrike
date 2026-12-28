@@ -852,10 +852,10 @@ class PalmStrikeScript extends xb.Script {
           return VrmAvatarController.loadFromFile(file);
         }, file.name);
       },
-      onLoadVrmUrl: async (slot, url) => {
+      onLoadVrmUrl: async (slot, url, expectedDigest) => {
         await this.selectCustomVrm(slot, async () => {
           const { VrmAvatarController } = await import('./vrmAvatar.ts');
-          return VrmAvatarController.loadFromUrl(url);
+          return VrmAvatarController.loadFromUrl(url, expectedDigest);
         });
       },
       onToggleAutoPlayerVrm: (enabled) => this.toggleDefaultVrm('p1', enabled),
@@ -1501,7 +1501,7 @@ class PalmStrikeScript extends xb.Script {
       if (!this.avatarRequestCurrent(slot, token)) return;
       const model = DEFAULT_DUEL_VRM[slot];
       if (!model) return;
-      const { controller } = await VrmAvatarController.loadFromUrl(new URL(model.url, window.location.href).toString());
+      const { controller } = await VrmAvatarController.loadFromUrl(new URL(model.url, window.location.href).toString(), model.sha256);
       if (!this.avatarRequestCurrent(slot, token) || !this.defaultVrmEnabled(slot)) {
         controller.dispose();
         return;

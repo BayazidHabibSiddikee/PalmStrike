@@ -1,5 +1,4 @@
-import { ORIGINAL_FIGHTERS } from '../originalFighterCatalog.ts';
-import { ASSET_REHEARSAL } from '../vrmLibrary.ts';
+import { BUNDLED_VRM_MODELS } from '../vrmLibrary.ts';
 // Identity is based on actual model bytes, not a mutable filename or URL.
 // null means the procedural fighter; undefined means identity was not recorded.
 export type ReplayAvatar = string | null | undefined;
@@ -19,12 +18,19 @@ export function validDigest(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 
-export const BUNDLED_REPLAY_CAST: Readonly<Record<string, string>> = Object.freeze<Record<string, string>>(ASSET_REHEARSAL ? Object.fromEntries(ORIGINAL_FIGHTERS.map(m=>[m.sha256,m.url])) : {
-  '11c6fa7dcd8d5b1d7a83e863ee5fb3b24336e1498f721ec37ac899162744212a': '/vrm/dress-style.vrm',
-  '592e2946d8edb244fcc81529b0858025f712bdca21d28178136b9bf2ef0b8d24': '/vrm/long-hair.vrm',
-  '84afcc2af4238570cd11bc3d1dbc26bf3c3e478aa48718d9e6bc2ad3d73d5897': '/vrm/retro-26.vrm',
-  '9589c956013410361264d961e973243c903a82fff281cbb3879cf00dfa048c65': '/vrm/space-suit.vrm',
-});
+export const BUNDLED_REPLAY_CAST: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(BUNDLED_VRM_MODELS.map(model=>[model.sha256,model.url])),
+);
+
+/** For a catalog selection, verify the bytes before invoking the GLB parser.
+ * Custom imports remain outside this pinned identity contract. */
+export async function assertBundledAvatarDigest(buffer: ArrayBuffer, expected?: string): Promise<void> {
+  if (expected === undefined) return;
+  if (!validDigest(expected) || await avatarDigest(buffer) !== expected) {
+    throw new Error('Bundled fighter identity could not be verified. Please retry the download.');
+  }
+}
+
 
 export function intersectCast(start: ReplayCast, current: ReplayCast): ReplayCast {
   return {

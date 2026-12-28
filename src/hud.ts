@@ -79,7 +79,7 @@ export interface HudCallbacks {
   onSettingsVisibilityChange: (open: boolean) => void;
   onTestAudio: () => void;
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
-  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string) => Promise<void>;
+  onLoadVrmUrl: (slot: 'p1' | 'p2', url: string, expectedDigest?: string) => Promise<void>;
   onToggleAutoAiVrm: (enabled: boolean) => void;
   onToggleAutoPlayerVrm: (enabled: boolean) => void;
   onResetVrm: (slot: 'p1' | 'p2') => void;
@@ -1093,7 +1093,7 @@ export class GameHUD {
     });
     this.vrmModal = new VrmStudioModal(this.root, {
       onLoadVrm: (slot, file) => this.callbacks.onLoadVrm(slot, file),
-      onLoadVrmUrl: (slot, url) => this.callbacks.onLoadVrmUrl(slot, url),
+      onLoadVrmUrl: (slot, url, expectedDigest) => this.callbacks.onLoadVrmUrl(slot, url, expectedDigest),
       onToggleAutoAiVrm: (enabled) => this.callbacks.onToggleAutoAiVrm(enabled),
       onToggleAutoPlayerVrm: (enabled) => this.callbacks.onToggleAutoPlayerVrm(enabled),
       onResetVrm: (slot) => this.callbacks.onResetVrm(slot),

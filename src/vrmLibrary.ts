@@ -12,6 +12,7 @@ export interface BundledVrmModel {
   meshDefinitions: number;
   primitives: number;
   url: string;
+  sha256: string;
   accent: string;
 }
 
@@ -27,6 +28,7 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_
     primitives: 28,
     size: '21 MB',
     url: '/vrm/dress-style.vrm',
+    sha256: '11c6fa7dcd8d5b1d7a83e863ee5fb3b24336e1498f721ec37ac899162744212a',
     accent: '#ec8a9b',
   },
   {
@@ -39,6 +41,7 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_
     primitives: 29,
     size: '23 MB',
     url: '/vrm/long-hair.vrm',
+    sha256: '592e2946d8edb244fcc81529b0858025f712bdca21d28178136b9bf2ef0b8d24',
     accent: '#8cb7f3',
   },
   {
@@ -51,6 +54,7 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_
     primitives: 28,
     size: '22 MB',
     url: '/vrm/retro-26.vrm',
+    sha256: '84afcc2af4238570cd11bc3d1dbc26bf3c3e478aa48718d9e6bc2ad3d73d5897',
     accent: '#d9a25f',
   },
   {
@@ -63,6 +67,7 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_
     primitives: 24,
     size: '19 MB',
     url: '/vrm/space-suit.vrm',
+    sha256: '9589c956013410361264d961e973243c903a82fff281cbb3879cf00dfa048c65',
     accent: '#70d9ca',
   },
 ];
