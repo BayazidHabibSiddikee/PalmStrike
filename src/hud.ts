@@ -2172,6 +2172,7 @@ export class GameHUD {
       snap.mode === 'server_arena' &&
       snap.serverRoom?.connected === true &&
       snap.serverRoom.phase === 'fighting' &&
+      snap.serverRoom.voiceLifecycleVersion===2 &&
       snap.serverRoom.selfTeam !== 'spectator' &&
       !isReplay;
     this.voiceControlEl.classList.toggle('hidden', !canUseVoice);
@@ -2193,7 +2194,8 @@ export class GameHUD {
           ? voice.status === 'error' ? `Retry room voice: ${voice.message}` : 'Join room voice and enable microphone'
           : voice.muted ? 'Unmute microphone' : 'Mute microphone',
     );
-    this.voiceLeaveBtn.hidden = !voice.joined;
+    this.voiceLeaveBtn.hidden = !voice.joined && voice.status!=='connecting';
+    this.voiceLeaveBtn.textContent = voice.status==='connecting'?'Cancel Voice':'Leave Voice';
     this.voiceStatusEl.textContent = voice.joined
       ? 'VOICE LIVE · ' + voice.participants
       : voice.status === 'connecting'

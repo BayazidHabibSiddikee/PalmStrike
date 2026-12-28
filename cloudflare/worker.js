@@ -74,6 +74,7 @@ function serializeRoomClient(conn) {
     styleId: conn.styleId,
     spectator: conn.spectator,
     voiceToken: conn.voiceToken,
+    voiceEpoch: Number.isSafeInteger(conn.voiceEpoch)?conn.voiceEpoch:0,
     voice: conn.voice || null,
     messageWindowStartedAt: conn.messageWindowStartedAt,
     messageCount: conn.messageCount,
@@ -153,9 +154,15 @@ async function createRealtimeSession(env) {
   }
   return result.sessionId;
 }
-async function discardRealtimeSession(env, sessionId) {
-  if (!sessionId) return;
-  await callRealtimeSfu(env, "/sessions/" + encodeURIComponent(sessionId), "DELETE");
+// The SFU exposes force-close for tracks, not a DELETE-session operation.
+async function closeRealtimeTracks(env, sessionId, mids) {
+  const unique=Array.from(new Set(mids.filter(mid=>typeof mid==="string"&&mid.length>0))).slice(0,8);
+  if(!sessionId||unique.length===0)return;
+  const result=await callRealtimeSfu(env,"/sessions/"+encodeURIComponent(sessionId)+"/tracks/close","PUT",
+    {force:true,tracks:unique.map(mid=>({mid}))});
+  if(!Array.isArray(result.tracks)||result.tracks.length!==unique.length||
+    result.tracks.some(track=>track&&(track.errorCode||track.errorDescription)&&track.errorCode!=="close_track_error"))
+    throw new Error("Voice service could not confirm all track closures.");
 }
 function makeRoom(code, mode, gamePack, hostId) {
   return {
@@ -367,6 +374,7 @@ function broadcastRoom(room) {
     gamePack: room.gamePack,
     phase: room.phase,
     matchId: room.matchId,
+    voiceLifecycleVersion: 2,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
@@ -796,10 +804,12 @@ export class RoomHub extends DurableObject {
       room.hostId=Array.from(live.values()).find(c=>!c.spectator)?.id || Array.from(live.keys())[0] || "";
       changed=true;
     }
+    let voiceCleanup=null;
     if(fighterLost&&room.phase==="fighting"){
       returnRoomToLobby(room,"Match cancelled because a fighter left. Invite a fighter and start again.");
       if(this.tickTimer!==null)clearInterval(this.tickTimer);
       this.tickTimer=null;
+      voiceCleanup=this.closeRoomVoice(room);
     }
     if(fighterLost||changed){
       broadcastRoom(room);
@@ -807,6 +817,7 @@ export class RoomHub extends DurableObject {
       if(this.room===room)await this.updateDirectory();
     }
     if(this.room===room&&room.phase==="fighting"&&this.tickTimer===null)this.startSimulation();
+    if(voiceCleanup)await voiceCleanup;
   }
 
   async fetch(request) {
@@ -861,6 +872,7 @@ export class RoomHub extends DurableObject {
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
       voiceToken: crypto.randomUUID() + crypto.randomUUID(),
+      voiceEpoch:0,
       voice: null,
     };
     const room = this.room;
@@ -946,69 +958,104 @@ export class RoomHub extends DurableObject {
 
   async voiceFetch(request, url) {
     if (request.method !== "POST") return json({ error: "Voice operations require POST." }, 405);
-    if (!this.room || this.room.phase === "ended") return json({ error: "This room is no longer active." }, 409);
     let body;
-    try { body = await request.json(); } catch { return json({ error: "Invalid voice request." }, 400); }
-    const playerId = typeof body.playerId === "string" ? body.playerId : "";
-    const token = typeof body.voiceToken === "string" ? body.voiceToken : "";
-    const conn = this.room.clients.get(playerId);
-    if (!conn || !conn.voiceToken || token !== conn.voiceToken) {
-      return json({ error: "Voice access is not authorized for this room member." }, 403);
-    }
-    if (conn.spectator) return json({ error: "Spectators cannot publish room voice." }, 403);
-    const action = url.pathname.slice("/_voice/".length);
-
-    try {
-      if (action === "join") {
-        let pending = this.voiceJoinPromises.get(conn.id);
-        if (!conn.voice && !pending) {
-          pending = (async () => {
-            const publisherSessionId = await createRealtimeSession(this.env);
-            let subscriberSessionId = "";
-            try {
-              subscriberSessionId = await createRealtimeSession(this.env);
-            } catch (error) {
-              try { await discardRealtimeSession(this.env, publisherSessionId); } catch { /* best effort */ }
-              throw error;
-            }
-            conn.voice = {
-              publisherSessionId,
-              subscriberSessionId,
-              published: false,
-              subscriptions: [],
-            };
-            try { conn.ws.serializeAttachment(serializeRoomClient(conn)); } catch { /* disconnected */ }
-            return conn.voice;
-          })();
-          this.voiceJoinPromises.set(conn.id, pending);
-        }
-        if (pending) {
-          try { await pending; } finally { this.voiceJoinPromises.delete(conn.id); }
-        }
-        if (!conn.voice) return json({ error: "Could not create voice sessions." }, 503);
-        return json({
-          ok: true,
-          publisherSessionId: conn.voice.publisherSessionId,
-          subscriberSessionId: conn.voice.subscriberSessionId,
-        });
+    try { body=await request.json(); } catch { return json({error:"Invalid voice request."},400); }
+    if(!body||typeof body!=="object")return json({error:"Invalid voice request."},400);
+    const room=this.room;
+    if(!room)return json({error:"This room is no longer active."},409);
+    const playerId=typeof body.playerId==="string"?body.playerId:"";
+    const token=typeof body.voiceToken==="string"?body.voiceToken:"";
+    const matchId=typeof body.matchId==="string"?body.matchId:"";
+    const attemptId=body.attemptId;
+    let conn=room.clients.get(playerId);
+    if(!conn||!conn.voiceToken||token!==conn.voiceToken)return json({error:"Voice access is not authorized for this room member."},403);
+    if(conn.spectator||!room.fighters.has(playerId))return json({error:"Spectators cannot publish room voice."},403);
+    if(!matchId||matchId.length>64||!Number.isSafeInteger(attemptId)||attemptId<1)
+      return json({error:"Update the game before using room voice."},409);
+    const action=url.pathname.slice("/_voice/".length);
+    const epoch=c=>Number.isSafeInteger(c.voiceEpoch)?c.voiceEpoch:0;
+    const getActive=()=>{
+      if(this.room!==room||room.phase!=="fighting"||room.matchId!==matchId)return null;
+      const member=room.clients.get(playerId);
+      return member&&member.voiceToken===token&&!member.spectator&&room.fighters.has(playerId)&&epoch(member)===attemptId?member:null;
+    };
+    const save=c=>{try{c.ws.serializeAttachment(serializeRoomClient(c));}catch{/* disconnected */}};
+    const matchingVoice=c=>c?.voice?.attemptId===attemptId&&c.voice.matchId===matchId;
+    const getVoice=()=>{
+      const c=getActive();
+      if(!matchingVoice(c))throw new Error("Voice attempt has ended.");
+      return c;
+    };
+    try{
+      if(action==="leave"){
+        // Cancellation can arrive before join; store an epoch tombstone.
+        // A delayed old leave must never revoke a newer microphone attempt.
+        const pending=this.voiceJoinPromises.get(playerId);
+        if(attemptId<epoch(conn)||(matchId!==room.matchId&&conn.voice?.matchId!==matchId&&pending?.matchId!==matchId))
+          return json({ok:true,ignored:true});
+        conn.voiceEpoch=attemptId;save(conn);
+        await this.discardVoiceSessions(conn);
+        return json({ok:true});
       }
-
-      if (!conn.voice) return json({ error: "Join room voice before using this operation." }, 409);
-
+      if(room.phase!=="fighting"||room.matchId!==matchId)return json({error:"Voice is available only during the current match."},409);
+      if(action==="join"){
+        let pending=this.voiceJoinPromises.get(playerId);
+        if(matchingVoice(conn)&&epoch(conn)===attemptId){
+          return json({ok:true,attemptId,publisherSessionId:conn.voice.publisherSessionId,subscriberSessionId:conn.voice.subscriberSessionId});
+        }
+        if(!(pending&&pending.attemptId===attemptId&&pending.matchId===matchId&&!pending.cancelled&&epoch(conn)===attemptId)){
+          if(attemptId<=epoch(conn))return json({error:"Voice attempt already cancelled."},409);
+          conn.voiceEpoch=attemptId;save(conn);
+          if(pending||conn.voice){
+            await this.discardVoiceSessions(conn);
+            return json({error:"Previous voice connection closed. Retry voice."},409);
+          }
+          pending={attemptId,matchId,cancelled:false,promise:null};
+          this.voiceJoinPromises.set(playerId,pending);
+          const entry=pending;
+          entry.promise=(async()=>{
+            let publisherSessionId="",subscriberSessionId="";
+            const active=()=>!entry.cancelled&&getActive();
+            try{
+              if(!active())throw new Error("Voice attempt cancelled.");
+              publisherSessionId=await createRealtimeSession(this.env);
+              if(!active())throw new Error("Voice attempt cancelled.");
+              subscriberSessionId=await createRealtimeSession(this.env);
+              const member=active();
+              if(!member)throw new Error("Voice attempt cancelled.");
+              member.voice={attemptId,matchId,publisherSessionId,subscriberSessionId,published:false,subscriptions:[]};
+              save(member);
+            }catch(error){
+              // No tracks have been negotiated. Forget unused session IDs;
+              // the endpoint has no media and the SFU reclaims inactive resources.
+              throw error;
+            }finally{
+              if(this.voiceJoinPromises.get(playerId)===entry)this.voiceJoinPromises.delete(playerId);
+            }
+          })();
+        }
+        await pending.promise;
+        conn=getVoice();
+        return json({ok:true,attemptId,publisherSessionId:conn.voice.publisherSessionId,subscriberSessionId:conn.voice.subscriberSessionId});
+      }
+      conn=getVoice();
+      const voice=conn.voice;
+      // getVoice re-resolves the current socket member after asynchronous SFU work.
       if (action === "ice-servers") {
-        return json(await getRealtimeIceServers(this.env));
+        const ice=await getRealtimeIceServers(this.env);getVoice();return json(ice);
       }
 
       if (action === "publish") {
-        if (conn.voice.published) return json({ error: "Your microphone is already published." }, 409);
+        if (voice.published||voice.publishing) return json({ error: "Your microphone is already being published." }, 409);
         const mid = typeof body.mid === "string" ? body.mid : "";
         const description = body.sessionDescription;
-        if (!mid || !description || description.type !== "offer" || typeof description.sdp !== "string" || !description.sdp) {
+        if (!mid || mid.length>128 || !description || description.type !== "offer" || typeof description.sdp !== "string" || !description.sdp) {
           return json({ error: "A valid microphone offer and media-section ID are required." }, 400);
         }
+        voice.publisherMid=mid;voice.publishing=true;save(conn);
         const result = await callRealtimeSfu(
           this.env,
-          "/sessions/" + encodeURIComponent(conn.voice.publisherSessionId) + "/tracks/new",
+          "/sessions/" + encodeURIComponent(voice.publisherSessionId) + "/tracks/new",
           "POST",
           {
             sessionDescription: description,
@@ -1021,14 +1068,15 @@ export class RoomHub extends DurableObject {
           track.errorCode || track.errorDescription) {
           throw new Error("Voice service could not publish your microphone.");
         }
-        conn.voice.published = true;
-        try { conn.ws.serializeAttachment(serializeRoomClient(conn)); } catch { /* disconnected */ }
+        try{conn=getVoice();}
+        catch(error){await Promise.allSettled([closeRealtimeTracks(this.env,voice.publisherSessionId,[mid])]);throw error;}
+        conn.voice.published=true;conn.voice.publishing=false;conn.voice.publisherMid=mid;save(conn);
         return json({ sessionDescription: result.sessionDescription, tracks: result.tracks });
       }
 
       if (action === "participants") {
         const participants = Array.from(this.room.clients.values())
-          .filter((member) => member.id !== conn.id && !member.spectator && member.voice?.published === true)
+          .filter((member) => member.id !== conn.id && !member.spectator && member.voice?.published === true && member.voice.matchId===matchId)
           .map((member) => ({
             playerId: member.id,
             name: member.name,
@@ -1040,7 +1088,7 @@ export class RoomHub extends DurableObject {
       if (action === "subscribe") {
         const requested = Array.isArray(body.publishers) ? body.publishers.slice(0, 7) : [];
         const available = Array.from(this.room.clients.values())
-          .filter((member) => member.id !== conn.id && !member.spectator && member.voice?.published === true);
+          .filter((member) => member.id !== conn.id && !member.spectator && member.voice?.published === true && member.voice.matchId===matchId);
         const selected = requested.flatMap((item) => {
           if (!item || typeof item.playerId !== "string" || typeof item.publisherSessionId !== "string") return [];
           const match = available.find((member) =>
@@ -1053,7 +1101,7 @@ export class RoomHub extends DurableObject {
         }
         const result = await callRealtimeSfu(
           this.env,
-          "/sessions/" + encodeURIComponent(conn.voice.subscriberSessionId) + "/tracks/new",
+          "/sessions/" + encodeURIComponent(voice.subscriberSessionId) + "/tracks/new",
           "POST",
           {
             tracks: selected.map((member) => ({
@@ -1077,11 +1125,13 @@ export class RoomHub extends DurableObject {
             name: selected[index].name,
           };
         });
+        try{conn=getVoice();}
+        catch(error){await Promise.allSettled([closeRealtimeTracks(this.env,voice.subscriberSessionId,tracks.map(t=>t.mid))]);throw error;}
         conn.voice.subscriptions = Array.from(new Map([
           ...(conn.voice.subscriptions || []).map((track) => [track.playerId, track]),
           ...tracks.map((track) => [track.playerId, track]),
         ]).values());
-        try { conn.ws.serializeAttachment(serializeRoomClient(conn)); } catch { /* disconnected */ }
+        save(conn);
         return json({
           tracks,
           requiresImmediateRenegotiation: result.requiresImmediateRenegotiation === true,
@@ -1101,7 +1151,7 @@ export class RoomHub extends DurableObject {
         if (removing.length > 0) {
           const result = await callRealtimeSfu(
             this.env,
-            "/sessions/" + encodeURIComponent(conn.voice.subscriberSessionId) + "/tracks/close",
+            "/sessions/" + encodeURIComponent(voice.subscriberSessionId) + "/tracks/close",
             "PUT",
             {
               force: true,
@@ -1114,10 +1164,11 @@ export class RoomHub extends DurableObject {
           )) {
             throw new Error("Voice service could not close a departed participant's audio.");
           }
+          conn=getVoice();
           conn.voice.subscriptions = (conn.voice.subscriptions || []).filter((track) =>
             !publisherIds.has(track.playerId)
           );
-          try { conn.ws.serializeAttachment(serializeRoomClient(conn)); } catch { /* disconnected */ }
+          save(conn);
         }
         return json({ ok: true, removed: removing.length });
       }
@@ -1129,16 +1180,11 @@ export class RoomHub extends DurableObject {
         }
         await callRealtimeSfu(
           this.env,
-          "/sessions/" + encodeURIComponent(conn.voice.subscriberSessionId) + "/renegotiate",
+          "/sessions/" + encodeURIComponent(voice.subscriberSessionId) + "/renegotiate",
           "PUT",
           { sessionDescription: description },
         );
-        return json({ ok: true });
-      }
-
-      if (action === "leave") {
-        await this.discardVoiceSessions(conn);
-        return json({ ok: true });
+        getVoice();return json({ ok: true });
       }
       return json({ error: "Unknown voice operation." }, 404);
     } catch (error) {
@@ -1262,19 +1308,26 @@ export class RoomHub extends DurableObject {
   }
 
   async discardVoiceSessions(conn) {
+    const pending=this.voiceJoinPromises.get(conn.id);if(pending)pending.cancelled=true;
     const voice = conn.voice;
     if (!voice) return;
     conn.voice = null;
     try { conn.ws.serializeAttachment(serializeRoomClient(conn)); } catch { /* disconnected */ }
-    const sessions = [voice.publisherSessionId, voice.subscriberSessionId].filter(Boolean);
-    const results = await Promise.allSettled(
-      sessions.map((sessionId) => discardRealtimeSession(this.env, sessionId)),
-    );
+    // Withdraw discovery before touching the network. For live media close
+    // known mids; unpublished allocations have no media to close.
+    const results=await Promise.allSettled([
+      closeRealtimeTracks(this.env,voice.publisherSessionId,[voice.publisherMid]),
+      closeRealtimeTracks(this.env,voice.subscriberSessionId,(voice.subscriptions||[]).map(t=>t.mid)),
+    ]);
     for (const result of results) {
       if (result.status === "rejected") {
         console.warn("PalmStrike voice session cleanup deferred", result.reason);
       }
     }
+  }
+
+  closeRoomVoice(room){
+    return Promise.allSettled(Array.from(room.clients.values(),conn=>this.discardVoiceSessions(conn)));
   }
 
   async detachClient(conn) {
@@ -1294,14 +1347,16 @@ export class RoomHub extends DurableObject {
     if(room.hostId===conn.id){
       room.hostId=(Array.from(room.clients.values()).find(c=>!c.spectator) || room.clients.values().next().value)?.id || "";
     }
+    let voiceCleanup=null;
     if(fighterLeft&&room.phase==="fighting"){
       returnRoomToLobby(room,"Match cancelled because a fighter left. Invite a fighter and start again.");
       if(this.tickTimer!==null)clearInterval(this.tickTimer);
       this.tickTimer=null;
+      voiceCleanup=this.closeRoomVoice(room);
     }
     broadcastRoom(room);
     await this.persistRoom();
-    await Promise.all([this.room===room?this.updateDirectory():Promise.resolve(),this.discardVoiceSessions(conn)]);
+    await Promise.all([this.room===room?this.updateDirectory():Promise.resolve(),this.discardVoiceSessions(conn),voiceCleanup]);
   }
 
   async handleMessage(conn, raw) {
@@ -1520,6 +1575,7 @@ export class RoomHub extends DurableObject {
       if (this.tickTimer !== null) clearInterval(this.tickTimer);
       this.tickTimer = null;
       this.finishingMatch = room;
+      const voiceCleanup=this.closeRoomVoice(room);
       try {
         if (room.phase === "ended" && !room.matchRecorded) {
           try { room.matchRecorded = await this.recordMatch(room); }
@@ -1532,6 +1588,7 @@ export class RoomHub extends DurableObject {
       } finally {
         if (this.finishingMatch === room) this.finishingMatch = null;
         if (this.room === room) broadcastRoom(room);
+        await voiceCleanup; // only captured old track IDs; no new match state mutation
       }
       return;
     }

@@ -199,10 +199,14 @@ class PalmStrikeScript extends xb.Script {
   private onVisibilityBound = () => {
     if (!document.hidden) return;
     this.releaseNetworkInput();
+    if(this.voiceChat?.isActive)void this.voiceChat.leave();
     // A hidden page must not keep a live or pending camera stream.
     if (this.cameraStatus === 'active' || this.cameraStatus === 'loading') this.cancelCamera();
   };
-  private onPageHideBound = () => this.cancelCamera();
+  private onPageHideBound = () => {
+    if(this.voiceChat?.isActive)void this.voiceChat.leave();
+    this.cancelCamera();
+  };
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
   private pendingCameraNeedsHands = true;
@@ -474,7 +478,7 @@ class PalmStrikeScript extends xb.Script {
       (events) => this.handleServerEvents(events),
     );
     this.voiceChat = new RoomVoiceChat(
-      (action, payload) => this.authClient.voiceRequest(action, payload),
+      (scope, action, payload, signal) => this.authClient.voiceRequest(scope, action, payload, signal),
       () => this.pushHud(),
     );
 
@@ -601,7 +605,7 @@ class PalmStrikeScript extends xb.Script {
           return;
         }
         const room = this.authClient.getSnapshot();
-        if (!room.connected || room.selfTeam === 'spectator') {
+        if (!room.connected || room.phase!=='fighting' || room.selfTeam === 'spectator' || room.voiceLifecycleVersion!==2 || document.hidden) {
           this.triggerCallout('JOIN A ROOM AS A FIGHTER TO USE VOICE');
           return;
         }
@@ -609,6 +613,7 @@ class PalmStrikeScript extends xb.Script {
           roomCode: room.roomCode,
           selfId: room.selfId,
           voiceToken: room.voiceToken,
+          matchId: room.matchId,
         }).catch((error) => {
           this.triggerCallout(
             error instanceof Error ? error.message.toUpperCase().slice(0, 42) : 'VOICE CHAT UNAVAILABLE',
@@ -3329,7 +3334,8 @@ class PalmStrikeScript extends xb.Script {
 
   private handleServerRoomSnapshot(srv: AuthRoomSnapshot): void {
     if (!srv.connected || srv.phase !== 'fighting' || srv.roundCountdown > 0 || srv.roundTransitionTimer > 0 || this.phase === GamePhase.PAUSED) { this.packVfx.clearServerSpells(); this.packVfx.beginCastFrame(); }
-    if ((!srv.connected || srv.phase !== 'fighting') && this.voiceChat?.isJoined) {
+    if (this.voiceChat?.isActive && (!srv.connected || srv.phase !== 'fighting' || srv.selfTeam==='spectator' ||
+        srv.voiceLifecycleVersion!==2 || !this.voiceChat.matchesRoom(srv))) {
       void this.voiceChat.leave();
     }
     if(this.mode==='server_arena'&&(!srv.connected||srv.phase==='lobby')){
@@ -5190,6 +5196,7 @@ class PalmStrikeScript extends xb.Script {
     window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);
     this.inputHub?.dispose();
+    void this.voiceChat?.leave();
     this.authClient?.dispose();
     this.clearRemoteRigs();
     this.gesture?.dispose();

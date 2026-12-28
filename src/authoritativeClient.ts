@@ -1,3 +1,4 @@
+import type {VoiceRequestScope} from './voiceChat.ts';
 import { GamePackId } from './platform/gamePack.ts';
 import { parseServerSpells, isSpellMove, type SpellMove, type ServerSpellView } from './game/spellArt.ts';
 import { FighterStyleId, MoveType } from './types.ts';
@@ -60,6 +61,7 @@ export interface AuthRoomSnapshot {
   phase: 'lobby' | 'fighting' | 'ended';
   selfId: string;
   voiceToken: string;
+  voiceLifecycleVersion: number;
   hostId: string;
   selfTeam: TeamSide;
   roundTimer: number;
@@ -155,6 +157,7 @@ export class AuthoritativeRoomClient {
     phase: 'lobby',
     selfId: '',
     voiceToken: '',
+    voiceLifecycleVersion: 0,
     hostId: '',
     selfTeam: 'red',
     roundTimer: 99,
@@ -205,21 +208,33 @@ export class AuthoritativeRoomClient {
   }
 
   public async voiceRequest(
+    scope: VoiceRequestScope,
     action: string,
     payload: Record<string, unknown> = {},
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    const { roomCode, selfId, voiceToken } = this.state;
-    if (!this.isConnected || !roomCode || !selfId || !voiceToken) {
-      throw new Error('Join a server room before using voice chat.');
+    const {roomCode,selfId,voiceToken,matchId,attemptId}=scope;
+    if(!roomCode||!selfId||!voiceToken||!matchId||!Number.isSafeInteger(attemptId)||attemptId<1)
+      throw new Error('Voice connection identity is missing.');
+    const current=this.state;
+    if(action!=='leave'&&(!this.isConnected||current.voiceLifecycleVersion!==2||current.phase!=='fighting'||
+      current.roomCode!==roomCode||current.selfId!==selfId||current.voiceToken!==voiceToken||current.matchId!==matchId)){
+      throw new Error('The voice match has changed.');
     }
-    const response = await fetch(
-      this.baseUrl + '/api/voice/' + encodeURIComponent(roomCode) + '/' + encodeURIComponent(action),
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...payload, playerId: selfId, voiceToken }),
-      },
-    );
+    // Leave is bound to the captured old identity even after WebSocket disconnect.
+    const controller=new AbortController();
+    const abort=()=>controller.abort();
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted)abort();
+    const timer=setTimeout(abort,30000);
+    let response:Response;
+    try {
+      response=await fetch(this.baseUrl+'/api/voice/'+encodeURIComponent(roomCode)+'/'+encodeURIComponent(action),{
+        method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({...payload,playerId:selfId,voiceToken,matchId,attemptId}),
+        signal:controller.signal,keepalive:action==='leave',
+      });
+    } finally {clearTimeout(timer);signal?.removeEventListener('abort',abort);}
     let data: Record<string, unknown> = {};
     try {
       data = (await response.json()) as Record<string, unknown>;
@@ -364,6 +379,7 @@ export class AuthoritativeRoomClient {
               error: '',
               roomCode: String(msg.roomCode ?? this.state.roomCode),
               matchId: typeof msg.matchId === 'string' && msg.matchId.length <= 64 ? msg.matchId : '',
+              voiceLifecycleVersion: msg.voiceLifecycleVersion===2?2:0,
               mode: (msg.mode as ServerRoomMode) ?? this.state.mode,
               gamePack: (msg.gamePack as GamePackId) ?? this.state.gamePack,
               phase: (msg.phase as 'lobby' | 'fighting' | 'ended') ?? 'lobby',
@@ -503,6 +519,7 @@ export class AuthoritativeRoomClient {
       roundCountdown: 0,
       roundTransitionTimer: 0,
       voiceToken: '',
+      voiceLifecycleVersion: 0,
       fighters: [],
       recentEvents: [],
       spells: [],
