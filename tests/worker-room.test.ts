@@ -39,6 +39,7 @@ test('Worker enforces lobby weapon selection, reach, damage and attack speed', a
   assert.equal(snapshots.at(-1).fighters[0].weaponId, 'soulsucker_sword');
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   await send(0, 'select_weapon', { weaponId: 'chevalier_sword' });
   await send(0, 'input', { action: 'right_punch', pressed: true, damage: 999 });
   const weapon = WEAPONS.soulsucker_sword;
@@ -54,6 +55,7 @@ test('Worker rejects long-gap hits and enforces authoritative stamina and kick r
   const { room, send } = fixture();
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   const attacker = room.fighters.get('p0');
   const victim = room.fighters.get('p1');
   victim.z = attacker.z - 3.2;
@@ -76,6 +78,7 @@ test('Worker drains held guard, releases it at zero stamina and restores stamina
   const { room, send } = fixture();
   for (let i = 1; i < room.fighters.size; i++) await send(i, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   const fighter = room.fighters.get('p0');
   await send(0, 'input', { blocking: true });
   for (let i = 0; i < 20; i++) api.stepRoom(room, 0.05);
@@ -422,6 +425,7 @@ test('Worker expires held human movement and guard after 500ms without input', a
   const { room, send } = fixture();
   await send(1, 'ready', { ready: true });
   await send(0, 'start_match');
+  for (let i = 0; i < 60; i++) api.stepRoom(room, 0.05);
   await send(0, 'input', { moveX: 1, moveZ: -1, blocking: true });
   const fighter = room.fighters.get('p0');
   const expires = fighter.inputExpiresAt;
@@ -454,4 +458,23 @@ test('voice-only consent grants audio but never camera frames', async () => {
   await send(0,'duel_video',{op:'audio',id,data:'AAAA'});
   assert.equal(snapshots.length,1);
   assert.equal(snapshots[0].op,'audio');
+});
+
+test('custom 1v1 starts at three, rejects early input and freezes the combat clock', async () => {
+  const { room, send, snapshots } = fixture();
+  await send(1, 'ready', { ready: true });
+  await send(0, 'start_match');
+  const fighter = room.fighters.get('p0');
+  const initial = { x: fighter.x, z: fighter.z, hp: fighter.hp, stamina: fighter.stamina };
+  assert.equal(snapshots.at(-1).countdown, 3);
+  await send(0, 'input', { action: 'kick', pressed: true, moveX: 1, blocking: true });
+  assert.equal(fighter.move, 'none');
+  for (const expected of [2, 1, 0]) {
+    for (let i = 0; i < 20; i++) api.stepRoom(room, 0.05);
+    assert.equal(room.countdown, expected);
+    assert.equal(room.roundTimer, 99);
+    assert.deepEqual({ x: fighter.x, z: fighter.z, hp: fighter.hp, stamina: fighter.stamina }, initial);
+  }
+  await send(0, 'input', { action: 'kick', pressed: true });
+  assert.equal(fighter.move, 'kick');
 });

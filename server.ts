@@ -113,6 +113,7 @@ interface ArenaRoom {
   roundTimer: number;
   roundNumber: number;
   roundTransitionTimer: number;
+  countdown: number;
   roundDraw: boolean;
   redScore: number;
   blueScore: number;
@@ -255,6 +256,7 @@ function broadcastRoom(room: ArenaRoom): void {
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
     roundTransitionTimer: Number(room.roundTransitionTimer.toFixed(1)),
+    countdown: Math.ceil(room.countdown),
     redScore: room.redScore,
     blueScore: room.blueScore,
     winnerId: room.winnerId || '',
@@ -309,6 +311,10 @@ function stepRoom(room: ArenaRoom, dt: number): void {
   }
 
   if (room.phase !== 'fighting') return;
+  if (room.countdown > 0) {
+    room.countdown = Math.max(0, Math.round((room.countdown - dt) * 1000) / 1000);
+    return;
+  }
 
   if (room.mode === '1v1' && room.roundTransitionTimer > 0) {
     room.roundTransitionTimer = Math.max(0, room.roundTransitionTimer - dt);
@@ -674,6 +680,7 @@ function startRoomMatch(room: ArenaRoom): void {
     if (Math.abs(2 * red - room.fighters.size) > 1) rebalanceTeams(room);
   }
   room.phase = 'fighting';
+  room.countdown = room.mode === '1v1' ? 3 : 0;
   room.redScore = 0;
   room.blueScore = 0;
   room.roundNumber = 1;
@@ -918,6 +925,7 @@ async function main(): Promise<void> {
             roundTimer: mode === '1v1' ? 99 : 120,
             roundNumber: 1,
             roundTransitionTimer: 0,
+            countdown: 0,
             roundDraw: false,
             redScore: 0,
             blueScore: 0,
@@ -1083,7 +1091,7 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'input' && !conn.spectator && room.phase === 'fighting') {
+      if (msg.type === 'input' && room.countdown <= 0 && !conn.spectator && room.phase === 'fighting') {
         const f = room.fighters.get(conn.id);
         if (!f || f.ko) return;
         const mx = typeof msg.moveX === 'number' && Number.isFinite(msg.moveX) ? msg.moveX : 0;

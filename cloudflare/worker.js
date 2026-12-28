@@ -165,6 +165,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     roundTimer: mode === "1v1" ? 99 : 120,
     roundNumber: 1,
     roundTransitionTimer: 0,
+    countdown: 0,
     roundDraw: false,
     redScore: 0,
     blueScore: 0,
@@ -367,6 +368,7 @@ function restoreRoom(data) {
     rematchVotes: new Set(data.rematchVotes || []),
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
+    countdown: Number.isFinite(data.countdown) ? Math.max(0, Math.min(3, data.countdown)) : 0,
     roundDraw: data.roundDraw === true,
     matchId: data.matchId || "",
     matchStartedAt: data.matchStartedAt || 0,
@@ -1559,7 +1561,7 @@ export class RoomHub extends DurableObject {
     }
     room.rematchVotes.clear();
     room.phase = "fighting";
-    room.countdown = room.anonymous ? 3 : 0;
+    room.countdown = room.mode === "1v1" ? 3 : 0;
     room.redScore = 0;
     room.blueScore = 0;
     room.roundNumber = 1;

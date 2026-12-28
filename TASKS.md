@@ -175,3 +175,6 @@ Webcam kick command update: a deliberate normalized two-finger-low → fast upwa
 - [ ] Validate actual webcam kicks, both devices' identity labels, and bidirectional media on physical devices; measure Free-plan load before wider rollout.
 - [x] Simplify the Strike entry screen and anonymous search UI without removing advanced local and room modes.
 - [ ] Validate first-screen layout on physical phones and measure onboarding drop-off; verify camera/keyboard permission flow and matchmaking after the simplified landing change.
+
+- [x] Reduce the first screen to a single prominent Find opponent button and compact secondary links; show a central 3–2–1 start countdown for local fights and authoritative 1v1.
+- [ ] Verify the updated first screen and countdown in CI and on two physical devices, then deploy the verified commit.

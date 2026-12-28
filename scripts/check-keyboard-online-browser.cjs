@@ -47,7 +47,7 @@ async function main() {
       return button instanceof HTMLButtonElement && !button.disabled;
     }, null, { timeout: 30000, polling: 250 });
     await page.locator('#ps-srv-start').click();
-    await until(() => state?.phase === 'fighting', 'match start');
+    await until(() => state?.phase === 'fighting' && state.countdown === 0, 'match start after countdown');
     await page.waitForFunction(() => document.querySelector('.ps-title-screen')?.classList.contains('hidden') &&
       document.querySelector('.ps-modal-backdrop')?.classList.contains('hidden'), null, { timeout: 60000, polling: 250 });
     const host = state.fighters.find(f => f.id !== guestId);

@@ -28,6 +28,23 @@ const { chromium } = require('playwright');
     await page.locator('#ps-start-duel').click();
     await page.waitForFunction(() => window.__replayGame?.phase === 'playing', null,
       { timeout: 90000, polling: 500 });
+    const countdown = await page.evaluate(() => {
+      const game = window.__replayGame;
+      game.startMatch('playing');
+      const number = () => document.querySelector('#ps-countdown-number').textContent;
+      const values = [number()];
+      const initial = [game.roundTimer, game.playerHp, game.enemyHp, game.playerStamina, game.playerPos.x, game.playerPos.z];
+      for (let step = 0; step < 3; step++) {
+        for (let i = 0; i < 20; i++) game.updateSimulation(0.05, performance.now());
+        values.push(number());
+      }
+      const after = [game.roundTimer, game.playerHp, game.enemyHp, game.playerStamina, game.playerPos.x, game.playerPos.z];
+      return { values, initial, after, hidden: document.querySelector('#ps-fight-countdown').classList.contains('hidden') };
+    });
+    assert.deepEqual(countdown.values, ['3', '2', '1', '']);
+    assert.deepEqual(countdown.initial, countdown.after);
+    assert.ok(countdown.hidden);
+    console.log('Local 3–2–1 countdown froze combat and clock until FIGHT.');
     await page.keyboard.down('s');
     await page.waitForFunction(() => window.__replayGame.playerRig.getMovementDirection().moveZ < -0.5,
       null, { timeout: 30000, polling: 250 });

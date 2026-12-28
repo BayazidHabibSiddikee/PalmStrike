@@ -307,6 +307,8 @@ export class GameHUD {
   private pBranchBarEl!: HTMLDivElement;
   private pBranchTimerEl!: HTMLDivElement;
   private dangerEl!: HTMLDivElement;
+  private countdownEl!: HTMLElement;
+  private countdownNumberEl!: HTMLElement;
   private roundBannerEl!: HTMLDivElement;
   private roundBannerTextEl!: HTMLDivElement;
   private popupLayerEl!: HTMLDivElement;
@@ -538,7 +540,7 @@ export class GameHUD {
     this.titleEl.innerHTML = `
       <div class="ps-title-top">
         <div class="ps-brand-lockup" aria-label="Strike">
-          <span class="ps-brand-mark" aria-hidden="true">S</span>
+          
           <span class="ps-brand-type">
             <strong>STRIKE</strong>
           </span>
@@ -550,22 +552,22 @@ export class GameHUD {
 
       <main class="ps-title-center">
         <section class="ps-title-hero" aria-labelledby="ps-title-heading">
-          <h1 id="ps-title-heading" class="ps-simple-heading">Fight a stranger.</h1>
-          <p class="ps-tagline">Play a live 1v1 battle. No sign-up, just you and your rival.</p>
+          <h1 id="ps-title-heading" class="ps-simple-heading">Find your rival.</h1>
+          <p class="ps-tagline">Anonymous 1v1. No account needed.</p>
           <div class="ps-hero-cta-row">
             <button class="ps-btn-primary ps-hero-play" id="ps-quick-duel" type="button">Find opponent</button>
           </div>
-          <p class="ps-match-note">Human first. An AI rival joins after 15 seconds if nobody is available.</p>
+          <p class="ps-match-note">No player after 15s? Fight AI instead.</p>
 
           <div class="ps-input-switch" role="group" aria-label="Fight controls">
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
 
-          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Use Keyboard Controls</button></div>
-          <p class="ps-camera-note"><span id="ps-input-note">Choose camera gestures or keyboard controls.</span></p>
+          <button class="ps-btn-secondary ps-hero-camera" id="ps-title-keyboard" type="button" aria-pressed="false">Keyboard</button></div>
+          <p class="ps-camera-note"><span id="ps-input-note">Choose your controls.</span></p>
           <p id="ps-camera-error" class="ps-camera-error" role="status" hidden></p>
 
           <details class="ps-control-card">
-            <summary>How to play</summary>
+            <summary>Controls</summary>
             <div><b>Move</b><span>Shift two open palms</span><kbd>WASD</kbd></div>
             <div><b>Punch</b><span>Thrust a fist</span><kbd>J / K</kbd></div>
             <div><b>Kick</b><span>Hold ✌ for 0.35s</span><kbd>V</kbd></div>
@@ -577,7 +579,7 @@ export class GameHUD {
             <button class="ps-btn-secondary" id="ps-start-duel" type="button">Practice vs AI</button>
             <button class="ps-btn-secondary" id="ps-quick-friend" type="button">Play with a friend</button>
           </div>
-          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">More modes &amp; fighters</button>
+          <button class="ps-mobile-jump" id="ps-mobile-options" type="button" aria-controls="ps-title-menu">More options</button>
         </section>
 
         <section class="ps-title-menu" id="ps-title-menu" aria-label="Main game menu">
@@ -879,6 +881,7 @@ export class GameHUD {
         <button class="ps-dock-btn" id="ps-voice-leave" type="button" aria-label="Leave room voice" hidden>Leave</button>
       </div>
       <div class="ps-popup-layer" id="ps-popup-layer"></div>
+      <div class="ps-fight-countdown hidden" id="ps-fight-countdown" role="status" aria-live="polite" aria-atomic="true"><span>GET READY</span><strong id="ps-countdown-number"></strong></div>
       <div class="ps-round-banner hidden" id="ps-round-banner">
         <div class="ps-round-banner-text" id="ps-round-banner-text">ROUND 1</div>
       </div>
@@ -992,6 +995,8 @@ export class GameHUD {
     this.pBranchBarEl = this.hudLayerEl.querySelector('#ps-branch-bar')!;
     this.pBranchTimerEl = this.hudLayerEl.querySelector('#ps-branch-timer')!;
     this.dangerEl = this.hudLayerEl.querySelector('#ps-danger')!;
+    this.countdownEl = this.hudLayerEl.querySelector('#ps-fight-countdown')!;
+    this.countdownNumberEl = this.hudLayerEl.querySelector('#ps-countdown-number')!;
     this.roundBannerEl = this.hudLayerEl.querySelector('#ps-round-banner')!;
     this.roundBannerTextEl = this.hudLayerEl.querySelector('#ps-round-banner-text')!;
     this.popupLayerEl = this.hudLayerEl.querySelector('#ps-popup-layer')!;
@@ -2497,12 +2502,12 @@ export class GameHUD {
     const keyboardButton = this.titleEl.querySelector<HTMLButtonElement>('#ps-title-keyboard')!;
     if (keyboardButton.getAttribute('aria-pressed') !== String(snap.keyboardMode)) {
       keyboardButton.setAttribute('aria-pressed', String(snap.keyboardMode));
-      keyboardButton.textContent = snap.keyboardMode ? 'Keyboard Controls On' : 'Use Keyboard Controls';
+      keyboardButton.textContent = snap.keyboardMode ? 'Keyboard on' : 'Keyboard';
     }
     const inputNote = this.titleEl.querySelector<HTMLElement>('#ps-input-note')!;
     const note = snap.keyboardMode
-      ? 'Keyboard ready. WASD to move, J/K to punch, V to kick.'
-      : 'Camera gestures: move both palms, thrust a fist, hold ✌ to kick.';
+      ? 'Keyboard ready'
+      : camActive ? 'Camera ready' : 'Choose your controls';
     if (inputNote.textContent !== note) inputNote.textContent = note;
     const cameraError = this.titleEl.querySelector<HTMLElement>('#ps-camera-error')!;
     const cameraErrorText = snap.cameraStatus === 'denied' ? 'Allow camera access in your browser’s site settings, then retry.' :
@@ -2810,6 +2815,11 @@ export class GameHUD {
     } else if (snap.enemyTelegraphKind === 'normal') {
       this.dangerEl.textContent = 'STRIKE — BLOCK (L) TO PARRY!';
     }
+
+    const countdown = snap.phase === GamePhase.PLAYING ? snap.fightCountdown ?? 0 : 0;
+    this.countdownEl.classList.toggle('hidden', countdown <= 0);
+    const countdownText = countdown > 0 ? String(countdown) : '';
+    if (this.countdownNumberEl.textContent !== countdownText) this.countdownNumberEl.textContent = countdownText;
 
     // Round transition / KO banner (also shown during replay KO moments)
     const showBanner = !!snap.roundBanner && (snap.phase === GamePhase.ROUND_TRANSITION || isReplay);
