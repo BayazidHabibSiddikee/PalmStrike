@@ -25,3 +25,10 @@ On two real browsers or phones over HTTPS:
 6. Check the actual browser network traffic for unexpected media or image transfers.
 
 No deployment, billing changes, or physical camera tests are claimed by this source branch.
+
+## Camera readiness (follow-up)
+- A loaded camera/model is not treated as ready for a new fight. Three distinct tracked hand frames, with gaps no greater than 400 ms, are required locally before entering a scored solo match, joining/creating a fighter room, or requesting a match start. One visible hand is sufficient; two are recommended for movement. This is readiness, not biometric identity or anti-cheat verification.
+- Gesture training can start as soon as the camera is initialized to help the player learn. Spectators may join without camera access.
+- Home and server lobby display clear permission, loading, hand-detection and ready messages. A pending join is cancelled if its lobby is dismissed. When local camera readiness is lost, new entry waits for fresh frames; server-authoritative matches are not paused for other participants.
+- The automated readiness tests exercise the actual game entry gate with a deterministic clock. They do not measure physical-camera performance or enforce readiness for remote clients on the Worker server.
+- The chosen lobby nickname is captured at the Join or Create click and sent in place of the saved fighter-profile name. Names in the server roster are rendered as plain text. A host's lobby stays visible until the server confirms that the match has started.

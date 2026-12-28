@@ -85,6 +85,7 @@ import {
 import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
 import { InputHub } from './input/inputHub.ts';
 import { PendingCameraCapture } from './input/cameraCapture.ts';
+import { CameraReadiness } from './input/cameraReadiness.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
@@ -201,6 +202,10 @@ class PalmStrikeScript extends xb.Script {
   private onPageHideBound = () => this.cancelCamera();
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
+  private pendingCameraNeedsHands = true;
+  private readonly cameraReadiness = new CameraReadiness();
+  private cameraHadHands = false;
+  private cameraHandCount = 0;
   private cameraPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
   private cameraCapture: PendingCameraCapture | null = null;
@@ -641,6 +646,9 @@ class PalmStrikeScript extends xb.Script {
           this.pushHud();
         } else if (this.phase === GamePhase.PAUSED) {
           if (this.resumeManualPractice()) return;
+          if (this.mode === 'server_arena' && this.authClient.getSnapshot().selfTeam === 'spectator') {
+            this.phase = GamePhase.PLAYING; this.pushHud(); return;
+          }
           this.requestCameraThen(() => {
             this.phase = GamePhase.PLAYING;
             this.sound.setAmbianceIntensity(
@@ -653,6 +661,9 @@ class PalmStrikeScript extends xb.Script {
       onResume: () => {
         if (this.phase === GamePhase.PAUSED) {
           if (this.resumeManualPractice()) return;
+          if (this.mode === 'server_arena' && this.authClient.getSnapshot().selfTeam === 'spectator') {
+            this.phase = GamePhase.PLAYING; this.pushHud(); return;
+          }
           this.requestCameraThen(() => {
             this.phase = GamePhase.PLAYING;
             this.sound.setAmbianceIntensity(
@@ -663,6 +674,8 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onReturnTitle: () => {
+        this.pendingCameraAction = null;
+        this.cameraPausePhase = null;
         this.manualPractice = false;
         this.practiceInput.clear();
         if (this.net?.bout.id && this.net.bout.phase !== 'ended') this.cancelPeerBout(true);
@@ -726,9 +739,11 @@ class PalmStrikeScript extends xb.Script {
         if (this.phase === GamePhase.EXPLORE) {
           this.startMatch(GamePhase.PLAYING);
         } else {
-          this.phase = GamePhase.EXPLORE;
-          this.triggerCallout('EXPLORE · WALK INTO PORTALS');
-          this.pushHud();
+          this.requestCameraThen(() => {
+            this.phase = GamePhase.EXPLORE;
+            this.triggerCallout('EXPLORE · WALK INTO PORTALS');
+            this.pushHud();
+          });
         }
       },
       onPipCanvasReady: (canvas) => {
@@ -869,6 +884,8 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onDisconnectOnline: () => {
+        this.pendingCameraAction = null;
+        this.cameraPausePhase = null;
         if (this.net.bout.id) this.cancelPeerBout(true);
         this.net.disconnect();
         if (this.mode === 'online') {
@@ -880,37 +897,49 @@ class PalmStrikeScript extends xb.Script {
       },
       onServerCreateRoom: (mode, gamePack) => {
         this.sound.unlock();
+        const nickname = this.net.localName || 'Fighter';
         this.requestCameraThen(() => {
           this.gamePack = gamePack;
           this.authClient.connectAndJoin({
             action: 'create',
             mode,
             gamePack,
-            name: this.save.fighterProfile.name || 'Fighter',
+            name: nickname,
             styleId: this.styleId,
           });
         });
       },
       onServerJoinRoom: (roomCode, spectate) => {
         this.sound.unlock();
+        const nickname = this.net.localName || 'Fighter';
         const join = () => this.authClient.connectAndJoin({
           action: 'join',
           roomCode,
           mode: '4v4',
           gamePack: this.gamePack,
-          name: this.save.fighterProfile.name || 'Fighter',
+          name: nickname,
           styleId: this.styleId,
           spectate,
         });
-        if (spectate) join();
-        else this.requestCameraThen(join);
+        if (spectate) {
+          this.pendingCameraAction = null;
+          if (this.cameraStatus === 'loading') this.cancelCamera();
+          join();
+        } else this.requestCameraThen(join);
       },
       onServerSwitchTeam: (team) => {
         this.authClient.switchTeam(team);
       },
       onServerStartMatch: () => {
         this.sound.unlock();
-        this.authClient.startRoomMatch();
+        const srv = this.authClient.getSnapshot();
+        const code = srv.roomCode;
+        const start = () => {
+          const current = this.authClient.getSnapshot();
+          if (current.connected && current.roomCode === code && current.selfId === current.hostId) this.authClient.startRoomMatch();
+        };
+        if (srv.selfTeam === 'spectator') start();
+        else this.requestCameraThen(start);
       },
       onServerLeaveRoom: () => {
         this.leaveServerRoom();
@@ -918,6 +947,12 @@ class PalmStrikeScript extends xb.Script {
       },
       onServerListRooms: () => this.authClient.listRooms(),
       onServerLeaderboard: () => this.authClient.listLeaderboard(10),
+      onOnlineRoomVisibilityChange: (open) => {
+        if (!open && this.pendingCameraAction) {
+          this.pendingCameraAction = null;
+          if (this.cameraStatus === 'loading') this.cancelCamera();
+        }
+      },
       onStudioOverlayChange: (open) => {
         this.studioOpen = open;
         this.pushHud();
@@ -1101,22 +1136,15 @@ class PalmStrikeScript extends xb.Script {
             this.cameraStatus = status;
             this.gestureLabel = label;
             if (status !== 'active') {
+              this.cameraReadiness.reset();
+              this.cameraHadHands = false;
               this.handTrails?.clear();
               this.webcamProvider?.clear();
             }
             if (status === 'active') {
               if (document.hidden) { this.cancelCamera(); return; }
-              if (this.pendingCameraAction) {
-                const pending = this.pendingCameraAction;
-                this.pendingCameraAction = null;
-                pending();
-              } else if (this.cameraPausePhase !== null) {
-                this.phase = this.cameraPausePhase;
-                this.cameraPausePhase = null;
-                this.sound.setAmbianceIntensity(
-                  this.phase === GamePhase.PLAYING ? 'combat' : 'calm',
-                );
-              }
+              // Camera initialization alone is not a ready fight.
+              this.runCameraReadyAction();
             } else if (status === 'denied' || status === 'unavailable' || status === 'error') {
               this.pendingCameraAction = null;
               this.triggerCallout(
@@ -1156,8 +1184,15 @@ class PalmStrikeScript extends xb.Script {
             );
           },
           (gSnap) => {
+            if (this.cameraDisposed) return;
             this.gestureLabel = gSnap.label;
-            if (this.tutorialOpen || this.settingsOpen) this.pushHud();
+            if (this.cameraStatus === 'active') this.cameraReadiness.observe(gSnap.handsDetected, gSnap.timestamp);
+            const ready = this.cameraUsable(false);
+            const changed = ready !== this.cameraHadHands || gSnap.handsDetected !== this.cameraHandCount;
+            this.cameraHadHands = ready;
+            this.cameraHandCount = gSnap.handsDetected;
+            if (ready || this.pendingCameraAction && !this.pendingCameraNeedsHands) this.runCameraReadyAction();
+            if (changed || this.tutorialOpen || this.settingsOpen) this.pushHud();
           },
         );
 
@@ -1180,20 +1215,48 @@ class PalmStrikeScript extends xb.Script {
     return loading;
   }
 
-  private requestCameraThen(action: () => void): void {
-    if (this.cameraStatus === 'active') {
+  private cameraUsable(allowNoHands = false): boolean {
+    return !document.hidden && this.cameraStatus === 'active' && (allowNoHands || this.cameraReadiness.ready(performance.now()));
+  }
+
+  private runCameraReadyAction(): void {
+    if (this.cameraDisposed || document.hidden || this.settingsOpen || this.tutorialOpen || this.cameraStatus !== 'active') return;
+    if (this.pendingCameraAction && this.cameraUsable(!this.pendingCameraNeedsHands)) {
+      const action = this.pendingCameraAction;
+      this.pendingCameraAction = null;
+      this.cameraPausePhase = null;
+      this.webcamProvider?.clear(); // preflight gestures never become match actions
+      action();
+    } else if (!this.pendingCameraAction && this.cameraPausePhase !== null &&
+        this.cameraUsable(this.cameraPausePhase === GamePhase.TRAINING)) {
+      this.phase = this.cameraPausePhase;
+      this.cameraPausePhase = null;
+      this.webcamProvider?.clear();
+      this.sound.setAmbianceIntensity(this.phase === GamePhase.PLAYING ? 'combat' : 'calm');
+      this.pushHud();
+    }
+  }
+
+  private requestCameraThen(action: () => void, allowNoHands = false): void {
+    if (this.cameraUsable(allowNoHands)) {
+      this.pendingCameraAction = null;
+      this.cameraPausePhase = null;
+      this.webcamProvider?.clear();
       action();
       return;
     }
     this.pendingCameraAction = action;
-    this.triggerCallout('ENABLE CAMERA TO PLAY');
+    this.pendingCameraNeedsHands = !allowNoHands;
+    this.triggerCallout(this.cameraStatus === 'active' ? 'SHOW YOUR HANDS TO CONTINUE' : 'ENABLE CAMERA TO PLAY');
     this.pushHud();
-    if (this.cameraStatus !== 'loading') void this.toggleCamera();
+    if (this.cameraStatus !== 'loading' && this.cameraStatus !== 'active') void this.toggleCamera();
   }
 
   private cancelCamera(): void {
     this.cameraRequestGeneration++;
     this.pendingCameraAction = null;
+    this.cameraReadiness.reset();
+    this.cameraHadHands = false;
     this.cameraCapture?.cancel();
     this.cameraCapture = null;
     this.webcamProvider?.clear();
@@ -1503,8 +1566,8 @@ class PalmStrikeScript extends xb.Script {
     if (manual && this.practiceRoomBusy()) return;
     this.practiceInput.clear();
     this.manualPractice = manual && targetPhase === GamePhase.TRAINING && this.mode === 'solo';
-    if (!this.manualPractice && this.cameraStatus !== 'active') {
-      this.requestCameraThen(() => this.startMatch(targetPhase));
+    if (!this.manualPractice && !this.cameraUsable(targetPhase === GamePhase.TRAINING)) {
+      this.requestCameraThen(() => this.startMatch(targetPhase), targetPhase === GamePhase.TRAINING);
       return;
     }
     if (this.mode !== 'server_arena') {
@@ -3077,7 +3140,7 @@ class PalmStrikeScript extends xb.Script {
     }
     if (msg.type === 'bout_ready') {
       if (!bout.acceptReady(peerId,msg)) return;
-      if (this.cameraStatus !== 'active' || this.mode !== 'online') {
+      if (!this.cameraUsable() || this.mode !== 'online') {
         this.cancelPeerBout(true);
         return;
       }
@@ -3178,6 +3241,8 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private leaveServerRoom(): void {
+    this.pendingCameraAction = null;
+    this.cameraPausePhase = null;
     void this.voiceChat?.leave();
     this.authClient?.disconnect();
     this.previousServerCountdown = 0;
@@ -3215,7 +3280,8 @@ class PalmStrikeScript extends xb.Script {
         this.practiceInput.clear();
         this.mode = 'server_arena';
         const spectating = srv.selfTeam === 'spectator';
-        this.phase = spectating || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
+        this.phase = spectating || this.cameraUsable() ? GamePhase.PLAYING : GamePhase.PAUSED;
+        if (this.phase === GamePhase.PAUSED) this.cameraPausePhase = GamePhase.PLAYING;
         this.roundNumber = 1;
         this.playerRounds = 0;
         this.enemyRounds = 0;
@@ -4842,6 +4908,8 @@ class PalmStrikeScript extends xb.Script {
       callout: this.callout,
       calloutId: this.calloutId,
       cameraStatus: this.cameraStatus,
+      cameraReady: this.cameraUsable(),
+      cameraWaiting: !!this.pendingCameraAction || this.cameraPausePhase !== null,
       gestureLabel: this.gestureLabel || gSnap?.label || 'Idle',
       handsDetected: gSnap?.handsDetected ?? 0,
       leftSpeed: gSnap?.leftSpeed ?? 0,

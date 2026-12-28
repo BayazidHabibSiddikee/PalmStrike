@@ -1,3 +1,4 @@
+import { cameraReadinessMessage } from './input/cameraReadiness.ts';
 import { DIRECT_P2P_BETA } from './game/peerBout.ts';
 import {
   AuthLeaderboardRow,
@@ -112,7 +113,7 @@ export class OnlineRoomModal {
         </div>
 
         <div class="ps-net-input-row">
-          <input class="ps-net-name-input" id="ps-net-name" maxlength="18" placeholder="Your fighter name" value="Fighter" />
+          <input class="ps-net-name-input" id="ps-net-name" aria-label="Public fighter nickname (not your real name)" maxlength="18" placeholder="Your fighter name" value="Fighter" />
           <span class="ps-net-pill" id="ps-net-pill">IDLE</span>
         </div>
 
@@ -132,6 +133,7 @@ export class OnlineRoomModal {
             <select class="ps-srv-select" id="ps-srv-pack" aria-label="Game Pack"></select>
           </div>
 
+          <div class="ps-camera-ready" id="ps-lobby-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
           <div class="ps-vrm-actions" style="margin-bottom:10px;">
             <button class="ps-btn-primary" id="ps-srv-create">Create Room</button>
             <button class="ps-btn-secondary" id="ps-srv-refresh">Refresh Rooms</button>
@@ -342,7 +344,7 @@ export class OnlineRoomModal {
       this.callbacks.onServerSwitchTeam('blue');
     });
     this.srvStartBtn.addEventListener('click', () => {
-      this.close();
+      // Keep readiness and cancellation visible until the server starts.
       this.callbacks.onServerStartMatch();
     });
     this.srvLeaveBtn.addEventListener('click', () => {
@@ -602,6 +604,10 @@ export class OnlineRoomModal {
       this.statusPillEl.className = `ps-net-pill${srvConnected ? ' connected' : srv?.status === 'error' ? ' error' : ''}`;
 
       this.srvActiveBoxEl.classList.toggle('hidden', !srvConnected);
+      const readyEl = this.el.querySelector<HTMLElement>('#ps-lobby-camera-ready')!;
+      const cameraMessage = srv?.selfTeam === 'spectator' && srvConnected ? 'Spectator · no camera needed' : cameraReadinessMessage(snap);
+      if (readyEl.textContent !== cameraMessage) readyEl.textContent = cameraMessage;
+      readyEl.dataset.ready = String(snap.cameraReady);
       this.srvErrEl.textContent = srv?.error || '';
       this.srvErrEl.classList.toggle('hidden', !srv?.error);
 
@@ -618,6 +624,7 @@ export class OnlineRoomModal {
         this.srvStartBtn.disabled = waitingForFighter;
         this.srvStartBtn.textContent = waitingForFighter
           ? 'Waiting for another fighter'
+          : !snap.cameraReady && srv.selfTeam !== 'spectator' ? 'Enable camera / show hands'
           : srv.mode === '4v4'
             ? 'Start 4v4 Match'
             : 'Start Match';
@@ -627,7 +634,7 @@ export class OnlineRoomModal {
           row.className = `ps-net-roster-row ${f.team === 'red' ? 'challenger' : ''}`;
           row.innerHTML = `
             <div class="ps-net-roster-main">
-              <span class="ps-net-roster-name">${f.name}${f.id === srv.selfId ? ' (You)' : ''}</span>
+              <span class="ps-net-roster-name"></span>
               <span class="ps-vrm-meta">${STYLES[f.styleId]?.name || 'Boxing'} &middot; ${f.kills} KO / ${f.deaths} D</span>
             </div>
             <div class="ps-net-roster-right">
@@ -635,6 +642,7 @@ export class OnlineRoomModal {
               <span class="ps-vrm-meta">${f.id === srv.hostId ? 'HOST' : 'FIGHTER'}</span>
             </div>
           `;
+          row.querySelector('.ps-net-roster-name')!.textContent = f.name + (f.id === srv.selfId ? ' (You)' : '');
           this.srvRosterListEl.appendChild(row);
         }
       }

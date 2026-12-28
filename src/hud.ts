@@ -1,3 +1,4 @@
+import { cameraReadinessMessage } from './input/cameraReadiness.ts';
 import type { PracticeControl } from './input/localPractice.ts';
 import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
@@ -96,6 +97,7 @@ export interface HudCallbacks {
   onServerListRooms: () => Promise<AuthRoomSummary[]>;
   onServerLeaderboard: () => Promise<AuthLeaderboardRow[]>;
   onStudioOverlayChange: (open: boolean) => void;
+  onOnlineRoomVisibilityChange: (open: boolean) => void;
   onWatchReplay: (id: string) => void;
   onToggleReplayStar: (id: string) => void;
   onDeleteReplay: (id: string) => void;
@@ -474,6 +476,7 @@ export class GameHUD {
             <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
           </div>
 
+          <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
           <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.</p>
 
           <div class="ps-title-features" aria-label="Game features">
@@ -1090,7 +1093,7 @@ export class GameHUD {
       onServerLeaveRoom: () => this.callbacks.onServerLeaveRoom(),
       onServerListRooms: () => this.callbacks.onServerListRooms(),
       onServerLeaderboard: () => this.callbacks.onServerLeaderboard(),
-      onVisibilityChange: (open) => this.callbacks.onStudioOverlayChange(open),
+      onVisibilityChange: (open) => { this.callbacks.onOnlineRoomVisibilityChange(open); this.callbacks.onStudioOverlayChange(open); },
     });
     this.replayModal = new ReplayVaultModal(this.root, {
       onWatchReplay: (id) => this.callbacks.onWatchReplay(id),
@@ -2145,7 +2148,11 @@ export class GameHUD {
         ? 'Cancel camera startup'
         : camActive ? 'Disable camera' : `Enable camera (${camLabel})`,
     );
-    this.titleCamBtn.textContent = camActive ? 'Camera Ready' : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
+    this.titleCamBtn.textContent = camActive ? (snap.cameraReady ? 'Camera Ready' : 'Camera On') : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
+    const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
+    const cameraMessage = cameraReadinessMessage(snap);
+    if (cameraReadyEl.textContent !== cameraMessage) cameraReadyEl.textContent = cameraMessage;
+    cameraReadyEl.dataset.ready = String(snap.cameraReady);
     this.titleCamBtn.classList.toggle('active', camActive);
     this.titleCamBtn.setAttribute('aria-pressed', String(camActive));
     const idle = (status: string) => status === 'idle' || status === 'disconnected' || status === 'error';
@@ -2209,7 +2216,7 @@ export class GameHUD {
     this.hudLayerEl.classList.toggle('ps-capture-view', cleanView);
     this.hudLayerEl.querySelector('#ps-rep-return')!.classList.toggle('hidden', !cleanView);
     if (this.pipVisible) {
-      this.pipStatusEl.textContent = snap.cameraStatus === 'loading' ? 'INITIALIZING' : 'TRACKING';
+      this.pipStatusEl.textContent = snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
       this.pipHandsEl.textContent = `${snap.handsDetected} ${snap.handsDetected === 1 ? 'HAND' : 'HANDS'}`;
       this.pipGestureEl.textContent = snap.gestureLabel || 'IDLE';
     }
@@ -2768,7 +2775,7 @@ export class GameHUD {
     };
 
     if (snap.phase === GamePhase.PAUSED) {
-      addBtn('Resume', true, () => this.callbacks.onResume());
+      addBtn(snap.manualPractice || snap.cameraReady || (isServer && srv?.selfTeam === 'spectator') ? 'Resume' : cameraReadinessMessage(snap), true, () => this.callbacks.onResume());
       addBtn('Roster', false, () => this.rosterModal.show(snap));
       addBtn('VRM Studio', false, () => {
         this.vrmModal.show();
