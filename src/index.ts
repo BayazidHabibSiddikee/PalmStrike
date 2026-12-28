@@ -129,7 +129,8 @@ class PalmStrikeScript extends xb.Script {
     const renderer = xb.core.renderer;
     return renderer instanceof THREE.WebGLRenderer && cameraPreflightIdle({
       phase: this.phase, cameraStatus: this.cameraStatus,
-      tutorialOpen: this.tutorialOpen, studioOpen: this.studioOpen,
+      tutorialOpen: this.tutorialOpen, studioOpen: this.studioOpen, onlineRoomOpen: this.onlineRoomOpen,
+      recoveringCamera: this.cameraPausePhase !== null && !this.settingsOpen,
       xrPresenting: renderer.xr.isPresenting,
     });
   }
@@ -281,6 +282,7 @@ class PalmStrikeScript extends xb.Script {
   private readonly duelAvatar = new DuelAvatarBorrow<VrmAvatarController>();
   private stagedVrms: Partial<Record<'p1' | 'p2', { avatar: VrmAvatarController; pinned: boolean }>> = {};
   private studioOpen = false;
+  private onlineRoomOpen = false;
   private dailyPlan: DailyTrialPlan | null = null;
   private dailyStageIdx = 0;
   private dailyStepIdx = 0;
@@ -982,6 +984,7 @@ class PalmStrikeScript extends xb.Script {
       onServerListRooms: () => this.authClient.listRooms(),
       onServerLeaderboard: () => this.authClient.listLeaderboard(10),
       onOnlineRoomVisibilityChange: (open) => {
+        this.onlineRoomOpen = open;
         if (!open && this.pendingCameraAction) {
           this.pendingCameraAction = null;
           if (this.cameraStatus === 'loading') this.cancelCamera();

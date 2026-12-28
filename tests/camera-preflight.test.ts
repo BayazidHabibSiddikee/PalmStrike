@@ -24,3 +24,11 @@ test('explicit software rendering gets CPU-first; actual or masked GPUs retain G
   for (const renderer of ['Adreno 610', 'Mali-G52', 'ANGLE', '', 'Apple GPU'])
     expect(prefersCpuHandTracking(renderer)).toBe(false);
 });
+
+test('online room overlay is not a live character studio; camera recovery gets the preflight budget',()=>{
+ expect(cameraPreflightIdle({...base,studioOpen:true,onlineRoomOpen:true})).toBe(true);
+ expect(cameraPreflightIdle({...base,studioOpen:true,onlineRoomOpen:false})).toBe(false);
+ expect(cameraPreflightIdle({...base,phase:GamePhase.PAUSED,recoveringCamera:true})).toBe(true);
+ expect(cameraPreflightIdle({...base,phase:GamePhase.PAUSED,recoveringCamera:false})).toBe(false);
+ expect(cameraPreflightIdle({...base,phase:GamePhase.PAUSED,recoveringCamera:true,xrPresenting:true})).toBe(false);
+});

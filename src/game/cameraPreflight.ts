@@ -6,11 +6,13 @@ export function cameraPreflightIdle(state: {
   cameraStatus: CameraStatus;
   tutorialOpen: boolean;
   studioOpen: boolean;
+  onlineRoomOpen?: boolean;
+  recoveringCamera?: boolean;
   xrPresenting: boolean;
 }): boolean {
-  return state.phase === GamePhase.TITLE &&
+  return (state.phase === GamePhase.TITLE || (state.phase === GamePhase.PAUSED && state.recoveringCamera === true)) &&
     (state.cameraStatus === 'loading' || state.cameraStatus === 'active') &&
-    !state.tutorialOpen && !state.studioOpen && !state.xrPresenting;
+    !state.tutorialOpen && (!state.studioOpen || state.onlineRoomOpen === true) && !state.xrPresenting;
 }
 
 // Only recognize explicit software implementations. An absent or masked
