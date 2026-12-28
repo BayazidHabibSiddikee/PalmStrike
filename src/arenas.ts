@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ArenaFinish, hasArenaFinish } from './game/arenaFinish.ts';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
 import { buildCourtyardDetail, installCourtyardSurfaces, type CourtyardDetail } from './game/arenaDetail.ts';
@@ -15,6 +16,7 @@ export interface ArenaPortal {
 }
 
 export interface BuiltArena {
+  finish?: ArenaFinish;
   group: THREE.Group;
   portals: ArenaPortal[];
   skyMesh: THREE.Mesh;
@@ -103,6 +105,7 @@ export function buildArenaEnvironment(
 ): BuiltArena {
   const cfg = ARENAS[arenaId];
   const group = new THREE.Group();
+  const finish = hasArenaFinish(arenaId) ? new ArenaFinish(arenaId, group) : undefined;
   let disposed = false;
   let courtyardDetail: CourtyardDetail | undefined;
   let firelight: ArenaFirelight | undefined;
@@ -615,6 +618,7 @@ export function buildArenaEnvironment(
       () => new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(gltf => gltf.scene),
       group, monos, () => disposed, asset => {
         importedAssets.push(asset);
+        finish?.bind(asset);
         courtyardDetail?.useCourtyardMaterial(asset);
         installCourtyardSurfaces(asset, outerGround, ringBase);
         firelight?.setOuterLoaded(true);
@@ -699,6 +703,7 @@ export function buildArenaEnvironment(
     }
   };
 
+  finish?.bind(group, outerGround);
   const ownedInstances: THREE.InstancedMesh[] = [];
   group.traverse(obj => {
     const mesh = obj as THREE.InstancedMesh;
@@ -706,7 +711,7 @@ export function buildArenaEnvironment(
   });
 
   return {
-    group,
+    group, finish,
     portals,
     skyMesh,
     ambientDrifter,
@@ -714,6 +719,7 @@ export function buildArenaEnvironment(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      finish?.dispose();
       courtyardDetail?.dispose();
       firelight?.dispose();
       for (const mesh of ownedInstances) mesh.dispose();

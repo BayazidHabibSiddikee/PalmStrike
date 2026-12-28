@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { hasArenaFinish } from './game/arenaFinish.ts';
 import { ArenaSkyLifecycle, OBSIDIAN_SKY } from './game/arenaArt.ts';
 import * as xb from 'xrblocks';
 import { buildArenaEnvironment, BuiltArena } from './arenas.ts';
@@ -520,7 +521,7 @@ class PalmStrikeScript extends xb.Script {
         this.cameraPausePhase = null;
         this.cancelCamera();
         this.mode = 'solo';
-        this.loadArena(BONUS_ARENAS.includes(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
+        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING, true);
       },
       onPracticeControl: (owner, action, down) => {
@@ -530,7 +531,7 @@ class PalmStrikeScript extends xb.Script {
       onStartTraining: () => {
         this.sound.unlock();
         this.mode = 'solo';
-        this.loadArena(BONUS_ARENAS.includes(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
+        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING);
       },
       onStartDailyTrial: () => {
@@ -3624,6 +3625,14 @@ class PalmStrikeScript extends xb.Script {
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
     this.arena?.update(this.simTime, dt);
+    if (this.arena?.finish) {
+      const rival = this.mode === 'server_arena' ? this.remoteRigs.values().next().value : this.enemyRig;
+      this.arena.finish.update(this.simTime, rawDt, this.save.graphicsProfile, xb.core.camera,
+        this.playerRig, rival, !document.hidden && !this.settingsOpen &&
+          (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
+           this.phase === GamePhase.REPLAY || this.phase === GamePhase.EXPLORE),
+        !(xb.core.renderer instanceof THREE.WebGLRenderer) || xb.core.renderer.xr.isPresenting);
+    }
     // Realm gates are navigation for exploration only. Keep combat sightlines open.
     if (this.arena) for (const portal of this.arena.portals) {
       const arch = portal.ringMesh.parent;
@@ -4472,6 +4481,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private seekReplay(timeSec: number): void {
+    this.arena?.finish?.reset();
     if (!this.activeReplay || this.phase !== GamePhase.REPLAY || this.replayCastLoading) return;
     this.particles.clear();
     this.replayTime = Math.max(0, Math.min(this.activeReplay.durationSec, timeSec));

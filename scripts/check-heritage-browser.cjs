@@ -8,10 +8,18 @@ async function check() {
   const page = await browser.newPage({viewport:{width:1120,height:700}});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',m=>{
+    if(/GL_INVALID|INVALID_OPERATION|INVALID_VALUE|WebGLProgram: Shader Error|shader failed|GLSL.*error/i.test(m.text()))errors.push(m.text().slice(0,2000));
+  });
+  await page.addInitScript(()=>{
+    localStorage.setItem('palmstrike_save_v1',JSON.stringify({
+      wins:3,unlockedArenas:['training_village','dark_arena'],graphicsProfile:'cinematic'
+    }));
+  });
   page.setDefaultTimeout(120000);
   try {
     await page.goto('http://127.0.0.1:4173/');
-    for(const [id,name] of [['amber_aqueduct','Amber Aqueduct'],['frostbell_monastery','Frostbell Monastery']]){
+    for(const [id,name] of [['amber_aqueduct','Amber Aqueduct'],['frostbell_monastery','Frostbell Monastery'],['dark_arena','Dark Arena']]){
       await page.locator('.ps-arena-chip').filter({hasText:name}).click();
       await page.waitForFunction(label=>document.querySelector('#ps-title-summary')?.textContent.includes(label),name.toUpperCase());
       const details=page.locator('.ps-optional-practice');
@@ -28,6 +36,7 @@ async function check() {
         return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
       }),null,{timeout:30000});
       assert.ok((await page.locator('#ps-title-summary').textContent()).includes(name.toUpperCase()));
+      assert.equal(await page.locator('#ps-graphics-profile').inputValue(),'cinematic');
       await page.screenshot({path:'arena-captures/'+id+'.png'});
       await page.keyboard.down('w');
       await page.evaluate(async()=>{for(let i=0;i<26;i++)await new Promise(r=>requestAnimationFrame(r))});

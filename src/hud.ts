@@ -1350,7 +1350,7 @@ export class GameHUD {
               <select class="ps-graphics-select" id="ps-graphics-profile">
                 <option value="auto">Auto — adaptive resolution</option>
                 <option value="smooth">Smooth — lower resolution &amp; shadows</option>
-                <option value="cinematic">Cinematic — sharper fixed graphics</option>
+                <option value="cinematic">Cinematic — sharper graphics, color grading &amp; punch blur</option>
               </select>
             </label>
           </section>
