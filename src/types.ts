@@ -372,6 +372,7 @@ export interface CombatSnapshot {
     total: number;
     colorHex: number;
   } | null;
+  manualPractice?: boolean;
   training: TrainingChecklist;
   unlockMessage: string;
   save: SaveData;

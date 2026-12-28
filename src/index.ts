@@ -82,6 +82,7 @@ import {
   getLocalDateKey,
   grantDailyTrialRewards,
 } from './dailyTrial.ts';
+import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
 import { InputHub } from './input/inputHub.ts';
 import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
@@ -187,6 +188,10 @@ class PalmStrikeScript extends xb.Script {
   private prevSrvMoveZ = 0;
   private gamePack: GamePackId = 'hand_combat';
   private inputHub!: InputHub;
+  private manualPractice = false;
+  private readonly practiceInput = new LocalPracticeInput();
+  private onKeyUpBound = (e: KeyboardEvent) => this.practiceInput.release('key:'+e.code);
+  private onVisibilityBound = () => { if (document.hidden) this.practiceInput.clear(); };
   private webcamProvider: WebcamHandProvider | null = null;
   private pendingCameraAction: (() => void) | null = null;
   private cameraPausePhase: GamePhase | null = null;
@@ -490,6 +495,23 @@ class PalmStrikeScript extends xb.Script {
         this.startMatch(GamePhase.PLAYING);
         this.triggerCallout(`STAGE 1 · ${GAME_PACKS[this.gamePack].name.toUpperCase()}`);
       },
+      onStartManualPractice: () => {
+        if (this.phase !== GamePhase.TITLE || this.practiceRoomBusy()) return;
+        this.sound.unlock();
+        this.pendingCameraAction = null;
+        this.cameraPausePhase = null;
+        this.cameraRequestGeneration++;
+        this.gesture?.stop();
+        this.cameraStatus = 'off';
+        this.gestureLabel = 'Camera Off';
+        this.mode = 'solo';
+        this.loadArena(ArenaId.TRAINING_VILLAGE);
+        this.startMatch(GamePhase.TRAINING, true);
+      },
+      onPracticeControl: (owner, action, down) => {
+        if (!down) this.practiceInput.release(owner);
+        else if (this.canUsePracticeInput()) this.practiceInput.press(owner, action);
+      },
       onStartTraining: () => {
         this.sound.unlock();
         this.mode = 'solo';
@@ -522,6 +544,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSelectArena: (id) => {
+        if (this.manualPractice) return;
         this.sound.unlock();
         if (!this.save.unlockedArenas.includes(id)) return;
         this.loadArena(id);
@@ -611,6 +634,7 @@ class PalmStrikeScript extends xb.Script {
           this.sound.setAmbianceIntensity('calm');
           this.pushHud();
         } else if (this.phase === GamePhase.PAUSED) {
+          if (this.resumeManualPractice()) return;
           this.requestCameraThen(() => {
             this.phase = GamePhase.PLAYING;
             this.sound.setAmbianceIntensity(
@@ -622,6 +646,7 @@ class PalmStrikeScript extends xb.Script {
       },
       onResume: () => {
         if (this.phase === GamePhase.PAUSED) {
+          if (this.resumeManualPractice()) return;
           this.requestCameraThen(() => {
             this.phase = GamePhase.PLAYING;
             this.sound.setAmbianceIntensity(
@@ -632,6 +657,8 @@ class PalmStrikeScript extends xb.Script {
         }
       },
       onReturnTitle: () => {
+        this.manualPractice = false;
+        this.practiceInput.clear();
         if (this.net?.bout.id && this.net.bout.phase !== 'ended') this.cancelPeerBout(true);
         if (this.mode === 'server_arena') {
           this.leaveServerRoom();
@@ -643,6 +670,10 @@ class PalmStrikeScript extends xb.Script {
       },
       onRematch: () => {
         this.sound.unlock();
+        if (this.manualPractice) {
+          this.startMatch(GamePhase.TRAINING, true);
+          return;
+        }
         if (this.mode === 'daily') {
           this.startDailyTrial();
           return;
@@ -684,6 +715,7 @@ class PalmStrikeScript extends xb.Script {
         persistSave(this.save);
       },
       onToggleExplore: () => {
+        if (this.manualPractice) return;
         this.sound.unlock();
         if (this.phase === GamePhase.EXPLORE) {
           this.startMatch(GamePhase.PLAYING);
@@ -715,6 +747,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSettingsVisibilityChange: (open) => {
+        this.practiceInput.clear();
         this.settingsOpen = open;
         this.gesture?.setCalibrationOverlay(open);
         this.pushHud();
@@ -926,6 +959,8 @@ class PalmStrikeScript extends xb.Script {
     });
 
     window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('keyup', this.onKeyUpBound);
+    document.addEventListener('visibilitychange', this.onVisibilityBound);
     window.addEventListener('blur', this.onBlurBound);
     window.addEventListener('pointerdown', this.onPointerDownBound, { passive: true });
 
@@ -1084,7 +1119,7 @@ class PalmStrikeScript extends xb.Script {
             if (
               status !== 'active' &&
               status !== 'loading' &&
-              !watchingServerRoom &&
+              !watchingServerRoom && !this.manualPractice &&
               (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE)
             ) {
               this.releaseNetworkInput();
@@ -1144,6 +1179,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private async toggleCamera(): Promise<void> {
+    if (this.manualPractice) return;
     if (this.cameraStatus === 'loading') {
       // A browser permission prompt cannot be dismissed by the page, but the
       // user can cancel the pending start. If permission is granted later, the
@@ -1455,8 +1491,11 @@ class PalmStrikeScript extends xb.Script {
     this.resetPositions();
   }
 
-  private startMatch(targetPhase: GamePhase): void {
-    if (this.cameraStatus !== 'active') {
+  private startMatch(targetPhase: GamePhase, manual = false): void {
+    if (manual && this.practiceRoomBusy()) return;
+    this.practiceInput.clear();
+    this.manualPractice = manual && targetPhase === GamePhase.TRAINING && this.mode === 'solo';
+    if (!this.manualPractice && this.cameraStatus !== 'active') {
       this.requestCameraThen(() => this.startMatch(targetPhase));
       return;
     }
@@ -1488,7 +1527,9 @@ class PalmStrikeScript extends xb.Script {
         strongGuard: false,
         special: false,
       };
-      this.triggerCallout('TRAINING DOJO');
+      this.replayRecorder.stop();
+      if (this.manualPractice) this.playerChi = MAX_CHI;
+      this.triggerCallout(this.manualPractice ? 'LOCAL PRACTICE · NO CAMERA' : 'TRAINING DOJO');
     } else {
       this.sound.setAmbianceIntensity('combat');
       if (this.mode !== 'daily' && this.mode !== 'server_arena') {
@@ -1557,6 +1598,26 @@ class PalmStrikeScript extends xb.Script {
     this.calloutId++;
   }
 
+  private practiceRoomBusy(): boolean {
+    const idle = (status: string) => status === 'idle' || status === 'disconnected' || status === 'error';
+    return !idle(this.net.status) || !idle(this.authClient.getSnapshot().status);
+  }
+
+  private canUsePracticeInput(): boolean {
+    return practiceActive(this.manualPractice, this.phase, this.mode,
+      this.settingsOpen || this.studioOpen || document.hidden || this.practiceRoomBusy());
+  }
+
+  private resumeManualPractice(): boolean {
+    if (!this.manualPractice || this.mode !== 'solo' || this.phase !== GamePhase.PAUSED) return false;
+    if (this.practiceRoomBusy()) return true;
+    this.practiceInput.clear();
+    this.phase = GamePhase.TRAINING;
+    this.sound.setAmbianceIntensity('calm');
+    this.pushHud();
+    return true;
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
     const code = e.code;
 
@@ -1570,7 +1631,15 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    // Keyboard shortcuts only navigate the replay and pause UI; they never control a fighter.
+    const control = practiceKey(code);
+    if (control && this.canUsePracticeInput() && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        !(e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))) {
+      e.preventDefault();
+      if (!e.repeat) this.practiceInput.press('key:'+code, control);
+      return;
+    }
+
+    // Outside local practice, keyboard shortcuts only navigate replay and pause UI.
     if (this.phase === GamePhase.REPLAY) {
       if (code === 'Escape') {
         if (this.replayCapture.restore()) this.pushHud();
@@ -1624,6 +1693,7 @@ class PalmStrikeScript extends xb.Script {
       this.sound.setAmbianceIntensity('calm');
       this.pushHud();
     } else if (this.phase === GamePhase.PAUSED) {
+      if (this.resumeManualPractice()) return;
       this.requestCameraThen(() => {
         this.phase = GamePhase.PLAYING;
         this.sound.setAmbianceIntensity(
@@ -1635,6 +1705,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private releaseNetworkInput(): void {
+    this.practiceInput.clear();
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     if (this.mode === 'server_arena' && this.authClient?.isConnected) {
@@ -2774,6 +2845,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private finishRound(winner: 'p1' | 'p2'): void {
+    if (this.manualPractice) return;
     if (this.mode === 'online' && this.net.role === 'guest') return;
     this.sound.playKo();
     this.enemyTelegraphKind = 'none';
@@ -2823,6 +2895,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private finishMatch(victory: boolean): void {
+    if (this.manualPractice) return;
     this.sound.setAmbianceIntensity('calm');
     this.sound.playGong(victory);
     if (this.mode === 'online' && this.net.role === 'host') {
@@ -3127,6 +3200,8 @@ class PalmStrikeScript extends xb.Script {
     }
     if (srv.connected && srv.phase === 'fighting') {
       if (this.mode !== 'server_arena') {
+        this.manualPractice = false;
+        this.practiceInput.clear();
         this.mode = 'server_arena';
         const spectating = srv.selfTeam === 'spectator';
         this.phase = spectating || this.cameraStatus === 'active' ? GamePhase.PLAYING : GamePhase.PAUSED;
@@ -3704,7 +3779,10 @@ class PalmStrikeScript extends xb.Script {
       if (this.bufferedTimer <= 0) this.bufferedMove = MoveType.NONE;
     }
 
-    const inputState = this.inputHub.poll(dt, nowMs);
+    // No manual input ever enters the webcam/network hub, even if a room joins.
+    const inputState = this.manualPractice && this.phase === GamePhase.TRAINING && this.mode === 'solo'
+      ? this.practiceInput.poll(nowMs, this.canUsePracticeInput())
+      : this.inputHub.poll(dt, nowMs);
 
     if (inputState.guardHeld && !this.playerHeldBlock) {
       this.sound.playGuardRaise(false);
@@ -4855,6 +4933,7 @@ class PalmStrikeScript extends xb.Script {
               dailyStreak: this.save.dailyTrial.streak,
             }
           : null,
+      manualPractice: this.manualPractice && this.mode === 'solo' && (this.phase === GamePhase.TRAINING || this.phase === GamePhase.PAUSED),
       training: this.training,
       customAbilityProgress: isRep ? null : this.customProgressSnap,
       unlockMessage: this.unlockMessage,
@@ -4868,6 +4947,9 @@ class PalmStrikeScript extends xb.Script {
     this.renderQualityDisposed = true;
     this.renderQualityGovernor = null;
     window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('keyup', this.onKeyUpBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityBound);
+    this.practiceInput.clear();
     window.removeEventListener('blur', this.onBlurBound);
     window.removeEventListener('pointerdown', this.onPointerDownBound);
     this.inputHub?.dispose();

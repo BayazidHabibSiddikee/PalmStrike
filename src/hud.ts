@@ -1,3 +1,4 @@
+import type { PracticeControl } from './input/localPractice.ts';
 import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
 import {
@@ -44,6 +45,8 @@ export interface HudCallbacks {
   onStartDuel: (arenaId: ArenaId) => void;
   onStartArcade: () => void;
   onStartTraining: () => void;
+  onStartManualPractice: () => void;
+  onPracticeControl: (owner: string, action: PracticeControl, down: boolean) => void;
   onStartDailyTrial: () => void;
   onSelectDifficulty: (diff: DifficultyId) => void;
   onSelectGamePack: (pack: GamePackId) => void;
@@ -315,6 +318,7 @@ export class GameHUD {
   private calloutHideTimer: number | null = null;
   private fxTimers = new Set<number>();
 
+  private practicePadEl!: HTMLDivElement;
   private trainingCardEl!: HTMLDivElement;
   private trRows: Record<string, HTMLDivElement> = {};
   private sensInput!: HTMLInputElement;
@@ -505,7 +509,8 @@ export class GameHUD {
               <div class="ps-hub-btn-row">
                 <button class="ps-btn-secondary" id="ps-start-arcade" type="button" aria-label="Arcade Ladder, random combat style each stage" title="Random combat style each stage"><span class="ps-mode-icon" aria-hidden="true">01</span> Arcade Ladder · Random Loadout</button>
                 <button class="ps-btn-secondary" id="ps-start-daily" type="button"><span class="ps-mode-icon" aria-hidden="true">02</span> Daily Trial</button>
-                  <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Training Dojo</button>
+                  <button class="ps-btn-secondary" id="ps-start-training" type="button"><span class="ps-mode-icon" aria-hidden="true">04</span> Gesture Training</button>
+                <button class="ps-btn-secondary" id="ps-start-practice" type="button"><span class="ps-mode-icon" aria-hidden="true">05</span> Try without camera</button>
               </div>
               <div class="ps-title-diff-row" id="ps-diff-row">
                 <span class="ps-diff-lbl">DIFFICULTY</span>
@@ -648,6 +653,7 @@ export class GameHUD {
     this.titleEl.querySelector('#ps-open-tutorial')!.addEventListener('click', () => {
       this.openTutorial();
     });
+    this.titleEl.querySelector('#ps-start-practice')!.addEventListener('click', () => this.callbacks.onStartManualPractice());
     this.titleEl.querySelector('#ps-start-training')!.addEventListener('click', () => {
       this.callbacks.onStartTraining();
     });
@@ -775,6 +781,29 @@ export class GameHUD {
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
         </label>
+      </div>
+
+      <div class="ps-practice-pad hidden" id="ps-practice-pad" aria-label="Local practice controls">
+        <div class="ps-practice-head"><span>LOCAL PRACTICE · NO CAMERA</span>
+          <button id="ps-practice-pause" type="button">Pause</button>
+          <button id="ps-practice-exit" type="button">Exit</button>
+        </div>
+        <div class="ps-practice-controls">
+          <div class="ps-practice-movement" aria-label="Movement">
+            <button data-practice="forward" type="button" aria-label="Forward (W)">↑ <small>W</small></button>
+            <button data-practice="left" type="button" aria-label="Left (A)">← <small>A</small></button>
+            <button data-practice="back" type="button" aria-label="Back (S)">↓ <small>S</small></button>
+            <button data-practice="right" type="button" aria-label="Right (D)">→ <small>D</small></button>
+          </div>
+          <div class="ps-practice-actions" aria-label="Practice actions">
+            <button data-practice="jab" type="button">Jab <small>J</small></button>
+            <button data-practice="cross" type="button">Cross <small>K</small></button>
+            <button data-practice="heavy" type="button">Heavy <small>L</small></button>
+            <button data-practice="block" type="button">Block <small>U · hold</small></button>
+            <button data-practice="guard" type="button">Guard <small>I · hold</small></button>
+            <button data-practice="special" type="button">Special <small>O</small></button>
+          </div>
+        </div>
       </div>
 
       <div class="ps-pip-card hidden" id="ps-pip-card">
@@ -926,6 +955,33 @@ export class GameHUD {
     this.comboLabelEl = this.hudLayerEl.querySelector('#ps-combo-label')!;
     this.comboFxEl = this.hudLayerEl.querySelector('#ps-combo-fx')!;
 
+    this.practicePadEl = this.hudLayerEl.querySelector('#ps-practice-pad')!;
+    this.practicePadEl.querySelector('#ps-practice-pause')!.addEventListener('click', () => this.callbacks.onTogglePause());
+    this.practicePadEl.querySelector('#ps-practice-exit')!.addEventListener('click', () => this.callbacks.onReturnTitle());
+    this.practicePadEl.querySelectorAll<HTMLButtonElement>('[data-practice]').forEach(button => {
+      const action = button.dataset.practice as PracticeControl;
+      const release = (e: PointerEvent) => {
+        this.callbacks.onPracticeControl('pointer:'+e.pointerId, action, false);
+      };
+      button.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        try { button.setPointerCapture(e.pointerId); } catch { return; }
+        this.callbacks.onPracticeControl('pointer:'+e.pointerId, action, true);
+      });
+      for (const name of ['pointerup','pointercancel','lostpointercapture'] as const) button.addEventListener(name, release);
+      button.addEventListener('keydown', e => {
+        if (e.code !== 'Space' && e.code !== 'Enter') return;
+        e.preventDefault();
+        if (!e.repeat) this.callbacks.onPracticeControl('button:'+action, action, true);
+      });
+      button.addEventListener('keyup', e => {
+        if (e.code !== 'Space' && e.code !== 'Enter') return;
+        e.preventDefault();
+        this.callbacks.onPracticeControl('button:'+action, action, false);
+      });
+      button.addEventListener('blur', () => this.callbacks.onPracticeControl('button:'+action, action, false));
+    });
     this.trainingCardEl = this.hudLayerEl.querySelector('#ps-training-card')!;
     this.trainingCardEl.querySelectorAll<HTMLDivElement>('[data-drill]').forEach((el) => {
       this.trRows[el.dataset.drill!] = el;
@@ -1251,7 +1307,7 @@ export class GameHUD {
               <div>
                 <span class="ps-setting-eyebrow">CONTROLS</span>
                 <h3 id="ps-setting-camera-title">Camera &amp; hand tracking</h3>
-                <p>Use hand gestures for every fight. A camera is required.</p>
+                <p>A camera is required for gesture training and matches. Local practice can use buttons.</p>
               </div>
               <span class="ps-setting-status" id="ps-settings-camera-status">Camera off</span>
             </div>
@@ -1716,6 +1772,8 @@ export class GameHUD {
     const camActive = snap.cameraStatus === 'active';
     const camLoading = snap.cameraStatus === 'loading';
     this.calCamOverlayEl.classList.toggle('hidden', camActive);
+    this.calCamToggleBtn.disabled = !!snap.manualPractice;
+    this.settingsEl.querySelector<HTMLButtonElement>('#ps-cal-cam-start')!.disabled = !!snap.manualPractice;
     this.calCamToggleBtn.classList.toggle('active', camActive);
     this.calCamToggleBtn.textContent = camActive
       ? 'Disable Camera'
@@ -2089,6 +2147,10 @@ export class GameHUD {
     this.titleCamBtn.textContent = camActive ? 'Camera Ready' : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
     this.titleCamBtn.classList.toggle('active', camActive);
     this.titleCamBtn.setAttribute('aria-pressed', String(camActive));
+    const idle = (status: string) => status === 'idle' || status === 'disconnected' || status === 'error';
+    const practiceStart = this.titleEl.querySelector<HTMLButtonElement>('#ps-start-practice')!;
+    practiceStart.disabled = !idle(snap.onlineStatus) || !idle(snap.serverRoom?.status ?? 'idle');
+    practiceStart.title = practiceStart.disabled ? 'Leave your multiplayer room before local practice.' : 'Practice without a camera; no saved score.';
 
     const isReplay = snap.phase === GamePhase.REPLAY;
     const voice = this.callbacks.getVoiceChatState();
@@ -2139,7 +2201,8 @@ export class GameHUD {
     // Show PIP only when camera is active or loading (hidden during replay playback)
     this.pipVisible = snap.cameraStatus === 'active' || snap.cameraStatus === 'loading';
     this.pipCardEl.classList.toggle('hidden', !this.pipVisible || isTitle || isReplay);
-    this.dockAnchorEl.classList.toggle('hidden', isReplay);
+    this.dockAnchorEl.classList.toggle('hidden', isReplay || !!snap.manualPractice);
+    this.practicePadEl.classList.toggle('hidden', !snap.manualPractice || snap.phase !== GamePhase.TRAINING);
     this.replayBarEl.classList.toggle('hidden', !isReplay || !snap.replayState);
     const cleanView = isReplay && !!snap.replayState?.cleanView;
     this.hudLayerEl.classList.toggle('ps-capture-view', cleanView);
@@ -2523,7 +2586,7 @@ export class GameHUD {
     this.lastHitsLanded = snap.hitsLanded;
 
     // Training checklist
-    this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING);
+    this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING || !!snap.manualPractice);
     if (snap.phase === GamePhase.TRAINING) {
       const checks: Array<[keyof typeof snap.training, string]> = [
         ['leftPunch', 'leftPunch'],
@@ -2622,7 +2685,7 @@ export class GameHUD {
 
     if (snap.phase === GamePhase.PAUSED) {
       this.modalTitleEl.textContent = 'PAUSED';
-      this.modalSubEl.textContent = isServer && srv
+      this.modalSubEl.textContent = snap.manualPractice ? 'Local practice · no camera or ranked score' : isServer && srv
         ? `Server Room ${srv.roomCode} · ${srv.mode.toUpperCase()} · ${GAME_PACKS[srv.gamePack]?.name ?? srv.gamePack}`
         : isDaily
           ? `Daily Trial · Stage ${(snap.dailyTrial?.stageIndex ?? 0) + 1}/${snap.dailyTrial?.totalStages ?? 3}`
