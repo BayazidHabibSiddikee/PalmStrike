@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { auditAssets, readVrmMeta, validateVrmMeta, renderCredits } from '../scripts/check-assets.mjs';
 import { BUNDLED_REPLAY_CAST } from '../src/game/replayCast.ts';
 import { BUNDLED_VRM_MODELS } from '../src/vrmLibrary.ts';
+import { reviewedPublicAssets, checkRehearsal } from '../scripts/rehearsal-assets.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const manifest=JSON.parse(readFileSync(join(root,'scripts/asset-manifest.json'),'utf8'));
 
@@ -63,5 +64,35 @@ test('audit catches changed bytes, unreviewed file, stale credits and symlink',(
     rmSync(file);
     symlinkSync('new.mp3',file);
     expect(auditAssets(dir,entries).failures.join('\n')).toContain('symlink not allowed');
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('rehearsal only copies documented public art and keeps private VRM holds',()=>{
+  const selected=reviewedPublicAssets(manifest.assets);
+  expect(selected).toHaveLength(7);
+  expect(selected.every((e:any)=>e.status==='documented'&&!e.path.endsWith('.vrm'))).toBe(true);
+  expect(auditAssets(root,manifest.assets,{strict:true}).pending).toHaveLength(4);
+});
+test('rehearsal verifier rejects renamed held bytes, missing assets and accidental public copies',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'palmstrike-rehearsal-'));
+  const reviewed=Buffer.from('original mesh'), held=Buffer.from('held model');
+  const makeEntry=(path:string, bytes:Buffer,status:string)=>({path,sha256:createHash('sha256').update(bytes).digest('hex'),name:path,creator:'test',license:'test',sources:['test'],status});
+  const entries=[makeEntry('public/models/original.glb',reviewed,'documented'),makeEntry('public/vrm/held.vrm',held,'review')];
+  try {
+    mkdirSync(join(dir,'models'));
+    mkdirSync(join(dir,'assets'));
+    writeFileSync(join(dir,'models/original.glb'),reviewed);
+    writeFileSync(join(dir,'asset-credits.html'),renderCredits(entries.slice(0,1)));
+    writeFileSync(join(dir,'REHEARSAL.txt'),'Local rehearsal only');
+    expect(checkRehearsal(dir,entries)).toBe(1);
+    const suspect=join(dir,'assets/renamed.bin');
+    writeFileSync(suspect,held);
+    expect(()=>checkRehearsal(dir,entries)).toThrow('Held avatar present');
+    rmSync(suspect);
+    writeFileSync(join(dir,'unreviewed.glb'),'unreviewed');
+    expect(()=>checkRehearsal(dir,entries)).toThrow('Unexpected public file');
+    rmSync(join(dir,'unreviewed.glb'));
+    rmSync(join(dir,'models/original.glb'));
+    expect(()=>checkRehearsal(dir,entries)).toThrow('Documented public assets missing');
   } finally {rmSync(dir,{recursive:true,force:true});}
 });

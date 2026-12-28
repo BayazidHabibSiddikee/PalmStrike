@@ -19,6 +19,7 @@
     "check:hand-ai-dist": "node scripts/check-hand-ai-dist.mjs",
     "check:assets": "node scripts/check-assets.mjs",
     "check:release-assets": "node scripts/check-assets.mjs --strict",
+    "build:rehearsal": "vite build --mode rehearsal && node scripts/check-hand-ai-dist.mjs --rehearsal && node scripts/rehearsal-assets.mjs --check && node scripts/check-bundle-size.mjs --rehearsal",
     "build:release": "node scripts/check-assets.mjs --strict && vite build && node scripts/check-hand-ai-dist.mjs"
   },
   "dependencies": {

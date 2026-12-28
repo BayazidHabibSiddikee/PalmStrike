@@ -1,3 +1,6 @@
+declare const __PALMSTRIKE_REHEARSAL__: boolean;
+export const ASSET_REHEARSAL = typeof __PALMSTRIKE_REHEARSAL__ !== 'undefined' && __PALMSTRIKE_REHEARSAL__;
+
 export interface BundledVrmModel {
   id: string;
   name: string;
@@ -12,7 +15,7 @@ export interface BundledVrmModel {
 }
 
 /** Real VRM 0.x files whose embedded VRoid Hub metadata permits redistribution. */
-export const BUNDLED_VRM_MODELS: BundledVrmModel[] = [
+export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? [] : [
   {
     id: 'dress-style',
     name: 'Dress Style',
@@ -66,11 +69,11 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = [
 /** Stable, lighter pair for the main duel experience. Both retain their exact
  * original mesh, textures and license metadata. The other models stay opt-in. */
 export const DEFAULT_DUEL_VRM = {
-  p1: BUNDLED_VRM_MODELS.find(m => m.id === 'dress-style')!,
-  p2: BUNDLED_VRM_MODELS.find(m => m.id === 'space-suit')!,
+  p1: BUNDLED_VRM_MODELS.find(m => m.id === 'dress-style'),
+  p2: BUNDLED_VRM_MODELS.find(m => m.id === 'space-suit'),
 } as const;
 
 export const FEATURED_VRM_MODELS = [
-  DEFAULT_DUEL_VRM.p1, DEFAULT_DUEL_VRM.p2,
+  ...[DEFAULT_DUEL_VRM.p1, DEFAULT_DUEL_VRM.p2].filter((m): m is BundledVrmModel => m !== undefined),
   ...BUNDLED_VRM_MODELS.filter(m => m !== DEFAULT_DUEL_VRM.p1 && m !== DEFAULT_DUEL_VRM.p2),
 ];

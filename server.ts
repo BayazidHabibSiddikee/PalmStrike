@@ -1092,7 +1092,9 @@ async function main(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const distDir = path.join(__dirname, 'dist');
+    const rehearsal = process.env.PALMSTRIKE_REHEARSAL === '1';
+    const distDir = path.join(__dirname, rehearsal ? 'dist-rehearsal' : 'dist');
+    if (rehearsal) app.use('/vrm', (_req, res) => { res.sendStatus(404); });
     app.use(
       '/assets',
       express.static(path.join(distDir, 'assets'), {

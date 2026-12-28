@@ -21,7 +21,8 @@ async function check(){
  const args=process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
  const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
  let guest,guestState,guestError,guestJoined,page;
- const guestEvents=[],hostInput=[],hostStates=[],errors=[],blocked=[];
+ const guestEvents=[],hostInput=[],hostStates=[],errors=[],blocked=[],modelRequests=[];
+ const rehearsal=process.env.PALMSTRIKE_REHEARSAL==='1';
  try{
   page=await browser.newPage({viewport:{width:740,height:390},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(60000);
@@ -34,6 +35,7 @@ async function check(){
   });
   await page.route('**/*',route=>{
    const url=route.request().url();
+   if(new URL(url).pathname.startsWith('/vrm/'))modelRequests.push(url);
    if(url===origin+'/__hand-fixture.jpg')return route.fulfill({path:fixture,contentType:'image/jpeg'});
    if(url.startsWith('http')&&new URL(url).origin!==origin){blocked.push(url);return route.abort('blockedbyclient');}
    return route.continue();
@@ -82,6 +84,14 @@ async function check(){
    };
   });
   await page.goto(base,{waitUntil:'domcontentloaded'});await page.locator('#ps-boot').waitFor({state:'detached'});console.log('Title ready');
+  if(rehearsal){
+   assert.equal(await page.locator('.ps-vrm-preset-btn').count(),0);
+   const response=await page.request.get(origin+'/vrm/dress-style.vrm');
+   assert.equal(response.status(),404);
+   const credits=await (await page.request.get(origin+'/asset-credits.html')).text();
+   assert.ok(!credits.includes('Dress Style')&&!credits.includes('Space Suit'));
+   console.log('Rehearsal excludes held model catalog, bytes and credits.');
+  }
   await page.locator('#ps-title-cam').tap();
   await page.waitForFunction(()=>document.querySelector('#ps-title-cam')?.getAttribute('aria-pressed')==='true',null,{timeout:90000});
   console.log('Blank camera initialized, low-cost title active');
@@ -164,6 +174,7 @@ async function check(){
   await page.waitForFunction(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
   console.log('Explicit exit leaves the opponent in lobby, no false win; native camera track stopped.');
   assert.deepEqual(errors,[]);
+  if(rehearsal)assert.deepEqual(modelRequests,[],'No held avatar request during camera match');
  }catch(error){
   if(page)try{console.log('Failure UI:',await page.locator('body').innerText({timeout:3000}));console.log('Camera fixture:',await page.evaluate(()=>({mode:window.cameraFixture?.mode,positive:window.cameraFixture?.positive,ages:window.cameraFixture?.ages?.slice(-10),maxHands:window.cameraFixture?.maxHands})));}catch{}
   throw error;

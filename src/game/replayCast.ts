@@ -1,3 +1,4 @@
+import { ASSET_REHEARSAL } from '../vrmLibrary.ts';
 // Identity is based on actual model bytes, not a mutable filename or URL.
 // null means the procedural fighter; undefined means identity was not recorded.
 export type ReplayAvatar = string | null | undefined;
@@ -17,7 +18,7 @@ export function validDigest(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 
-export const BUNDLED_REPLAY_CAST: Readonly<Record<string, string>> = Object.freeze({
+export const BUNDLED_REPLAY_CAST: Readonly<Record<string, string>> = Object.freeze<Record<string, string>>(ASSET_REHEARSAL ? {} : {
   '11c6fa7dcd8d5b1d7a83e863ee5fb3b24336e1498f721ec37ac899162744212a': '/vrm/dress-style.vrm',
   '592e2946d8edb244fcc81529b0858025f712bdca21d28178136b9bf2ef0b8d24': '/vrm/long-hair.vrm',
   '84afcc2af4238570cd11bc3d1dbc26bf3c3e478aa48718d9e6bc2ad3d73d5897': '/vrm/retro-26.vrm',

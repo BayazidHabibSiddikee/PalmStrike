@@ -40,6 +40,10 @@ jobs:
       - name: Validate Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
 
+      - name: Enforce strict asset review on release branches
+        if: startsWith(github.ref, 'refs/heads/release/')
+        run: bun run check:release-assets
+
       - name: Build production assets
         run: bun run build
 

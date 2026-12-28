@@ -1,0 +1,39 @@
+# Local release rehearsal without the four VRM holds
+
+The private visual build retains Dress Style, Space Suit, Long Hair and Retro
+26, including their original files, default choices and replay identities.
+The embedded license fields and creator listings are encouraging. The creator's [Dress Style](https://hub.vroid.com/en/characters/1245908975744054638/models/4502686513672574798), [Space Suit](https://hub.vroid.com/en/characters/1245908975744054638/models/6772996051660461137) and [Long Hair](https://hub.vroid.com/en/characters/1245908975744054638/models/8534999798317965556) pages were rechecked on Dec 29, 2026; all allow fighting-game use, commercial use, changes and redistribution. Retro 26 is still not located. An
+exact original-source match remains open; no hold is cleared here. See the
+[official VRoid license guidance](https://vroid.pixiv.help/hc/en-us/articles/360016417013-About-VRoid-Hub-s-conditions-of-use-and-VRM-license).
+
+To test the gameplay independently of those assets:
+
+```sh
+PALMSTRIKE_HAND_AI_OFFLINE=1 VITE_ARENA_URL=same-origin bun run build:rehearsal
+NODE_ENV=production PALMSTRIKE_REHEARSAL=1 PORT=4173 bun server.ts
+```
+
+This separate local-only output is `dist-rehearsal/`, not `dist/`. It uses
+original procedural fighters, all five arenas and Training Village, local
+MediaPipe, the same match server and all normal gameplay. Custom authorized
+VRMs can still be loaded locally by the player. The bundled model catalog,
+automatic defaults and bundled replay lookup omit the four held assets.
+A recorded replay requiring an unavailable model cannot claim exact identity.
+
+Vite disables its normal public directory copy and emits only documented,
+hash-checked public assets plus freshly generated credits. The output
+checker rejects held file digests even if renamed, VRM files, unknown public
+paths, missing/changed original assets and stale credits. The hand-tracker
+inventory and bundle limits are still verified. The local server returns
+404 for /vrm in rehearsal mode.
+
+The regular `build` is still the private visual preview; `build:release`
+remains strictly blocked on the four provenance reviews. Do not deploy this
+rehearsal as the final game or replace the approved high-detail visual
+edition. No public distribution or paid services are involved.
+
+To clear a specific held model, obtain the actual source download directly
+from the creator under the required commercial, combat, and redistribution
+permissions, confirm matching SHA-256, record the exact source and licensing
+evidence, then update its manifest review status. The current files remain
+unchanged and private in the meantime.

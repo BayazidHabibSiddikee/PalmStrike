@@ -1,5 +1,5 @@
 import { CombatSnapshot } from './types.ts';
-import { BUNDLED_VRM_MODELS, DEFAULT_DUEL_VRM, FEATURED_VRM_MODELS } from './vrmLibrary.ts';
+import { ASSET_REHEARSAL, BUNDLED_VRM_MODELS, DEFAULT_DUEL_VRM, FEATURED_VRM_MODELS } from './vrmLibrary.ts';
 
 export interface VrmStudioCallbacks {
   onLoadVrm: (slot: 'p1' | 'p2', file: File) => Promise<void>;
@@ -64,15 +64,15 @@ export class VrmStudioModal {
           <button class="ps-tut-close" id="ps-vrm-close">Close</button>
         </div>
 
-        <label class="ps-vrm-toggle-row">
+        <label class="ps-vrm-toggle-row ${ASSET_REHEARSAL ? 'hidden' : ''}">
           <input type="checkbox" id="ps-vrm-auto-player" />
-          <div><span class="ps-vrm-slot-lbl">Default player · Dress Style</span>
+          <div><span class="ps-vrm-slot-lbl">Default player · ${DEFAULT_DUEL_VRM.p1?.name ?? 'Built-in Martial Artist'}</span>
             <span class="ps-vrm-meta" style="display:block;">Disable for the lightweight fighter. Your saved selection takes priority.</span></div>
         </label>
-        <label class="ps-vrm-toggle-row">
+        <label class="ps-vrm-toggle-row ${ASSET_REHEARSAL ? 'hidden' : ''}">
           <input type="checkbox" id="ps-vrm-auto-ai" />
           <div>
-            <span class="ps-vrm-slot-lbl">Default rival · Space Suit</span>
+            <span class="ps-vrm-slot-lbl">Default rival · ${DEFAULT_DUEL_VRM.p2?.name ?? 'Arena Champion'}</span>
             <span class="ps-vrm-meta" style="display:block;">Keep the same rival across arenas and 1v1 matches. Large team fights keep lighter remote characters.</span>
           </div>
         </label>
@@ -81,7 +81,7 @@ export class VrmStudioModal {
           <div class="ps-vrm-slot" id="ps-vrm-p1-slot">
             <span class="ps-vrm-slot-lbl">Player 1 &middot; Your Fighter</span>
             <div class="ps-vrm-slot-name" id="ps-vrm-p1-name">Built-in Martial Artist</div>
-            <div class="ps-vrm-meta" id="ps-vrm-p1-meta">Choose an included VRM model or upload your own.</div>
+            <div class="ps-vrm-meta" id="ps-vrm-p1-meta">${ASSET_REHEARSAL ? 'Built-in fighter or your own authorized VRM.' : 'Choose an included VRM model or upload your own.'}</div>
             <div class="ps-vrm-warn hidden" id="ps-vrm-p1-warn"></div>
 
             <div class="ps-vrm-actions">
@@ -97,7 +97,7 @@ export class VrmStudioModal {
               <button class="ps-btn-secondary" id="ps-vrm-p1-url-btn">Load URL</button>
             </div>
 
-            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">Included fighters · downloaded on selection</span>
+            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">${ASSET_REHEARSAL ? 'Asset-safe rehearsal · built-in fighters only' : 'Included fighters · downloaded on selection'}</span>
             <div class="ps-vrm-presets">
               ${buildModelButtons('p1')}
             </div>
@@ -122,7 +122,7 @@ export class VrmStudioModal {
               <button class="ps-btn-secondary" id="ps-vrm-p2-url-btn">Load URL</button>
             </div>
 
-            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">Included rivals · downloaded on selection</span>
+            <span class="ps-vrm-slot-lbl" style="margin-top:2px;">${ASSET_REHEARSAL ? 'No bundled third-party VRMs' : 'Included rivals · downloaded on selection'}</span>
             <div class="ps-vrm-presets">
               ${buildModelButtons('p2')}
             </div>
@@ -282,7 +282,7 @@ export class VrmStudioModal {
     const p1Custom = snap.vrmP1Pinned;
     this.p1NameEl.textContent =
       this.loadingSlot === 'p1' || snap.vrmP1Loading ? 'Preparing player VRM…' : snap.vrmP1Name || 'Built-in Martial Artist';
-    this.p1MetaEl.textContent = snap.vrmP1Queued ? 'Model ready · applies before the next match' : snap.vrmP1Meta || 'Choose an included VRM model or upload your own.';
+    this.p1MetaEl.textContent = snap.vrmP1Queued ? 'Model ready · applies before the next match' : snap.vrmP1Meta || (ASSET_REHEARSAL ? 'Built-in fighter or your own authorized VRM.' : 'Choose an included VRM model or upload your own.');
     this.p1WarnEl.textContent = snap.vrmP1Warning;
     this.p1WarnEl.classList.toggle('hidden', !snap.vrmP1Warning);
     this.p1ResetBtn.classList.toggle('hidden', !p1Custom);

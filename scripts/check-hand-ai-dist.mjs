@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {manifest,verifyHandAsset} from './prepare-hand-ai.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const base=join(root,'dist',manifest.basePath);
+const base=join(root,process.argv.includes('--rehearsal')?'dist-rehearsal':'dist',manifest.basePath);
 const expected=new Set([manifest.model.name,...manifest.wasm.map(e=>e.name),'LICENSE.txt','NOTICE.txt']);
 const actual=new Set();
 async function walk(dir,prefix=''){
