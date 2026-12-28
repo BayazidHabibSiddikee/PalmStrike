@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachDecorativeAsset, disposeDecorativeAsset, installObsidianFloor, OBSIDIAN_COURTYARD } from './game/arenaArt.ts';
 import { buildCourtyardDetail, installCourtyardSurfaces, type CourtyardDetail } from './game/arenaDetail.ts';
+import { ArenaFirelight } from './game/arenaFirelight.ts';
 import { ARENAS } from './constants.ts';
 import { ProceduralTextureSet } from './textures.ts';
 import { ArenaId } from './types.ts';
@@ -103,6 +104,7 @@ export function buildArenaEnvironment(
   const group = new THREE.Group();
   let disposed = false;
   let courtyardDetail: CourtyardDetail | undefined;
+  let firelight: ArenaFirelight | undefined;
   const importedAssets: THREE.Object3D[] = [];
   const importedTextures: THREE.Texture[] = [];
   group.name = `Arena_${arenaId}`;
@@ -564,6 +566,9 @@ export function buildArenaEnvironment(
     courtyardDetail = buildCourtyardDetail(cfg.ringRadius, textures.outerTerrainMap, textures.outerTerrainBump);
     group.add(courtyardDetail.group);
 
+    firelight = new ArenaFirelight(cfg.ringRadius);
+    group.add(firelight.group);
+
     // Original Blender authored exterior. Local GLB includes its PBR maps.
     // Keep the original monoliths until a successful, current load.
     void attachDecorativeAsset(
@@ -572,6 +577,7 @@ export function buildArenaEnvironment(
         importedAssets.push(asset);
         courtyardDetail?.useCourtyardMaterial(asset);
         installCourtyardSurfaces(asset, outerGround, ringBase);
+        firelight?.setOuterLoaded(true);
       },
     );
     const loader = new THREE.TextureLoader();
@@ -580,29 +586,6 @@ export function buildArenaEnvironment(
       ringTopMat, () => disposed, maps => importedTextures.push(...maps),
       textures.darkFloorMap.anisotropy,
     );
-
-    // Flaming bronze braziers around octagon
-    const bronzeMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x80603b, roughness: 0.36, metalness: 0.78 }),
-    );
-    const flameMat = trackMat(
-      new THREE.MeshBasicMaterial({ color: 0xff7722 }),
-    );
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const px = Math.cos(a) * (cfg.ringRadius + 0.9);
-      const pz = Math.sin(a) * (cfg.ringRadius + 0.9);
-      const ped = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.44, 0.85, 8)), bronzeMat);
-      ped.position.set(px, 0.42, pz);
-      const bowl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.5, 0.24, 0.28, 8)), bronzeMat);
-      bowl.position.set(px, 0.92, pz);
-      const flame = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.32, 0.85, 7)), flameMat);
-      flame.position.set(px, 1.38, pz);
-      flameMeshes.push(flame);
-      ped.castShadow = ped.receiveShadow = true;
-      bowl.castShadow = bowl.receiveShadow = true;
-      group.add(ped, bowl, flame);
-    }
 
     // Rising ember ash particles
     const emberCount = 80;
@@ -642,6 +625,7 @@ export function buildArenaEnvironment(
   });
 
   const update = (time: number, dt: number) => {
+    firelight?.update(time);
     for (const p of portals) {
       p.ringMesh.rotation.z = time * 1.15;
     }
@@ -679,7 +663,7 @@ export function buildArenaEnvironment(
   const ownedInstances: THREE.InstancedMesh[] = [];
   group.traverse(obj => {
     const mesh = obj as THREE.InstancedMesh;
-    if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh)) ownedInstances.push(mesh);
+    if (mesh.isInstancedMesh && !courtyardDetail?.meshes.includes(mesh) && mesh.parent !== firelight?.group) ownedInstances.push(mesh);
   });
 
   return {
@@ -692,6 +676,7 @@ export function buildArenaEnvironment(
       if (disposed) return;
       disposed = true;
       courtyardDetail?.dispose();
+      firelight?.dispose();
       for (const mesh of ownedInstances) mesh.dispose();
       for (const asset of importedAssets) disposeDecorativeAsset(asset);
       for (const texture of importedTextures) texture.dispose();

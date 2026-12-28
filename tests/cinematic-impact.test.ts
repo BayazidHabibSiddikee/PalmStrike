@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
 import * as THREE from 'three';
-import {CinematicImpactPool,impactProfile,impactSpritePixels,makeCrescentGeometry,MAX_IMPACT_SLOTS,MAX_SPARKS_PER_IMPACT} from '../src/game/cinematicImpact.ts';
+import {CinematicImpactPool,impactProfile,impactSpritePixels,makeCrescentGeometry,MAX_IMPACT_SLOTS,MAX_SPARKS_PER_IMPACT,MAX_CRIMSON_DROPLETS_PER_IMPACT} from '../src/game/cinematicImpact.ts';
 import {CombatParticles} from '../src/particles.ts';
 import {PackVfxEngine} from '../src/packVfx.ts';
 
@@ -40,17 +40,19 @@ test('pool is bounded, immediate visible at hitstop, and expires completely',()=
   expect(vfx.spawn('boss_surge',a,'sorcery_clash',true)).toBe(true);
   expect(vfx.streaks.count).toBe(16);expect(vfx.light.intensity).toBeGreaterThan(0);
   expect(vfx.light.castShadow).toBe(false);
-  expect(vfx.group.children.filter(o=>(o as THREE.Mesh).isMesh&&o.visible).length).toBe(4);
+  expect(vfx.group.children.filter(o=>(o as THREE.Mesh).isMesh&&o.visible).length).toBe(6);
+  expect(vfx.droplets.count).toBe(10);
   for(let i=0;i<40;i++)vfx.spawn('finisher',a,'sorcery_clash',true);
   expect(vfx.group.children.length).toBe(children);
   expect(vfx.streaks.count).toBeLessThanOrEqual(MAX_IMPACT_SLOTS*MAX_SPARKS_PER_IMPACT);
+  expect(vfx.droplets.count).toBeLessThanOrEqual(MAX_IMPACT_SLOTS*MAX_CRIMSON_DROPLETS_PER_IMPACT);
   const matrix=new THREE.Matrix4();
   for(let i=0;i<vfx.streaks.count;i++){
     vfx.streaks.getMatrixAt(i,matrix); expect(matrix.elements.every(Number.isFinite)).toBe(true);
   }
   vfx.update(.2,new THREE.Vector3(4,3,7));
   expect(vfx.light.intensity).toBeLessThan(10);
-  vfx.update(1);expect(vfx.streaks.count).toBe(0);expect(vfx.light.intensity).toBe(0);
+  vfx.update(1);expect(vfx.streaks.count).toBe(0);expect(vfx.droplets.count).toBe(0);expect(vfx.light.intensity).toBe(0);
   expect(vfx.group.children.filter(o=>(o as THREE.Mesh).isMesh&&o!==vfx.streaks&&o.visible).length).toBe(0);
   vfx.dispose();
   expect(vfx.spawn('hit',a,'hand_combat',false)).toBe(false);
@@ -118,4 +120,30 @@ test('clean replay capture is opt-in and first Escape restores controls',()=>{
   expect(mode.toggle(true)).toBe(true);
   expect(mode.toggle(true)).toBe(false);
   expect(mode.toggle(true)).toBe(true);expect(mode.toggle(false)).toBe(false);
+});
+
+test('crimson haze and droplets are exclusive to confirmed crimson events, bounded, and deterministic',()=>{
+  const a=new CinematicImpactPool(),b=new CinematicImpactPool(),v=new THREE.Vector3(0,1.24,0);
+  expect(impactProfile('finisher','hand_combat',true)!.style).toBe('crimson');
+  expect(impactProfile('hit','hand_combat',true)!.style).toBe('crimson');
+  expect(impactProfile('hit','hand_combat',false)!.style).toBe('strike');
+  a.spawn('block',v,'sorcery_clash',true);expect(a.droplets.count).toBe(0);
+  a.clear();a.dispose();
+  const c=new CinematicImpactPool();
+  c.spawn('finisher',v,'sorcery_clash',true);b.spawn('finisher',v,'sorcery_clash',true);
+  const haze=c.group.children.find(o=>o.name==='Crimson haze'&&o.visible) as THREE.Mesh;
+  expect(haze).toBeTruthy();expect((haze.material as THREE.MeshBasicMaterial).depthWrite).toBe(false);
+  c.update(.2);for(let i=0;i<10;i++)b.update(.02);
+  const m=new THREE.Matrix4(),n=new THREE.Matrix4();
+  expect(c.droplets.count).toBe(b.droplets.count);
+  for(let i=0;i<c.droplets.count;i++){
+    c.droplets.getMatrixAt(i,m);b.droplets.getMatrixAt(i,n);
+    for(let j=0;j<16;j++)expect(m.elements[j]).toBeCloseTo(n.elements[j],5);
+    expect(m.elements[13]).toBeGreaterThanOrEqual(.045);
+  }
+  for(const type of ['crimsonFlare','crimsonWave','crimsonMist'] as const){
+    const p=impactSpritePixels(type);expect(p[3]).toBe(0);expect(Math.max(...p.filter((_,i)=>i%4===3))).toBeGreaterThan(80);
+  }
+  c.clear();expect(c.droplets.visible).toBe(false);expect(c.droplets.count).toBe(0);expect(haze.visible).toBe(false);
+  c.dispose();b.dispose();
 });
