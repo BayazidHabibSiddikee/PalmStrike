@@ -22,3 +22,16 @@ The browser integration uses a fake webcam and deterministic landmark frames, bu
 An independent low-load browser detector check used the official MediaPipe fist and victory images plus a thumb-up negative control, each native, reduced to 320×240 preserving aspect, mirrored, and rotated 15°. All 12 variants produced a real hand detection; the four Victory variants produced a single kick action on continuous timed replay. The four fist variants produced one anatomical punch when translated synthetically. These are real detected landmarks but artificially timed/moved, not physical webcam movement. Do not commit the photos or imply live performance.
 
 Physical acceptance is still required on the player's device: in Practice with the target in reach, demonstrate left/right punches reducing HP, V-sign kick reducing HP, Chi charging, all ten fingertip lights at full charge, one special consuming Chi, and a second charge/cast. Note whether raw detection is visible but late; don't call a release ready based on screenshot or a synthetic-only test.
+
+## Chi projectile follow-up
+Full-Chi special now launches two larger orbs from the actual hand origins in
+ordinary Practice and all game packs. The first arriving orb resolves the
+cast's damage; the companion is visual only after that hit. Ordinary punches
+and kicks remain unchanged. The charge glow is brighter and remains tied to
+the avatar fingertips, not the camera preview.
+
+The room-server source similarly uses one authoritative special projectile per
+target in every pack; the online renderer adds a second cosmetic orb without
+another damage event. Both server implementations have matching regression
+coverage. The static preview does not deploy the room server; online rooms
+need a separately verified server rollout.

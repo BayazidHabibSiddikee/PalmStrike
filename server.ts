@@ -443,7 +443,7 @@ function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
       const prog = f.moveDur > 0 ? f.moveTimer / f.moveDur : 1;
       if (!f.hitDone && prog >= 0.36) {
         f.hitDone = true;
-        if(room.gamePack==="sorcery_clash")castRoomSpell(room,f,pack);
+        if(room.gamePack==="sorcery_clash"||f.move==="special")castRoomSpell(room,f,pack);
         else resolveAuthoritativeHit(room, f, pack);
       }
       if (f.moveTimer >= f.moveDur) {
@@ -571,12 +571,13 @@ function castRoomSpell(room:ArenaRoom, attacker:ServerFighter, pack:PackTuning):
   }
 }
 function advanceRoomSpells(room:ArenaRoom,dt:number,pack:PackTuning):void {
-  if (room.gamePack !== "sorcery_clash" || room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
+  if (room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
     room.spells.length=0;return;
   }
   const surviving:RoomSpell[]=[];
   for (const s of room.spells) {
     if (room.roundTransitionTimer > 0) break;
+    if(room.gamePack!=="sorcery_clash"&&s.move!=="special")continue;
     const owner=room.fighters.get(s.ownerId),target=room.fighters.get(s.targetId);
     if (!owner||!target||owner.ko||target.ko||owner.deaths!==s.ownerDeaths||target.deaths!==s.targetDeaths||
         (room.mode!=="royale"&&owner.team===target.team)) continue;

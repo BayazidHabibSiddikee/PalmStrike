@@ -65,6 +65,9 @@ async function run(){
      if(f.poses.at(-1)!==pose)f.poses.push(pose);
      const glow=this.group.parent?.getObjectByName('ChargedFingertips');
      if(glow){f.glow=glow.visible;f.glowCount=glow.geometry.drawRange.count;f.glowSamples++;}
+     let root=this.group;while(root.parent)root=root.parent;
+     const orbs=[];root.traverse(o=>{if(o.name==='Chi projectile'&&o.visible)orbs.push(o)});
+     if(orbs.length===2&&orbs[0].position.distanceTo(orbs[1].position)>.06&&orbs.every(o=>o.scale.x>2))f.twinOrbsSeen=(f.twinOrbsSeen||0)+1;
     }
     return result;
    };
@@ -95,7 +98,9 @@ async function run(){
   };
   assert.equal(await chi(),100);
   if(process.env.PALMSTRIKE_TEST_SKIP_RASTER==='1')await page.evaluate(()=>{window.combatFixture.skipRaster=true;});
-  await move('cast','special');
+  const firstCast=await move('cast','special');
+  assert.equal(firstCast.before-await hp(),30,'two orbs must deal one special hit (30 HP)');
+  assert.ok(await page.evaluate(()=>window.combatFixture.twinOrbsSeen>0),'visible twin-orb scene nodes must appear in ordinary Practice');
   assert.equal(await chi(),0);
   await page.waitForFunction(()=>!window.combatFixture.glow&&window.combatFixture.glowCount===0);
   await move('jab','left_punch');assert.ok(await chi()>0);
@@ -104,7 +109,9 @@ async function run(){
   for(let i=0;i<12&&await chi()<100;i++){await move(i%2?'cross':'jab',i%2?'right_punch':'left_punch');}
   assert.equal(await chi(),100);
   await page.waitForFunction(()=>window.combatFixture.glow&&window.combatFixture.glowCount===10);
+  await page.evaluate(()=>{window.combatFixture.twinOrbsSeen=0;});
   await move('cast','special');assert.equal(await chi(),0);
+  assert.ok(await page.evaluate(()=>window.combatFixture.twinOrbsSeen>0),'recharged cast renders the twin orbs again');
   await page.waitForFunction(()=>!window.combatFixture.glow&&window.combatFixture.glowCount===0);
   assert.deepEqual(errors,[]);
   console.log('PASS: actual HP changed for punches, V-kick and cast; Chi recharged, ten avatar fingertip lights appeared and cleared after cast.');

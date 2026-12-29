@@ -372,7 +372,7 @@ function serializeRoom(room) {
 }
 function restoreRoom(data) {
   const events = Array.isArray(data.events) ? data.events.slice(-24) : [];
-  const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) && data.gamePack==="sorcery_clash" ? restoreSpells(data.spells, roomRingRadius(data)) : [];
+  const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) ? restoreSpells(data.spells, roomRingRadius(data)).filter(s=>data.gamePack==="sorcery_clash"||s.move==="special") : [];
   return {
     ...data,
     arenaId: validRoomArena(data.arenaId)?data.arenaId:roomArenaFromCode(data.code),
@@ -484,12 +484,13 @@ function castRoomSpell(room, attacker, pack) {
   }
 }
 function advanceRoomSpells(room,dt,pack) {
-  if (room.gamePack !== "sorcery_clash" || room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
+  if (room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {
     room.spells.length=0;return;
   }
   const surviving=[];
   for (const s of room.spells) {
     if (room.roundTransitionTimer > 0) break;
+    if(room.gamePack!=="sorcery_clash"&&s.move!=="special")continue;
     const owner=room.fighters.get(s.ownerId),target=room.fighters.get(s.targetId);
     if (!owner||!target||owner.ko||target.ko||owner.deaths!==s.ownerDeaths||target.deaths!==s.targetDeaths||
         (room.mode!=="royale"&&owner.team===target.team)) continue;
@@ -676,7 +677,7 @@ function stepRoom(room, dt, now = Date.now()) {
       const progress = fighter.moveDur > 0 ? fighter.moveTimer / fighter.moveDur : 1;
       if (!fighter.hitDone && progress >= 0.36) {
         fighter.hitDone = true;
-        if(room.gamePack==="sorcery_clash")castRoomSpell(room,fighter,pack);
+        if(room.gamePack==="sorcery_clash"||fighter.move==="special")castRoomSpell(room,fighter,pack);
         else resolveHit(room, fighter, pack);
       }
       if (fighter.moveTimer >= fighter.moveDur) {

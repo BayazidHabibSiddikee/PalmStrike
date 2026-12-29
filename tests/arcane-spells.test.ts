@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import * as THREE from 'three';
 import {MoveType} from '../src/types.ts';
-import {SPELL_MOVES,SPELL_APPEARANCE,spellColor,spellGlyphPixels,parseServerSpells,interpolateReplaySpells,MAX_SERVER_SPELLS} from '../src/game/spellArt.ts';
+import {SPELL_MOVES,SPELL_APPEARANCE,usesSpellProjectile,spellColor,spellGlyphPixels,parseServerSpells,interpolateReplaySpells,MAX_SERVER_SPELLS} from '../src/game/spellArt.ts';
 import {PackVfxEngine} from '../src/packVfx.ts';
 import {CombatParticles} from '../src/particles.ts';
 
@@ -151,4 +151,51 @@ test('local replay recorder preserves confirmed spell identity through JSON stor
   expect(new Set(events.map((e:any)=>impactProfile(e.kind,'sorcery_clash',true,e.color,e.spell)?.color)).size).toBe(4);
   const old={...events[0]};delete old.spell;
   expect(impactProfile(old.kind,'sorcery_clash',true,old.color,old.spell)).toEqual(impactProfile('hit','sorcery_clash',true));
+});
+
+test('full-Chi magic is available in all packs but ordinary strikes stay melee outside sorcery',()=>{
+  for(const move of SPELL_MOVES){
+    expect(usesSpellProjectile(move,true)).toBeTrue();
+    expect(usesSpellProjectile(move,false)).toBe(move===MoveType.SPECIAL);
+  }
+  expect(usesSpellProjectile(MoveType.NONE,true)).toBeFalse();
+  for(const pack of ['hand_combat','sword_duel','wrestling_brawl','sorcery_clash']){
+    for(const impl of [W,S]){
+      const {r,a,b}=room();
+      r.gamePack=pack;a.move='special';a.moveDur=.72;a.moveTimer=.25;
+      impl.stepRoom(r,.05);expect(r.spells.length).toBe(1);expect(b.hp).toBe(100);
+      expect(W.restoreRoom(W.serializeRoom(r)).spells.length).toBe(1);
+      for(let i=0;i<16;i++)impl.stepRoom(r,.05);
+      expect(b.hp).toBeLessThan(100);
+      expect(r.events.filter((e:any)=>e.kind==='hit'&&e.spell==='special')).toHaveLength(1);
+      expect(r.spells.length).toBe(0);
+    }
+  }
+});
+test('twin Chi orbs launch at separate hand origins, remain large, and impact once even if right arrives first',()=>{
+  const fx=new PackVfxEngine(),particles=new CombatParticles();
+  const left=new THREE.Vector3(-.4,1.24,0),right=new THREE.Vector3(.4,1.24,.5),target=new THREE.Vector3(0,0,3);
+  const hits:THREE.Vector3[]=[];
+  fx.launchTwinChi('p1',left,right,false,p=>hits.push(p.clone()));
+  const frames=fx.captureSpellFrames()!;
+  expect(frames).toHaveLength(2);
+  expect(frames.map(f=>[f.x,f.y,f.z])).toEqual([left.toArray(),right.toArray()]);
+  expect(frames.every(f=>f.move===MoveType.SPECIAL&&f.scale>2)).toBeTrue();
+  expect(fx.group.children.filter(x=>x.name==='Chi projectile'&&x.visible)).toHaveLength(2);
+  for(let i=0;i<25;i++)fx.update(.016,left,target,particles);
+  expect(hits).toHaveLength(1);
+  for(let i=0;i<90;i++)fx.update(.016,left,target,particles);
+  expect(hits).toHaveLength(1);expect(fx.captureSpellFrames()).toBeUndefined();
+  fx.dispose();particles.dispose();
+});
+test('one authoritative full-Chi projectile renders two cosmetic orbs, then clears both',()=>{
+  const fx=new PackVfxEngine();
+  const vals=[{id:1,move:MoveType.SPECIAL,ownerId:'a',targetId:'b',x:0,z:1}];
+  fx.syncServerSpells(vals,[{id:'b',x:0,z:3}],.016,false);
+  const orbs=fx.group.children.filter(o=>o.name==='Chi projectile'&&o.visible);
+  expect(orbs).toHaveLength(2);
+  expect(orbs[0].position.distanceTo(orbs[1].position)).toBeGreaterThan(.5);
+  fx.syncServerSpells([],[],.016,false);
+  expect(orbs.every(o=>!o.visible)).toBeTrue();
+  fx.dispose();
 });

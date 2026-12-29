@@ -4,6 +4,10 @@ import { MoveType } from '../types.ts';
 export type SpellMove = MoveType.LEFT_PUNCH | MoveType.RIGHT_PUNCH | MoveType.HEAVY_STRIKE | MoveType.SPECIAL;
 export const SPELL_MOVES:readonly SpellMove[]=[MoveType.LEFT_PUNCH,MoveType.RIGHT_PUNCH,MoveType.HEAVY_STRIKE,MoveType.SPECIAL];
 export function isSpellMove(m:unknown):m is SpellMove{return SPELL_MOVES.includes(m as SpellMove);}
+/** Full-Chi is magic in every game pack; other attacks are spells only in sorcery. */
+export function usesSpellProjectile(move:unknown, projectileMode:boolean):move is SpellMove {
+  return move===MoveType.SPECIAL || (projectileMode && isSpellMove(move));
+}
 export interface SpellAppearance {
   name:string; color:number; darkColor:number; secondary:number; darkSecondary:number;
   core:readonly [number,number,number]; ring:readonly [number,number,number];

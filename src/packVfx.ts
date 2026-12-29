@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MoveType } from './types.ts';
 import { CombatParticles } from './particles.ts';
 import { makeCrescentGeometry, createArcaneGlowTexture } from './game/cinematicImpact.ts';
 import { SPELL_APPEARANCE, SPELL_MOVES, spellGlyphTexture, spellColor, MAX_SERVER_SPELLS, type SpellMove, type ServerSpellView, type ReplaySpellFrame, parseReplaySpells } from './game/spellArt.ts';
@@ -57,7 +58,7 @@ export class PackVfxEngine {
   private readonly glyphTextures = new Map(SPELL_MOVES.map(move=>[move,spellGlyphTexture(move)]));
   private readonly coreGeo = new THREE.SphereGeometry(0.105,12,8);
   private readonly haloGeo = new THREE.TorusGeometry(0.18,0.022,6,18);
-  private readonly remoteSlots: Array<{id:number|null; projectile:PooledProjectile}> = [];
+  private readonly remoteSlots: Array<{id:number|null; projectile:PooledProjectile; twin?:PooledProjectile}> = [];
   private readonly zAxis = new THREE.Vector3(0,0,1);
   private launchSeq=0;
   private readonly castSigils:THREE.Sprite[]=[];
@@ -112,6 +113,7 @@ export class PackVfxEngine {
 
   private configureVisual(p:PooledProjectile,move:SpellMove|null,dark:boolean,colorHex:number,scale:number):void {
     p.spell=move;p.dark=dark;p.colorHex=colorHex;p.life=0;
+    p.group.name=move===MoveType.SPECIAL?'Chi projectile':'Spell projectile';
     p.group.scale.setScalar(scale);p.group.quaternion.identity();p.group.visible=true;
     p.halo.rotation.set(0,0,0);p.glow.material.rotation=0;p.glyph.material.rotation=0;
     const art=move?SPELL_APPEARANCE[move]:null;
@@ -146,7 +148,7 @@ export class PackVfxEngine {
     const accepted=spells.slice(0,MAX_SERVER_SPELLS);
     for(const slot of this.remoteSlots){
       if(slot.id!==null&&!accepted.some(s=>s.id===slot.id)){
-        slot.id=null;slot.projectile.group.visible=false;
+        slot.id=null;slot.projectile.group.visible=false;if(slot.twin)slot.twin.group.visible=false;
       }
     }
     for(const s of accepted){
@@ -158,7 +160,12 @@ export class PackVfxEngine {
         }
         if(!slot)continue;
         slot.id=s.id;
-        this.configureVisual(slot.projectile,s.move,dark,spellColor(s.move,dark),s.move===SPELL_MOVES[3]?1.25:1);
+        this.configureVisual(slot.projectile,s.move,dark,spellColor(s.move,dark),s.move===MoveType.SPECIAL?2.1:1);
+        if(s.move===MoveType.SPECIAL){
+          slot.twin??=this.makeProjectile();
+          this.configureVisual(slot.twin,s.move,dark,spellColor(s.move,dark),2.1);
+          slot.twin.group.position.set(s.x,1.24,s.z);
+        }else if(slot.twin)slot.twin.group.visible=false;
         slot.projectile.group.position.set(s.x,1.24,s.z);
       }
       const p=slot.projectile;
@@ -169,6 +176,14 @@ export class PackVfxEngine {
       if(target)this._dir.set(target.x-p.group.position.x,0,target.z-p.group.position.z);
       else this._dir.set(0,0,0);
       this.animateVisual(p,dt,this._dir);
+      if(slot.twin?.group.visible&&s.move===MoveType.SPECIAL){
+        const twin=slot.twin;
+        twin.life=p.life;
+        const dx=target?target.x-s.x:0,dz=target?target.z-s.z:1;
+        const d=Math.hypot(dx,dz)||1;
+        twin.group.position.copy(p.group.position).addScaledVector(this._dir.set(dz/d,0,-dx/d),.6);
+        this.animateVisual(twin,dt,this._dir.set(dx,0,dz));
+      }
     }
   }
 
@@ -183,8 +198,9 @@ export class PackVfxEngine {
   /** Replay uses recorded positions and age. It never re-simulates a hit. */
   public syncReplaySpells(frames:unknown,p1:THREE.Vector3,p2:THREE.Vector3):void {
     const accepted=parseReplaySpells(frames);
+    for(const slot of this.remoteSlots)if(slot.twin)slot.twin.group.visible=false;
     for(const slot of this.remoteSlots)if(slot.id!==null&&!accepted.some(s=>s.id===slot.id)){
-      slot.id=null;slot.projectile.group.visible=false;
+      slot.id=null;slot.projectile.group.visible=false;if(slot.twin)slot.twin.group.visible=false;
     }
     for(const s of accepted){
       let slot=this.remoteSlots.find(r=>r.id===s.id);
@@ -225,7 +241,23 @@ export class PackVfxEngine {
   }
 
   public clearServerSpells():void{
-    for(const slot of this.remoteSlots){slot.id=null;slot.projectile.group.visible=false;}
+    for(const slot of this.remoteSlots){slot.id=null;slot.projectile.group.visible=false;if(slot.twin)slot.twin.group.visible=false;}
+  }
+
+  /** One charged cast, two visible projectiles, one damage resolution.
+   * Use the first arriving orb rather than tying damage to one pool slot. */
+  public launchTwinChi(owner:'p1'|'p2',left:THREE.Vector3,right:THREE.Vector3,dark:boolean,
+    onImpact:(position:THREE.Vector3)=>void):void{
+    let resolved=false;
+    const impact=(position:THREE.Vector3)=>{
+      if(resolved)return;
+      resolved=true;
+      onImpact(position);
+    };
+    for(const origin of [left,right])this.launchProjectile({
+      owner,origin,speed:8.5,colorHex:spellColor(MoveType.SPECIAL,dark),
+      spell:MoveType.SPECIAL,dark,scale:2.1,onImpact:impact,
+    });
   }
 
   public launchProjectile(opts: ProjectileLaunchOpts): void {
@@ -300,9 +332,9 @@ export class PackVfxEngine {
       this._target.set(tgtBase.x, 1.24, tgtBase.z);
       this._dir.subVectors(this._target, p.group.position);
       const dist = this._dir.length();
-      if (dist <= 0.45) {
+      if (dist <= 0.45 + p.speed * dt) {
         const cb = p.onImpact;
-        const hitPos = p.group.position.clone();
+        const hitPos = dist > 0.45 ? this._target.clone() : p.group.position.clone();
         p.active = false;
         p.group.visible = false;
         p.onImpact = null;

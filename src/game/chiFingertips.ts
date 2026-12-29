@@ -16,13 +16,13 @@ export class ChiFingertips {
       const r=Math.hypot((x+.5-side/2)/(side/2),(y+.5-side/2)/(side/2));
       const a=Math.max(0,1-r);
       const i=(y*side+x)*4;
-      data[i]=255;data[i+1]=255;data[i+2]=255;data[i+3]=Math.round(255*a*a);
+      data[i]=255;data[i+1]=255;data[i+2]=255;data[i+3]=Math.round(255*Math.pow(a,1.25));
     }
     this.texture=new THREE.DataTexture(data,side,side);this.texture.needsUpdate=true;
     this.position=new THREE.BufferAttribute(this.positions,3).setUsage(THREE.DynamicDrawUsage);
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',this.position);
     geometry.setDrawRange(0,0);
-    const material=new THREE.PointsMaterial({color:0xb8ecff,size:.105,map:this.texture,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:true,sizeAttenuation:true});
+    const material=new THREE.PointsMaterial({color:0xb8ecff,size:.18,map:this.texture,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:true,toneMapped:false,sizeAttenuation:true});
     this.points=new THREE.Points(geometry,material);
     this.points.name='ChargedFingertips';
     this.points.frustumCulled=false;this.points.visible=false;
