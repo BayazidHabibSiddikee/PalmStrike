@@ -3,6 +3,7 @@
 import { AuthoritativeRoomClient, type AuthRoomSnapshot, type AuthCombatEvent } from '../src/authoritativeClient.ts';
 import { FighterStyleId, MoveType } from '../src/types.ts';
 import assert from 'node:assert/strict';
+import { FIGHT_ARENAS } from '../src/constants.ts';
 
 const portProbe = Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>new Response('')});
 const port = portProbe.port;
@@ -45,6 +46,7 @@ try {
   host.connectAndJoin({...opts,action:'create',name:'Local Red'});
   const lobby=await waitUntil(()=>{const s=host.getSnapshot();return s.connected&&s.fighters.length===1?s:false},'host query handshake');
   assert.equal(lobby.phase,'lobby');assert(lobby.roomCode);
+  assert(lobby.arenaId&&FIGHT_ARENAS.includes(lobby.arenaId));
   host.startRoomMatch();
   await waitUntil(()=>host.getSnapshot().error.includes('At least two'),'single player start refusal');
   guest.connectAndJoin({...opts,action:'join',roomCode:lobby.roomCode,name:'Local Blue'});
@@ -58,6 +60,8 @@ try {
   host.startRoomMatch();
   const first=await waitUntil(()=>{const s=host.getSnapshot();return s.phase==='fighting'&&s.roundCountdown>0?s:false},'authoritative countdown starts');
   assert(first.roundCountdown>=2.7);
+  assert.equal(first.arenaId,lobby.arenaId);
+  await waitUntil(()=>guest.getSnapshot().arenaId===lobby.arenaId&&spectator.getSnapshot().arenaId===lobby.arenaId,'same map for both players and spectator');
   const frozenTimer=first.roundTimer, start=performance.now();
   while(performance.now()-start<850){
     input(host,MoveType.HEAVY_STRIKE,1);input(guest,MoveType.HEAVY_STRIKE,1);input(spectator,MoveType.HEAVY_STRIKE,1);
@@ -135,6 +139,7 @@ try {
   host.startRoomMatch();
   const rematch=await waitUntil(()=>{const s=host.getSnapshot();return s.phase==='fighting'&&s.matchId!==first.matchId?s:false},'host rematch');
   assert.equal(rematch.roomCode,first.roomCode);assert(rematch.matchId);
+  assert.equal(rematch.arenaId,lobby.arenaId);
   assert.equal(rematch.roundNumber,1);assert.equal(rematch.redScore,0);assert.equal(rematch.blueScore,0);
   assert.equal(rematch.winnerText,'');assert(rematch.roundCountdown>=2.7);assert.deepEqual(rematch.spells,[]);
   for(const f of rematch.fighters){
@@ -172,11 +177,14 @@ try {
   const newFighter=makeClient();newFighter.connectAndJoin({...opts,action:'join',roomCode:returned.roomCode,name:'Replacement'});
   await waitUntil(()=>newFighter.getSnapshot().connected&&host.getSnapshot().fighters.length===2,'replacement joins as fighter');
   assert.equal(newFighter.getSnapshot().selfTeam,'blue');
+  await waitUntil(()=>newFighter.getSnapshot().arenaId===lobby.arenaId,'replacement inherits same arena');
   host.startRoomMatch();await waitUntil(()=>host.getSnapshot().phase==='fighting','start with replacement');
   host.disconnect();
   const promoted=await waitUntil(()=>{const s=newFighter.getSnapshot();return s.phase==='lobby'&&s.hostId===s.selfId?s:false},'host departure and transfer to fighter not earlier spectator');
   assert(promoted.notice.includes('cancelled'));assert.equal(promoted.roomCode,returned.roomCode);
   assert.equal(spectator.getSnapshot().selfTeam,'spectator');
+  assert.equal(promoted.arenaId,lobby.arenaId);
+  console.log('PASS: shared randomly assigned arena survives rematch, rejoin and host transfer');
   console.log('PASS: spectator departure preserves combat, fighter departure cancels without result, replacements and fighter-first host transfer');
   clients.forEach(c=>c.disconnect());
   // Exercise alternate packs and room modes against the same entry point.

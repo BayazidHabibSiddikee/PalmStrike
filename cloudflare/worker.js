@@ -1,17 +1,28 @@
 import { DurableObject } from "cloudflare:workers";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const RING_RADIUS = 5.6;
+// Same immutable, server-assigned arena contract as the local Node server.
+const ROOM_ARENA_RADII = {mountain_dojo:5.0,sky_shrine:5.0,dark_arena:5.2,amber_aqueduct:5.2,frostbell_monastery:5.2};
+const ROOM_ARENA_IDS = Object.keys(ROOM_ARENA_RADII);
+function roomArenaFromCode(code) {
+  let hash=2166136261;
+  for(const ch of code) hash=Math.imul(hash^ch.charCodeAt(0),16777619);
+  return ROOM_ARENA_IDS[(hash>>>0)%ROOM_ARENA_IDS.length];
+}
+function validRoomArena(value) { return typeof value==="string" && ROOM_ARENA_IDS.includes(value); }
+function roomRingRadius(room) {
+  return ROOM_ARENA_RADII[validRoomArena(room.arenaId)?room.arenaId:roomArenaFromCode(room.code)]-.55;
+}
 const KNOCKBACK_DECAY = 9;
 // A room listing does not contain the clock or fighter poses.
 const DIRECTORY_HEARTBEAT_MS = 30_000;
 const MAX_ROOM_SPELLS = 24;
 const SPELL_LIFETIME = 1.35;
-function clampToRing(fighter) {
+function clampToRing(fighter, radius) {
   const len = Math.hypot(fighter.x, fighter.z);
-  if (len > RING_RADIUS) {
-    fighter.x = (fighter.x / len) * RING_RADIUS;
-    fighter.z = (fighter.z / len) * RING_RADIUS;
+  if (len > radius) {
+    fighter.x = (fighter.x / len) * radius;
+    fighter.z = (fighter.z / len) * radius;
   }
 }
 const PACK_TUNING = {
@@ -169,6 +180,7 @@ function makeRoom(code, mode, gamePack, hostId) {
     code,
     mode,
     gamePack,
+    arenaId: roomArenaFromCode(code),
     phase: "lobby",
     hostId,
     roundTimer: mode === "1v1" ? 99 : 120,
@@ -337,6 +349,7 @@ function serializeRoom(room) {
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
+    arenaId: room.arenaId,
     phase: room.phase,
     hostId: room.hostId,
     roundTimer: room.roundTimer,
@@ -359,9 +372,10 @@ function serializeRoom(room) {
 }
 function restoreRoom(data) {
   const events = Array.isArray(data.events) ? data.events.slice(-24) : [];
-  const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) && data.gamePack==="sorcery_clash" ? restoreSpells(data.spells) : [];
+  const spells = data.phase === "fighting" && !(data.roundCountdown > 0) && !(data.roundTransitionTimer > 0) && data.gamePack==="sorcery_clash" ? restoreSpells(data.spells, roomRingRadius(data)) : [];
   return {
     ...data,
+    arenaId: validRoomArena(data.arenaId)?data.arenaId:roomArenaFromCode(data.code),
     roundNumber: Number.isInteger(data.roundNumber) ? data.roundNumber : 1,
     roundTransitionTimer: Number.isFinite(data.roundTransitionTimer) ? data.roundTransitionTimer : 0,
     roundCountdown: Number.isFinite(data.roundCountdown) ? Math.min(3, Math.max(0, data.roundCountdown)) : 0,
@@ -390,6 +404,7 @@ function broadcastRoom(room) {
     roomCode: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
+    arenaId: room.arenaId,
     phase: room.phase,
     matchId: room.matchId,
     voiceLifecycleVersion: 2,
@@ -438,13 +453,13 @@ function broadcastRoom(room) {
 function spellSpeed(move) {
   return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
 }
-function restoreSpells(values) {
+function restoreSpells(values, radius) {
   if (!Array.isArray(values)) return [];
   const seen=new Set();
   return values.slice(0,MAX_ROOM_SPELLS).filter(s => s && Number.isSafeInteger(s.id) && s.id > 0 && s.id < Number.MAX_SAFE_INTEGER &&
     typeof s.ownerId === "string" && typeof s.targetId === "string" &&
     ["left_punch", "right_punch", "heavy_strike", "special"].includes(s.move) &&
-    [s.x, s.z, s.age].every(Number.isFinite) && Math.hypot(s.x,s.z) <= RING_RADIUS + .01 &&
+    [s.x, s.z, s.age].every(Number.isFinite) && Math.hypot(s.x,s.z) <= radius + .01 &&
     s.age >= 0 && s.age < SPELL_LIFETIME && Number.isInteger(s.ownerDeaths) && Number.isInteger(s.targetDeaths))
     .filter(s=>{if(seen.has(s.id))return false;seen.add(s.id);return true;}).map(s => ({id:s.id,move:s.move,ownerId:s.ownerId,targetId:s.targetId,
       x:s.x,z:s.z,age:s.age,ownerDeaths:s.ownerDeaths,targetDeaths:s.targetDeaths}));
@@ -655,7 +670,7 @@ function stepRoom(room, dt, now = Date.now()) {
       fighter.x += (forwardX * inputZ + rightX * inputX) * speed * dt;
       fighter.z += (forwardZ * inputZ + rightZ * inputX) * speed * dt;
     }
-    clampToRing(fighter);
+    clampToRing(fighter, roomRingRadius(room));
     if (fighter.move !== "none") {
       fighter.moveTimer += dt;
       const progress = fighter.moveDur > 0 ? fighter.moveTimer / fighter.moveDur : 1;
@@ -684,7 +699,7 @@ function stepRoom(room, dt, now = Date.now()) {
     fighter.vz *= decay;
     if (Math.abs(fighter.vx) < 0.02) fighter.vx = 0;
     if (Math.abs(fighter.vz) < 0.02) fighter.vz = 0;
-    clampToRing(fighter);
+    clampToRing(fighter, roomRingRadius(room));
   }
 
   for (let i = 0; i < fighters.length; i++) {
@@ -711,7 +726,7 @@ function stepRoom(room, dt, now = Date.now()) {
     }
   }
   for (const fighter of fighters) {
-    if (!fighter.ko) clampToRing(fighter);
+    if (!fighter.ko) clampToRing(fighter, roomRingRadius(room));
   }
   if (room.mode === "1v1" && room.roundTransitionTimer > 0) return;
   const targetScore = room.mode === "1v1" ? 2 : 8;

@@ -2,7 +2,8 @@ import { ASSET_REHEARSAL } from './game/releaseProfile.ts';
 import type {VoiceRequestScope} from './voiceChat.ts';
 import { GamePackId } from './platform/gamePack.ts';
 import { parseServerSpells, isSpellMove, type SpellMove, type ServerSpellView } from './game/spellArt.ts';
-import { FighterStyleId, MoveType } from './types.ts';
+import { ArenaId, FighterStyleId, MoveType } from './types.ts';
+import { FIGHT_ARENAS } from './constants.ts';
 
 export type ServerRoomMode = '1v1' | '4v4' | 'royale';
 export type TeamSide = 'red' | 'blue' | 'ffa' | 'spectator';
@@ -57,6 +58,7 @@ export interface AuthRoomSnapshot {
   error: string;
   roomCode: string;
   matchId: string;
+  arenaId: ArenaId | null; // null for servers predating authoritative map assignment
   mode: ServerRoomMode;
   gamePack: GamePackId;
   phase: 'lobby' | 'fighting' | 'ended';
@@ -154,6 +156,7 @@ export class AuthoritativeRoomClient {
     error: '',
     roomCode: '',
     matchId: '',
+    arenaId: null,
     mode: '4v4',
     gamePack: 'hand_combat',
     phase: 'lobby',
@@ -345,6 +348,7 @@ export class AuthoritativeRoomClient {
               selfId: String(msg.selfId ?? ''),
               voiceToken: String(msg.voiceToken ?? ''),
               roomCode: String(msg.roomCode ?? ''),
+              arenaId: null,
               selfTeam: (msg.team as TeamSide) ?? 'red',
             };
             this.onSnapshot(this.state);
@@ -381,6 +385,7 @@ export class AuthoritativeRoomClient {
               error: '',
               roomCode: String(msg.roomCode ?? this.state.roomCode),
               matchId: typeof msg.matchId === 'string' && msg.matchId.length <= 64 ? msg.matchId : '',
+              arenaId: FIGHT_ARENAS.includes(msg.arenaId as ArenaId) ? msg.arenaId as ArenaId : null,
               voiceLifecycleVersion: msg.voiceLifecycleVersion===2?2:0,
               mode: (msg.mode as ServerRoomMode) ?? this.state.mode,
               gamePack: (msg.gamePack as GamePackId) ?? this.state.gamePack,
@@ -519,6 +524,7 @@ export class AuthoritativeRoomClient {
       status: 'idle',
       roomCode: '',
       matchId: '',
+      arenaId: null,
       roundNumber: 1,
       phase: 'lobby',
       roundCountdown: 0,

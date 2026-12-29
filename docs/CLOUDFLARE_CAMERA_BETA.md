@@ -64,3 +64,16 @@ Set `PALMSTRIKE_CHECK_STARTUP_STAGES=1 PALMSTRIKE_DEFAULT_GRAPHICS=1` in the
 browser regression to hold and release permission, component and video
 startup independently, then verify actual MediaPipe recognition and arena
 entry at the default Auto graphics setting with test footage.
+
+## Server-assigned maps (source-only multiplayer preparation)
+
+New authoritative rooms on the Node server and standalone Cloudflare
+Worker share an arena assignment derived from the server-generated random
+room code. The five combat maps are validated against their visual ring
+sizes, and the backend clamps movement to the assigned ring. Room snapshots,
+rematches, spectator joins and reconnects use the same map; a player cannot
+change the active scene independently. Durable Object persistence restores
+the assigned arena. The local room protocol regression covers actual
+WebSocket clients, virtual combat, rejoin and rematch. These changes do not
+enable automatic anonymous matchmaking or deploy a multiplayer backend;
+the Cloudflare subscription and physical-device camera gates still apply.

@@ -647,7 +647,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSelectArena: (id) => {
-        if (this.manualPractice || STATIC_BETA) return;
+        if (this.manualPractice || STATIC_BETA || this.authClient?.isConnected) return;
         this.sound.unlock();
         if (!this.save.unlockedArenas.includes(id)) return;
         this.loadArena(id);
@@ -3464,11 +3464,18 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
     this.gamePack = srv.gamePack;
+    if (srv.connected && srv.phase === 'lobby' && srv.arenaId && srv.arenaId !== this.arenaId) {
+      // Prepare the assigned arena during the lobby, not when the fight clock starts.
+      this.loadArena(srv.arenaId);
+    }
     if (srv.connected && srv.phase === 'fighting') {
       const newMatch = this.mode !== 'server_arena' || this.phase === GamePhase.VICTORY ||
         this.phase === GamePhase.DEFEAT || (!!srv.matchId && srv.matchId !== this.previousServerMatchId);
       const newRound = newMatch || srv.roundNumber !== this.previousServerRound;
       if (newMatch) {
+        // Authoritative room map wins over local title selection. Once started,
+        // regular snapshots cannot reload or reroll the arena.
+        if (srv.arenaId && srv.arenaId !== this.arenaId) this.loadArena(srv.arenaId);
         this.applyStagedVrms();
         this.manualPractice = false;
         this.practiceInput.clear();
