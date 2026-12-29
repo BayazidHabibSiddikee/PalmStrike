@@ -206,3 +206,26 @@ for(const model of BUNDLED_VRM_MODELS.filter(m=>m.id==='dress-style'||m.id==='sp
     r.dispose();
   });
 }
+
+for(const model of BUNDLED_VRM_MODELS.filter(m=>m.id==='dress-style'||m.id==='space-suit')){
+  test(model.name+' uses VRM0 local rest axes for forward guard and curls fingers toward palm',()=>{
+    const vrm=loadBoneHierarchy(model.fileName),r=new VrmSkeletalRetargeter(vrm,false);
+    const hip=r.getBoneNode('hips')!;
+    const world=(name:any)=>vrm.humanoid.getNormalizedBoneNode(name)!.getWorldPosition(new THREE.Vector3());
+    for(let i=0;i<90;i++)r.update(1/60,'idle',0,0,1);
+    for(const side of ['left','right'] as const){
+      const hand=r.getBoneNode(side+'Hand' as any)!;
+      const delta=world(side+'Hand').sub(hip.getWorldPosition(new THREE.Vector3()));
+      // Both restored rigs face +Z after VRM0 rotation. Guard wrists must
+      // remain in front of the torso and not fold behind the elbows.
+      expect(delta.z).toBeGreaterThan(.15);
+      expect(delta.y).toBeGreaterThan(.2);
+      const prox=hand.worldToLocal(world(side+'MiddleProximal'));
+      const mid=hand.worldToLocal(world(side+'MiddleIntermediate'));
+      const distal=hand.worldToLocal(world(side+'MiddleDistal'));
+      expect(mid.y).toBeLessThan(prox.y-.005);
+      expect(distal.y).toBeLessThan(prox.y-.01);
+    }
+    r.dispose();
+  });
+}

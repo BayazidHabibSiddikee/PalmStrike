@@ -57,6 +57,11 @@ export class WebcamHandProvider implements InputProvider {
       return;
     }
     if (isEdge && move !== MoveType.NONE) {
+      // A recognized attack leaves the defensive pose immediately rather
+      // than carrying the previous 240–260ms guard into the strike.
+      this.guardHeld = false;
+      this.strongGuardHeld = false;
+      this.guardClearAt = 0;
       const snap = this.gesture.getSnapshot();
       const intensity =
         move === MoveType.LEFT_PUNCH

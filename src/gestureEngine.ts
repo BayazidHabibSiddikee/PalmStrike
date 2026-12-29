@@ -76,6 +76,8 @@ export class GestureEngine {
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private lastPunchTime = 0;
+  private specialPoseSince: number | null = null;
+  private specialPoseLatched = false;
   private holdLabel = '';
   private holdLabelUntil = 0;
   private lastSnapshot: GestureSnapshot = {
@@ -445,6 +447,8 @@ export class GestureEngine {
     this.holdLabel = '';
     this.holdLabelUntil = 0;
     this.lastPunchTime = performance.now();
+    this.specialPoseSince = null;
+    this.specialPoseLatched = false;
     this.lastLumaSampleMs = 0;
     this.frameLuma = 0.5;
     this.lastGoodFrameMs = 0;
@@ -575,7 +579,7 @@ export class GestureEngine {
     } catch {
       return;
     } finally {
-      this.captureBudget.observe(performance.now() - now);
+      this.captureBudget.observe(Math.max(performance.now() - now, this.lastGoodFrameMs > 0 ? now - this.lastGoodFrameMs : 0));
     }
 
     this.applyReading(result, now);
@@ -596,7 +600,7 @@ export class GestureEngine {
       }
       const result = await worker.detect(bitmap, now);
       if (current()) {
-        this.captureBudget.observe(performance.now() - now);
+        this.captureBudget.observe(Math.max(performance.now() - now, this.lastGoodFrameMs > 0 ? now - this.lastGoodFrameMs : 0));
         this.applyReading(result, now);
       }
     } catch (error) {
@@ -812,28 +816,26 @@ export class GestureEngine {
     const rightCanPunch =
       !!rightLm && ((rightFist && rightPower >= 1.0) || (rightPose === 'neutral' && rightPower >= 1.45));
 
+    // An ordinary jab can pass through the close-hands zone. Guard and
+    // special used to win before punch detection, so a visible fist could
+    // never reach combat. A special is a deliberate, stationary two-fist
+    // pose held briefly and fires once until the pose is released.
+    const specialPose = !recoveringThisFrame && bothHigh && leftFist && rightFist &&
+      assigned.every(hand => hand.continuous) && handDist < 0.42;
+    const specialStill = specialPose && leftPower < 0.65 && rightPower < 0.65;
+    if (!specialPose) {
+      this.specialPoseSince = null;
+      this.specialPoseLatched = false;
+    } else if (!specialStill) {
+      this.specialPoseSince = null;
+    } else {
+      this.specialPoseSince ??= now;
+    }
+
     if (recoveringThisFrame) {
       // Never warm up a queued action while proving data health, including the
       // final observation that unlocks the readiness gate.
       label = this.isDataRecovering() ? 'Waiting for camera frames' : 'Ready';
-    } else if (
-      cooldownOk &&
-      assigned.every(hand => hand.continuous) &&
-      bothHigh &&
-      (leftFist || rightFist) &&
-      leftPose !== 'palm' &&
-      rightPose !== 'palm' &&
-      handDist < 0.42
-    ) {
-      move = MoveType.SPECIAL;
-      label = 'SPECIAL!';
-      isEdge = true;
-      this.lastPunchTime = now;
-      this.holdLabel = 'SPECIAL!';
-      this.holdLabelUntil = now + 520;
-    } else if (handsClose) {
-      move = MoveType.STRONG_GUARD;
-      label = 'Cross Guard';
     } else if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {
       move = MoveType.HEAVY_STRIKE;
       label = 'HEAVY!';
@@ -855,6 +857,18 @@ export class GestureEngine {
       this.lastPunchTime = now;
       this.holdLabel = 'Right Punch!';
       this.holdLabelUntil = now + 420;
+    } else if (specialStill && !this.specialPoseLatched && this.specialPoseSince !== null &&
+        now - this.specialPoseSince >= 300 && cooldownOk) {
+      move = MoveType.SPECIAL;
+      label = 'SPECIAL!';
+      isEdge = true;
+      this.lastPunchTime = now;
+      this.specialPoseLatched = true;
+      this.holdLabel = 'SPECIAL!';
+      this.holdLabelUntil = now + 520;
+    } else if (handsClose) {
+      move = MoveType.STRONG_GUARD;
+      label = 'Cross Guard';
     } else if (bothPalms) {
       // Two separated open palms are reserved for movement, not blocking.
       label = Math.hypot(moveX, moveZ) > 0.12 ? 'Move' : 'Open Palms';

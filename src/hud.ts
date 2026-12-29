@@ -200,7 +200,7 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     move: MoveType.SPECIAL,
     short: 'Special',
     title: 'Palmstorm Special',
-    instruction: 'Raise both fists high above chest level together to unleash your special wave.',
+    instruction: 'Raise both fists high and hold them still briefly to unleash your special wave. Release the pose before repeating.',
     iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#fff0b3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="30" r="18" fill="rgba(247,220,155,0.14)" stroke="#f7dc9b"/><path d="M32 6v6M32 48v6M8 30h6M50 30h6M15 13l4 4M45 43l4 4M49 13l-4 4M19 43l-4 4"/><rect x="19" y="25" width="11" height="11" rx="3" fill="rgba(95,184,255,0.35)" stroke="#5fb8ff"/><rect x="34" y="25" width="11" height="11" rx="3" fill="rgba(255,122,72,0.35)" stroke="#ff7a48"/></svg>`,
   },
 ];

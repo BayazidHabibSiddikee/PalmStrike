@@ -13,7 +13,10 @@ export class HandCaptureBudget {
   reduceForRecovery(): void { this.index = this.levels.length - 1; this.slow = this.fast = 0; }
   observe(ageMs: number): void {
     if (!Number.isFinite(ageMs) || ageMs < 0) return;
-    if (ageMs >= 250) {
+    // Target a useful input cadence, not merely a result younger than the
+    // 400ms rejection limit. At 250ms plus scheduling overhead two frames
+    // can exceed the 260ms motion-continuity window and disable punches.
+    if (ageMs >= 180) {
       this.fast = 0;
       if (++this.slow >= 2 || ageMs > 400) {
         this.index = Math.min(this.index + 1, this.levels.length - 1);

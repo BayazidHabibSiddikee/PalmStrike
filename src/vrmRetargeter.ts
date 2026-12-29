@@ -121,6 +121,10 @@ export class VrmSkeletalRetargeter {
   private readonly restHipsPos = new THREE.Vector3();
   private readonly upperArmLen = { left: 0.27, right: 0.27 };
   private readonly lowerArmLen = { left: 0.24, right: 0.24 };
+  // Normalized bones retain the source model's rest axes. Rotating a VRM 0
+  // scene to face forward does not flip its local bone axes.
+  private readonly armAxisSign = { left: 1, right: -1 };
+  private readonly authoredToScene = new THREE.Quaternion();
   private readonly baseShoulderOffset = {
     left: new THREE.Vector3(0.18, 0.44, 0.02),
     right: new THREE.Vector3(-0.18, 0.44, 0.02),
@@ -170,6 +174,11 @@ export class VrmSkeletalRetargeter {
     vrm.humanoid.autoUpdateHumanBones = true;
     vrm.humanoid.resetNormalizedPose();
     vrm.scene.updateMatrixWorld(true);
+    // VRM0 is rotated at the scene root to face +Z; authored targets
+    // and elbow poles must be converted back to the model's local space.
+    if (vrm.meta.metaVersion === '0') {
+      this.authoredToScene.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    }
 
     const allTracked = [...CORE_BONES, ...LEFT_FINGER_BONES, ...RIGHT_FINGER_BONES];
     for (const name of allTracked) {
@@ -237,6 +246,7 @@ export class VrmSkeletalRetargeter {
     const hand = this.bones.get(side === 'left' ? 'leftHand' : 'rightHand');
     const hips = this.bones.get('hips');
     if (!ua || !la || !hand) return;
+    if (Math.abs(la.position.x) > 0.02) this.armAxisSign[side] = Math.sign(la.position.x);
 
     ua.getWorldPosition(this._vTmpA);
     la.getWorldPosition(this._vTmpB);
@@ -805,11 +815,8 @@ export class VrmSkeletalRetargeter {
       this._vTmpA.set(0, this.hipsHeight, 0);
     }
 
-    this._wristTarget.set(
-      this._vTmpA.x + targetFromHips.x,
-      this._vTmpA.y + targetFromHips.y,
-      this._vTmpA.z + targetFromHips.z,
-    );
+    this._wristTarget.copy(targetFromHips).applyQuaternion(this.authoredToScene).add(this._vTmpA);
+    const axisSign = this.armAxisSign[side];
 
     const a = this.upperArmLen[side];
     const b = this.lowerArmLen[side];
@@ -836,11 +843,11 @@ export class VrmSkeletalRetargeter {
     const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
 
     // Orthogonalize pole direction perpendicular to shoulder->wrist
-    this._poleDir.set(poleHint[0], poleHint[1], poleHint[2]).normalize();
+    this._poleDir.set(poleHint[0], poleHint[1], poleHint[2]).applyQuaternion(this.authoredToScene).normalize();
     const dotPole = this._poleDir.dot(this._vTmpB);
     this._poleDir.addScaledVector(this._vTmpB, -dotPole);
     if (this._poleDir.lengthSq() < 1e-5) {
-      this._poleDir.set(side === 'left' ? 0.6 : -0.6, -0.8, 0).normalize();
+      this._poleDir.set(side === 'left' ? 0.6 : -0.6, -0.8, 0).applyQuaternion(this.authoredToScene).normalize();
     } else {
       this._poleDir.normalize();
     }
@@ -865,20 +872,13 @@ export class VrmSkeletalRetargeter {
     }
     this._bendNormal.normalize();
 
-    // Construct VRM normalized local frame in vrm.scene space:
-    // Left arm rest = +X, hinge = -Y (elbow bends around -Y toward +Z).
-    // Right arm rest = -X, hinge = +Y (elbow bends around +Y toward +Z).
-    if (side === 'left') {
-      this._axisX.copy(this._upperDir);
-      this._axisY.copy(this._bendNormal).negate();
-      this._axisZ.crossVectors(this._axisX, this._axisY).normalize();
-      this._axisY.crossVectors(this._axisZ, this._axisX).normalize();
-    } else {
-      this._axisX.copy(this._upperDir).negate();
-      this._axisY.copy(this._bendNormal);
-      this._axisZ.crossVectors(this._axisX, this._axisY).normalize();
-      this._axisY.crossVectors(this._axisZ, this._axisX).normalize();
-    }
+    // Build a frame around the actual rest-axis sign, not the anatomical
+    // label. In the restored Ao VRM0 files left extends along -X and right
+    // along +X; the opposite assumption folded arms away from their targets.
+    this._axisX.copy(this._upperDir).multiplyScalar(axisSign);
+    this._axisY.copy(this._bendNormal).multiplyScalar(-axisSign);
+    this._axisZ.crossVectors(this._axisX, this._axisY).normalize();
+    this._axisY.crossVectors(this._axisZ, this._axisX).normalize();
 
     this._basisMat.makeBasis(this._axisX, this._axisY, this._axisZ);
     this._qUpperWorld.setFromRotationMatrix(this._basisMat);
@@ -895,13 +895,13 @@ export class VrmSkeletalRetargeter {
     // Elbow bend angle around local Y axis
     const elbowDot = Math.max(-1, Math.min(1, this._upperDir.dot(this._lowerDir)));
     const elbowAngle = Math.acos(elbowDot);
-    const signedElbowY = side === 'left' ? -elbowAngle : elbowAngle;
+    const signedElbowY = -axisSign * elbowAngle;
     this._euler.set(0, signedElbowY, 0, 'YXZ');
     this._qLowerLocal.setFromEuler(this._euler);
     lower.quaternion.slerp(this._qLowerLocal, blend);
 
     if (hand) {
-      this._euler.set(wristRoll, 0, 0, 'YXZ');
+      this._euler.set(wristRoll * axisSign * (side === 'left' ? 1 : -1), 0, 0, 'YXZ');
       this._qHandLocal.setFromEuler(this._euler);
       hand.quaternion.slerp(this._qHandLocal, blend);
     }
@@ -909,8 +909,8 @@ export class VrmSkeletalRetargeter {
 
   private applyFingers(side: 'left' | 'right', curl: number, blend: number): void {
     const c = Math.max(0, Math.min(1, curl));
-    const sign = side === 'left' ? 1 : -1;
-    // In VRM normalized T-pose (+X left, -X right), fingers curl downward (-Y) via Z rotation!
+    const sign = this.armAxisSign[side];
+    // Curl toward the palm side (-Y) using the measured rest axis.
     const proxZ = -sign * c * 1.12;
     const midZ = -sign * c * 1.24;
     const list = side === 'left' ? LEFT_FINGER_BONES : RIGHT_FINGER_BONES;

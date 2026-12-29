@@ -90,3 +90,10 @@ test('capture quality reduces quickly on slow frames and recovers only after a s
  expect(b.maxEdge).toBe(640);
  b.observe(1000);b.reset();expect(b.maxEdge).toBe(640);
 });
+
+test('adaptive capture cannot stay at full resolution with repeated 210ms frame gaps',async()=>{
+ const {HandCaptureBudget}=await import('../src/input/handCaptureBudget.ts');
+ const b=new HandCaptureBudget();
+ for(let n=0;n<4;n++)b.observe(210);
+ expect(b.maxEdge).toBe(320);
+});

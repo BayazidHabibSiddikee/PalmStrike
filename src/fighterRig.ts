@@ -753,9 +753,11 @@ export class FighterRig {
 
     if (lHand) {
       const anchor = new THREE.Group();
-      // Align FighterRig's -Y forearm axis onto VRM normalized +X left arm axis
-      anchor.position.set(0.06, 0, 0);
-      anchor.rotation.set(0, 0, Math.PI / 2);
+      // Use the actual normalized hand axis: VRM0 Ao's left fingers
+      // extend along -X, whereas VRM1 commonly extends along +X.
+      const sign = Math.sign(avatar.getBoneNode('leftMiddleProximal')?.position.x || 1);
+      anchor.position.set(0.06 * sign, 0, 0);
+      anchor.rotation.set(0, 0, sign * Math.PI / 2);
       const offset = new THREE.Group();
       offset.position.set(0, 0.36, -0.05);
       anchor.add(offset);
@@ -767,9 +769,9 @@ export class FighterRig {
     }
     if (rHand) {
       const anchor = new THREE.Group();
-      // Align FighterRig's -Y forearm axis onto VRM normalized -X right arm axis
-      anchor.position.set(-0.06, 0, 0);
-      anchor.rotation.set(0, 0, -Math.PI / 2);
+      const sign = Math.sign(avatar.getBoneNode('rightMiddleProximal')?.position.x || -1);
+      anchor.position.set(0.06 * sign, 0, 0);
+      anchor.rotation.set(0, 0, sign * Math.PI / 2);
       const offset = new THREE.Group();
       offset.position.set(0, 0.36, -0.05);
       anchor.add(offset);

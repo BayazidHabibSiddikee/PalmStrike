@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { GestureEngine } from '../src/gestureEngine.ts';
 import { PendingCameraCapture, CAMERA_FRAME_MAX_AGE_MS, CAMERA_DATA_RECOVERY_LIMIT_MS } from '../src/input/cameraCapture.ts';
+import { InputHub } from '../src/input/inputHub.ts';
 import { WebcamHandProvider } from '../src/input/webcamProvider.ts';
 import { MoveType } from '../src/types.ts';
 import { AuthoritativeRoomClient } from '../src/authoritativeClient.ts';
@@ -154,7 +155,7 @@ test('provider clears attacks, movement and guard when tracking is stale or inac
   Object.assign(e.lastSnapshot,{handsDetected:2,moveX:0.7,moveZ:0.3,leftPower:1,timestamp:clock});
   provider.pushGestureEdge(MoveType.BLOCK,false);
   provider.pushGestureEdge(MoveType.LEFT_PUNCH,true);
-  expect(provider.poll(0,clock)?.guardHeld).toBe(true);
+  expect(provider.poll(0,clock)?.guardHeld).toBe(false);
   provider.pushGestureEdge(MoveType.LEFT_PUNCH,true);
   clock+=CAMERA_FRAME_MAX_AGE_MS+1;
   expect(provider.poll(0,clock)).toBeNull();
@@ -578,4 +579,54 @@ test('late successful worker result after stopping data recovery cannot publish 
     if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
     if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
   }
+});
+
+test('close guard no longer masks either fist strike through the real gesture/provider/input hub chain',async()=>{
+  engine.dispose();
+  let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);
+  const hub=new InputHub();hub.register(provider);
+  await engine.start(fakeStream().stream);
+  const frame=(reading:any,dt=50)=>{clock+=dt;(engine as any).applyReading(reading,clock);return hub.poll(0,clock);};
+  const pair=(l:number,r:number)=>joinHands(trackedFist(l,0,'Right'),trackedFist(r,0,'Left'));
+  for(let i=0;i<8;i++)frame(pair(.40,.58));
+  expect(hub.getLastState().strongGuardHeld).toBeTrue();
+  const left=frame(pair(.45,.58));
+  expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
+  expect(left.actions.filter(a=>a.pressed).map(a=>a.action)).toEqual([MoveType.LEFT_PUNCH]);
+  expect(left.strongGuardHeld).toBeFalse();
+  expect(hub.poll(0,clock).actions).toEqual([]);
+  for(let i=0;i<8;i++)frame(pair(.40,.58));
+  const right=frame(pair(.40,.53));
+  expect(right.actions.filter(a=>a.pressed).map(a=>a.action)).toEqual([MoveType.RIGHT_PUNCH]);
+  expect(right.strongGuardHeld).toBeFalse();
+  hub.dispose();
+});
+
+test('high fists still allow a jab; deliberate special hold triggers once per pose',async()=>{
+  engine.dispose();
+  let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);
+  const hub=new InputHub();hub.register(provider);
+  await engine.start(fakeStream().stream);
+  const high=(l:number,r:number)=>{
+    const pair=joinHands(trackedFist(l,0,'Right'),trackedFist(r,0,'Left'));
+    pair.landmarks.forEach(lm=>lm.forEach(p=>p.y-=.25));
+    return pair;
+  };
+  const frame=(reading:any,dt=50)=>{clock+=dt;(engine as any).applyReading(reading,clock);return hub.poll(0,clock).actions.filter(a=>a.pressed).map(a=>a.action);};
+  // Establish a track and then jab while hands are above mid-frame. The
+  // previous special priority would steal this input and consume cooldown.
+  frame(high(.30,.65),300);frame(high(.30,.65));
+  expect(frame(high(.35,.65))).toContain(MoveType.LEFT_PUNCH);
+  const moves:MoveType[]=[];
+  for(let i=0;i<30;i++) moves.push(...frame(high(.35,.65)));
+  expect(moves.filter(m=>m===MoveType.SPECIAL)).toEqual([MoveType.SPECIAL]);
+  frame(joinHands(openHand(.35,'Right'),openHand(.65,'Left')));
+  const repeat:MoveType[]=[];
+  for(let i=0;i<15;i++) repeat.push(...frame(high(.35,.65)));
+  expect(repeat.filter(m=>m===MoveType.SPECIAL)).toEqual([MoveType.SPECIAL]);
+  hub.dispose();
 });
