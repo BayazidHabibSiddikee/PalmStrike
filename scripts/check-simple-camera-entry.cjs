@@ -61,21 +61,21 @@ async function check(){
     window.cameraFixture.requests++;
     if(window.cameraFixture.deny)throw new DOMException("Permission denied","NotAllowedError");
     if(window.cameraFixture.holdPermission){window.cameraFixture.holdPermission=false;await new Promise(resolve=>{window.cameraFixture.releasePermission=resolve;});}
-    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
-    if(options.video.width.ideal!==640||options.video.height.ideal!==480)throw Error('Expected two-hand capture dimensions');
+    const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
+    if(options.video.width.ideal!==320||options.video.height.ideal!==240)throw Error('Expected full-frame 320×240 capture dimensions');
     const ctx=canvas.getContext('2d'),image=new Image();
     image.src='/__hand-fixture.jpg';await image.decode();
     let frame=0;
     const draw=()=>{
-     ctx.fillStyle='#777';ctx.fillRect(0,0,640,480);
+     ctx.fillStyle='#777';ctx.fillRect(0,0,320,240);
      if(window.cameraFixture.show){
        const pair=window.cameraFixture.pair===true;
-       const viewWidth=pair?320:640;
-       const scale=Math.min(viewWidth/image.width,480/image.height),w=image.width*scale,h=image.height*scale;
-       ctx.drawImage(image,(viewWidth-w)/2,(480-h)/2,w,h);
+       const viewWidth=pair?160:320;
+       const scale=Math.min(viewWidth/image.width,240/image.height),w=image.width*scale,h=image.height*scale;
+       ctx.drawImage(image,(viewWidth-w)/2,(240-h)/2,w,h);
        if(pair){
-         ctx.save();ctx.translate(640,0);ctx.scale(-1,1);
-         ctx.drawImage(image,(viewWidth-w)/2,(480-h)/2,w,h);ctx.restore();
+         ctx.save();ctx.translate(320,0);ctx.scale(-1,1);
+         ctx.drawImage(image,(viewWidth-w)/2,(240-h)/2,w,h);ctx.restore();
        }
      }
      ctx.fillStyle=frame++%2?'#777':'#888';ctx.fillRect(0,0,2,2);

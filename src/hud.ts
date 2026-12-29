@@ -809,6 +809,7 @@ export class GameHUD {
       <div class="ps-training-card hidden" id="ps-training-card">
         <div class="ps-training-title">Camera Practice · registered moves</div>
         <div class="ps-vrm-meta" id="ps-training-timing" aria-live="off"></div>
+        <div class="ps-training-row" data-drill="hit"><span>Land a clean hit · stay in range and face the target</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="move"><span>Move · both palms apart</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="leftPunch"><span>Left fist · Jab</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="rightPunch"><span>Right fist · Cross</span><span>&#9675;</span></div>
@@ -2723,6 +2724,7 @@ export class GameHUD {
     }
     if (snap.phase === GamePhase.TRAINING) {
       const checks: Array<[keyof typeof snap.training, string]> = [
+        ['hit', 'hit'],
         ['move', 'move'],
         ['kick', 'kick'],
         ['leftPunch', 'leftPunch'],

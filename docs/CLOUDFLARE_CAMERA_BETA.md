@@ -5,6 +5,13 @@ multiplayer backend. Live URL:
 
 https://palmstrike-camera-beta.2208053-mte-ruet.workers.dev
 
+Release record (2026-12-29): static camera beta version
+`b8f93dba-ba51-4fe5-a8a4-90b0cbe7c59a` was deployed after the production
+static-beta build and a real MediaPipe browser regression with a local
+camera-stream fixture. The deployment contains only the documented Dress
+Style and Space Suit VRMs and static assets; it has no JavaScript Worker
+module. Held community VRMs and generated rehearsal fighters return 404.
+
 Deploy the audited original fighter assets only. Never add the four held
 community VRMs to this public beta. The production Worker named palmstrike
 and its domain bindings, Durable Objects, settings, and the LAN branch are

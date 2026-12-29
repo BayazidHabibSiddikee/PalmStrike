@@ -90,6 +90,7 @@ import {
   grantDailyTrialRewards,
 } from './dailyTrial.ts';
 import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
+import { canLocalStrikeConnect } from './game/localStrikeCheck.ts';
 import { InputHub, type AggregatedInputState } from './input/inputHub.ts';
 import { LandscapeGate } from './game/landscapeGate.ts';
 import { PendingCameraCapture, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
@@ -412,6 +413,7 @@ class PalmStrikeScript extends xb.Script {
   private calloutId = 0;
   private unlockMessage = '';
   private training: TrainingChecklist = {
+    hit: false,
     leftPunch: false,
     rightPunch: false,
     kick: false,
@@ -1767,6 +1769,7 @@ class PalmStrikeScript extends xb.Script {
     if (targetPhase === GamePhase.TRAINING) {
       this.sound.setAmbianceIntensity('calm');
       this.training = {
+        hit: false,
         leftPunch: false,
         rightPunch: false,
         kick: false,
@@ -2559,6 +2562,12 @@ class PalmStrikeScript extends xb.Script {
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
 
+    if (!canLocalStrikeConnect(
+      this.playerPos.x, this.playerPos.z, this.playerRig.root.rotation.y,
+      this.enemyPos.x, this.enemyPos.z, data.range * pack.rangeMult + 0.35,
+      move === MoveType.SPECIAL,
+    )) return;
+
     if (pack.projectileMode && isSpellMove(move)) {
       const handSide = move === MoveType.LEFT_PUNCH ? 'left' : 'right';
       const origin = this.playerRig.getGloveWorldPosition(handSide, new THREE.Vector3());
@@ -2583,8 +2592,6 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    const dist = this.playerPos.distanceTo(this.enemyPos);
-    if (dist > data.range * pack.rangeMult + 0.35) return;
     this.resolvePlayerStrikeImpact(move, isFinisher, undefined, branch);
   }
 
@@ -2722,6 +2729,7 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
+    this.markTraining('hit');
     const statBoost = this.getPlayerStatMultipliers();
     let dmg = data.damage * style.damageMult * statBoost.dmgMult * pack.damageMult;
     const isCrit = this.enemyCounterVulnTimer > 0;
