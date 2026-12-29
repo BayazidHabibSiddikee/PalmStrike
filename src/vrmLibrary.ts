@@ -1,5 +1,6 @@
+import { HUMAN_FIGHTERS } from './humanFighterCatalog.ts';
 import { ORIGINAL_FIGHTERS } from './originalFighterCatalog.ts';
-import { ASSET_REHEARSAL } from './game/releaseProfile.ts';
+import { ASSET_REHEARSAL, STATIC_BETA } from './game/releaseProfile.ts';
 export { ASSET_REHEARSAL };
 
 export interface BundledVrmModel {
@@ -17,7 +18,7 @@ export interface BundledVrmModel {
 }
 
 /** Real VRM 0.x files whose embedded VRoid Hub metadata permits redistribution. */
-export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_FIGHTERS.map(m=>({...m,size:(m.bytes/1e6).toFixed(1)+' MB'})) : [
+export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? (STATIC_BETA ? HUMAN_FIGHTERS : ORIGINAL_FIGHTERS).map(m=>({...m,size:(m.bytes/1e6).toFixed(1)+' MB'})) : [
   {
     id: 'dress-style',
     name: 'Dress Style',
@@ -75,8 +76,8 @@ export const BUNDLED_VRM_MODELS: BundledVrmModel[] = ASSET_REHEARSAL ? ORIGINAL_
 /** Stable, lighter pair for the main duel experience. Both retain their exact
  * original mesh, textures and license metadata. The other models stay opt-in. */
 export const DEFAULT_DUEL_VRM = {
-  p1: BUNDLED_VRM_MODELS.find(m => m.id === (ASSET_REHEARSAL?'ronin_zero':'dress-style')),
-  p2: BUNDLED_VRM_MODELS.find(m => m.id === (ASSET_REHEARSAL?'arcane_shade':'space-suit')),
+  p1: BUNDLED_VRM_MODELS.find(m => m.id === (STATIC_BETA?'atlas':ASSET_REHEARSAL?'ronin_zero':'dress-style')),
+  p2: BUNDLED_VRM_MODELS.find(m => m.id === (STATIC_BETA?'nyra':ASSET_REHEARSAL?'arcane_shade':'space-suit')),
 } as const;
 
 export const FEATURED_VRM_MODELS = [

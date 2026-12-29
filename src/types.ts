@@ -316,6 +316,7 @@ export interface CombatSnapshot {
   cameraStatus: CameraStatus;
   cameraReady: boolean;
   cameraWaiting: boolean;
+  publicFighterStatus?: 'loading' | 'failed';
   gestureLabel: string;
   handsDetected: number;
   leftSpeed: number;

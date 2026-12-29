@@ -36,7 +36,7 @@ test('actual game readiness gate postpones entry, clears queued gestures, and ke
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
   let now=100, starts=0, actions=0, guardsCleared=0;
   const document={hidden:false}, performance={now:()=>now};
-  const GateMethods=new Function('GamePhase','document','performance',js+'; return GateMethods')(GamePhase,document,performance);
+  const GateMethods=new Function('GamePhase','document','performance','STATIC_BETA',js+'; return GateMethods')(GamePhase,document,performance,false);
   const s:any=new GateMethods();
   Object.assign(s,{cameraStatus:'off',cameraReadiness:new CameraReadiness(),cameraDisposed:false,phase:GamePhase.TITLE,
     pendingCameraAction:null,cameraPausePhase:null,webcamProvider:{clear:()=>guardsCleared++},
@@ -57,6 +57,23 @@ test('actual game readiness gate postpones entry, clears queued gestures, and ke
   s.cameraPausePhase=GamePhase.PLAYING;s.phase=GamePhase.PAUSED;
   document.hidden=true;s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);
   document.hidden=false;s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PLAYING);
+});
+
+test('public camera readiness waits for both pinned fighters before entering',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const body=source.slice(source.indexOf('  private cameraUsable('),source.indexOf('  private cancelCamera('));
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
+  let now=100, actions=0, loads=0, ready=false;
+  const GateMethods=new Function('GamePhase','document','performance','STATIC_BETA',js+'; return GateMethods')(GamePhase,{hidden:false},{now:()=>now},true);
+  const s:any=new GateMethods();
+  Object.assign(s,{cameraStatus:'active',cameraReadiness:new CameraReadiness(),cameraDisposed:false,phase:GamePhase.TITLE,
+    pendingCameraAction:null,cameraPausePhase:null,webcamProvider:{clear:()=>{}},
+    publicFightersReady:()=>ready,preparePublicFighters:()=>loads++,pushHud:()=>{},triggerCallout:()=>{},sound:{setAmbianceIntensity:()=>{}}});
+  for(now of [100,145,190])s.cameraReadiness.observe(2,now);
+  s.requestCameraThen(()=>actions++);
+  expect(loads).toBe(1);expect(actions).toBe(0);expect(s.pendingCameraAction).not.toBeNull();
+  ready=true;s.runCameraReadyAction();s.runCameraReadyAction();
+  expect(actions).toBe(1);expect(s.pendingCameraAction).toBeNull();
 });
 
 test('camera status distinguishes initialized from ready, waiting, permission denial and spectator UI',()=>{
