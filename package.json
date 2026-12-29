@@ -24,6 +24,7 @@
     "build:rehearsal": "node scripts/generate-original-fighters.mjs && vite build --mode rehearsal && node scripts/check-hand-ai-dist.mjs --rehearsal && node scripts/rehearsal-assets.mjs --check && node scripts/check-bundle-size.mjs --rehearsal",
     "test:device-host": "node scripts/check-device-host.cjs",
     "package:device-test": "node scripts/package-device-test.mjs",
+    "build:static-beta": "node scripts/generate-original-fighters.mjs && vite build --mode static-beta && node scripts/check-hand-ai-dist.mjs --static-beta && node scripts/rehearsal-assets.mjs --check --static-beta && node scripts/check-bundle-size.mjs --static-beta",
     "build:release": "node scripts/check-assets.mjs --strict && vite build && node scripts/check-hand-ai-dist.mjs"
   },
   "dependencies": {

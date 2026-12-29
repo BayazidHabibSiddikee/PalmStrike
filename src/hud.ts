@@ -1,3 +1,4 @@
+import { STATIC_BETA } from './game/releaseProfile.ts';
 import { FIGHT_VIEWPOINTS, fightViewpointLabel, nextFightViewpoint, normalizeFightViewpoint, type FightViewpoint } from './game/fightViewpoint.ts';
 import { cameraReadinessMessage } from './input/cameraReadiness.ts';
 import type { PracticeControl } from './input/localPractice.ts';
@@ -486,12 +487,12 @@ export class GameHUD {
 
           <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
           <p class="ps-landscape-hint">Phone players: turn your phone sideways for combat.</p>
-          <p class="ps-camera-note"><span class="ps-status-dot"></span> Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.</p>
+          <p class="ps-camera-note"><span class="ps-status-dot"></span> ${STATIC_BETA ? 'Camera-controlled solo beta. Your camera is processed on your device. Cloud multiplayer is paused pending hosting-plan verification.' : 'Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.'}</p>
 
           <div class="ps-title-features" aria-label="Game features">
             <span>WEBCAM GESTURES</span>
             <span>ADAPTIVE AI</span>
-            <span>ONLINE ROOMS</span>
+            <span>${STATIC_BETA ? 'SOLO CAMERA BETA' : 'ONLINE ROOMS'}</span>
           </div>
         </section>
 
@@ -501,7 +502,7 @@ export class GameHUD {
               <span class="ps-menu-eyebrow">YOUR NEXT MATCH</span>
               <h2>Choose your fight</h2>
             </div>
-            <span class="ps-player-count"><span class="ps-status-dot"></span> 1&ndash;8 PLAYERS</span>
+            <span class="ps-player-count"><span class="ps-status-dot"></span> ${STATIC_BETA ? 'SOLO BETA' : '1&ndash;8 PLAYERS'}</span>
           </div>
 
           <div class="ps-title-summary" id="ps-title-summary">HAND COMBAT &middot; BOXING &middot; TRAINING VILLAGE</div>
@@ -510,7 +511,7 @@ export class GameHUD {
             <div class="ps-hub-tabs" role="tablist" aria-label="Game menu sections">
               <button class="ps-hub-tab active" id="ps-tab-battle" data-hub-tab="battle" role="tab" aria-selected="true" aria-controls="ps-pane-battle" type="button">Play</button>
               <button class="ps-hub-tab" id="ps-tab-loadout" data-hub-tab="loadout" role="tab" aria-selected="false" aria-controls="ps-pane-loadout" type="button" tabindex="-1">Fighters</button>
-              <button class="ps-hub-tab" id="ps-tab-online" data-hub-tab="online" role="tab" aria-selected="false" aria-controls="ps-pane-online" type="button" tabindex="-1">Connect</button>
+              <button class="ps-hub-tab" id="ps-tab-online" data-hub-tab="online" role="tab" aria-selected="false" aria-controls="ps-pane-online" type="button" tabindex="-1">${STATIC_BETA ? 'Extras' : 'Connect'}</button>
             </div>
 
             <div class="ps-hub-pane" data-hub-pane="battle" id="ps-pane-battle" role="tabpanel" aria-labelledby="ps-tab-battle">
@@ -554,11 +555,11 @@ export class GameHUD {
                 <span>ROOMS &amp; COMMUNITY</span>
               </div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button">Online Rooms <span>4v4 / 8-player Royale</span></button>
+                <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button" ${STATIC_BETA ? 'disabled' : ''}>${STATIC_BETA ? 'Multiplayer paused <span>Solo camera beta</span>' : 'Online Rooms <span>4v4 / 8-player Royale</span>'}</button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
                 <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
               </div>
-              <p class="ps-hub-note">Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.</p>
+              <p class="ps-hub-note">${STATIC_BETA ? 'Review saved fights or tune hand tracking. Multiplayer requires a separately verified free hosting plan.' : 'Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.'}</p>
             </div>
           </div>
         </section>
@@ -654,6 +655,7 @@ export class GameHUD {
       this.callbacks.onStartDailyTrial();
     });
     this.titleEl.querySelector('#ps-open-online')!.addEventListener('click', () => {
+      if (STATIC_BETA) return;
       this.onlineModal.show();
       if (this.lastSnapCache) this.onlineModal.render(this.lastSnapCache);
     });

@@ -21,3 +21,5 @@ dist-rehearsal/
 
 # Private test handoff; never commit generated binaries.
 device-test-bundle/
+
+dist-static-beta/

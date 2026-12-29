@@ -2,7 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const assetsDir = join(process.cwd(), process.argv.includes('--rehearsal')?'dist-rehearsal':'dist', 'assets');
+const assetsDir = join(process.cwd(), process.argv.includes('--static-beta')?'dist-static-beta':process.argv.includes('--rehearsal')?'dist-rehearsal':'dist', 'assets');
 const files = await readdir(assetsDir);
 
 function requiredChunk(pattern, label) {

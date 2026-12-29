@@ -13,15 +13,16 @@ export function reviewedPublicAssets(entries) {
 }
 const rehearsalCredits=(entries,originals)=>renderCredits(entries.filter(e=>e.status==='documented'&&!e.path.endsWith('.vrm')))
   .replace('</main>', originals.length?'<p>Original armored fighters Ronin Zero and Arcane Shade: PalmStrike Studio, generated from project source. No third-party character models included.</p></main>':'</main>');
-export function rehearsalAssetsPlugin() {
+export function rehearsalAssetsPlugin({staticBeta=false}={}) {
   return {
     name:'palmstrike-review-free-rehearsal',
     transformIndexHtml(html) {
       // Only the separate rehearsal removes external ad/font requests.
+      if(staticBeta)html=html.replace('challenge friends online, and master five combat arenas.', 'train against local opponents and explore five combat arenas.').replace('gesture combat, online rooms, and adaptive local opponents.', 'gesture combat and adaptive local opponents. Multiplayer is paused in this solo beta.');
       return html.replace(/\s*<meta name="google-adsense-account"[^>]*>/g,'')
         .replace(/\s*<script[^>]*src="https:\/\/pagead2\.googlesyndication\.com[^"]*"[^>]*><\/script>/g,'')
         .replace(/\s*<link[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/g,'')
-        .replace('<title>PalmStrike – The Gesture Arena</title>','<title>PalmStrike Private Device Test</title>');
+        .replace('<title>PalmStrike – The Gesture Arena</title>',staticBeta?`<title>PalmStrike | Solo Camera Beta</title><meta name="robots" content="noindex, nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'">`:'<title>PalmStrike Private Device Test</title>');
     },
     buildStart() {
       const audit = auditAssets(root,manifest.assets);
@@ -61,7 +62,7 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
     }
   }
   walk(base);
-  if(base===join(root,'dist-rehearsal')){
+  if(base===join(root,'dist-rehearsal')||base===join(root,'dist-static-beta')){
     const html=readFileSync(join(base,'index.html'),'utf8');
     if(/pagead2\.googlesyndication|google-adsense-account|fonts\.(?:googleapis|gstatic)\.com/.test(html))throw Error('Unexpected remote ad/font request in rehearsal HTML');
   }
@@ -72,5 +73,5 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
   return seen.size;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)&&process.argv.includes('--check')){
-  console.log('Rehearsal output verified: '+checkRehearsal(join(root,'dist-rehearsal'))+' verified assets including original fighters; zero held VRMs.');
+  console.log('Rehearsal output verified: '+checkRehearsal(join(root,process.argv.includes('--static-beta')?'dist-static-beta':'dist-rehearsal'))+' verified assets including original fighters; zero held VRMs.');
 }

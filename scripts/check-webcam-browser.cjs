@@ -81,6 +81,9 @@ async function check(){
     if(!window.cameraFixture.sceneCanvas)throw Error('No scene canvas');
   });
   await page.waitForFunction(()=>window.cameraFixture.draws>0);
+  if(process.env.PALMSTRIKE_STATIC_BETA==='1'){
+    assert.equal(await page.locator('#ps-open-online').isDisabled(),true);
+  }
   const titleCam=page.locator('#ps-title-cam'),readiness=page.locator('#ps-camera-ready');
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),0);
   assert.equal(assets.length,0);

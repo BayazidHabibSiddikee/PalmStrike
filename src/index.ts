@@ -1,3 +1,4 @@
+import { STATIC_BETA } from './game/releaseProfile.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -922,6 +923,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onServerCreateRoom: (mode, gamePack) => {
+        if(STATIC_BETA)return;
         this.sound.unlock();
         const nickname = this.net.localName || 'Fighter';
         this.requestCameraThen(() => {
@@ -936,6 +938,7 @@ class PalmStrikeScript extends xb.Script {
         });
       },
       onServerJoinRoom: (roomCode, spectate) => {
+        if(STATIC_BETA)return;
         this.sound.unlock();
         const nickname = this.net.localName || 'Fighter';
         const join = () => this.authClient.connectAndJoin({
@@ -1061,7 +1064,7 @@ class PalmStrikeScript extends xb.Script {
       const params = new URLSearchParams(window.location.search);
       const roomParam = params.get('room');
       const inviteParam = params.get('invite') || undefined;
-      if (roomParam || inviteParam) {
+      if (!STATIC_BETA && (roomParam || inviteParam)) {
         this.hud.openOnlineInvite(roomParam || '', inviteParam);
       }
     } catch {
