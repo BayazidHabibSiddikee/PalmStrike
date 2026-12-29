@@ -1192,7 +1192,8 @@ class PalmStrikeScript extends xb.Script {
             if (this.cameraDisposed) return;
             this.cameraStatus = status;
             this.gestureLabel = label;
-            if (status !== 'active') {
+            const waitingForData = status === 'active' && label === 'Waiting for camera frames';
+            if (status !== 'active' || waitingForData) {
               this.cameraReadiness.reset();
               this.cameraHadHands = false;
               this.handTrails?.clear();
@@ -1200,8 +1201,9 @@ class PalmStrikeScript extends xb.Script {
             }
             if (status === 'active') {
               if (document.hidden) { this.cancelCamera(); return; }
-              // Camera initialization alone is not a ready fight.
-              this.runCameraReadyAction();
+              // Camera initialization alone is not a ready fight, and a
+              // running detector can still be waiting for fresh data.
+              if (!waitingForData) this.runCameraReadyAction();
             } else if (status === 'denied' || status === 'unavailable' || status === 'error') {
               this.pendingCameraAction = null;
               this.triggerCallout(
@@ -1209,7 +1211,9 @@ class PalmStrikeScript extends xb.Script {
                   ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
                   : status === 'unavailable'
                     ? 'NO CAMERA FOUND'
-                    : 'HAND TRACKING FAILED TO LOAD',
+                    : label === 'No fresh camera frames — retry'
+                      ? 'NO FRESH CAMERA FRAMES — RETRY'
+                      : 'HAND TRACKING FAILED TO LOAD',
               );
             }
             this.pauseForCameraStatus(status, label);
@@ -1264,7 +1268,8 @@ class PalmStrikeScript extends xb.Script {
     // Runtime recovery can take time. Freeze a solo round rather than let the
     // opponent attack while the player has no control. Do not pause an initial
     // camera setup or a remote server/peer round whose clock is authoritative.
-    const recovering = status === 'loading' && label === 'Recovering hand tracking' &&
+    const waitingForData = status === 'active' && label === 'Waiting for camera frames';
+    const recovering = (status === 'loading' && label === 'Recovering hand tracking' || waitingForData) &&
       this.mode !== 'online' && this.mode !== 'server_arena';
     const lostCamera = status !== 'active' && status !== 'loading';
     const watchingServerRoom =
@@ -1275,12 +1280,13 @@ class PalmStrikeScript extends xb.Script {
       this.cameraPausePhase = this.phase;
       this.phase = GamePhase.PAUSED;
       this.sound.setAmbianceIntensity('calm');
-      this.triggerCallout(recovering ? 'RECOVERING HAND TRACKING' : 'CAMERA REQUIRED TO PLAY');
+      this.triggerCallout(recovering ? (waitingForData ? 'WAITING FOR FRESH CAMERA FRAMES' : 'RECOVERING HAND TRACKING') : 'CAMERA REQUIRED TO PLAY');
     }
   }
 
   private cameraUsable(allowNoHands = false): boolean {
-    return !document.hidden && this.cameraStatus === 'active' && (allowNoHands || this.cameraReadiness.ready(performance.now()));
+    return !document.hidden && this.cameraStatus === 'active' && !this.gesture?.isDataRecovering() &&
+      (allowNoHands || this.cameraReadiness.ready(performance.now()));
   }
 
   private runCameraReadyAction(): void {

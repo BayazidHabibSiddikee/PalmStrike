@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { GestureEngine } from '../src/gestureEngine.ts';
-import { PendingCameraCapture, CAMERA_FRAME_MAX_AGE_MS } from '../src/input/cameraCapture.ts';
+import { PendingCameraCapture, CAMERA_FRAME_MAX_AGE_MS, CAMERA_DATA_RECOVERY_LIMIT_MS } from '../src/input/cameraCapture.ts';
 import { WebcamHandProvider } from '../src/input/webcamProvider.ts';
 import { MoveType } from '../src/types.ts';
 import { AuthoritativeRoomClient } from '../src/authoritativeClient.ts';
@@ -126,6 +126,12 @@ test('frozen frames reset all gesture history; recovery requires a genuinely new
   expect(engine.getSnapshot().moveX).toBe(0);
   expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
   video.currentTime=1;e.processFrame();expect(n).toBe(2);
+  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
+  expect(engine.isDataRecovering()).toBeTrue();
+  for(let t=2;t<=3;t++){clock+=50;video.currentTime=t;e.processFrame();}
+  expect(engine.isDataRecovering()).toBeFalse();
+  expect(engine.getSnapshot().label).toBe('Ready');
+  clock+=50;video.currentTime=4;e.processFrame();
   expect(engine.getSnapshot().label).toBe('Show Hands');
 });
 
@@ -198,7 +204,10 @@ test('inference arriving after the freshness deadline cannot publish a gesture o
   detector.detectForVideo=()=>{calls++;return {landmarks:[],handedness:[]};};
   e.processFrame();
   expect(calls).toBe(2);
-  expect(engine.getSnapshot().label).toBe('Show Hands');
+  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
+  for(let t=2;t<=3;t++){clock+=50;video.currentTime=t;e.processFrame();}
+  expect(engine.isDataRecovering()).toBeFalse();
+  expect(engine.getSnapshot().label).toBe('Ready');
 });
 
 test('software renderer prefers CPU inference and retains guarded GPU fallback',async()=>{
@@ -458,4 +467,115 @@ test('sustained fresh two-hand input steers each direction, with guard, loss and
   expect(fresh.snapshot.moveX).toBe(0);expect(fresh.input!.guardHeld).toBeFalse();expect(fresh.input!.actions).toEqual([]);
   const close=frame(joinHands(openHand(.45,'Right'),openHand(.55,'Left')));
   expect(close.input!.moveX).toBe(0);expect(close.input!.strongGuardHeld).toBeTrue();
+});
+
+
+test('successful 650ms worker replies reduce resolution, pause via status without a restart, and require 3 timely frames',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  let latency=30, creates=0, closes=0;
+  const sizes:number[][]=[], status:string[]=[], actions:MoveType[]=[];
+  const pair=joinHands(openHand(.53,'Right'),openHand(.83,'Left'));
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:(_video:any,options?:any)=>{
+    sizes.push(options?[options.resizeWidth,options.resizeHeight]:[640,480]);
+    return Promise.resolve({close:()=>{}});
+  }});
+  HandWorkerClient.create=()=>{creates++;return {start:async()=>{},close:()=>{closes++;},
+    detect:async()=>{clock+=latency;return pair;}} as unknown as InstanceType<typeof HandWorkerClient>;};
+  try {
+    engine.dispose();
+    let provider:WebcamHandProvider;
+    engine=new GestureEngine((move,isEdge)=>{if(isEdge)actions.push(move);provider?.pushGestureEdge(move,isEdge);},
+      (state,label)=>{status.push(state+':'+label);if(label==='Waiting for camera frames')provider?.clear();});
+    provider=new WebcamHandProvider(engine);
+    const capture=fakeStream();video.videoWidth=640;video.videoHeight=480;
+    await engine.start(capture.stream);
+    const e=engine as any;
+    let t=0;
+    const frame=async()=>{clock+=30;video.currentTime=++t;e.processFrame();for(let i=0;i<6;i++)await flush();};
+    await frame();expect(engine.getSnapshot().handsDetected).toBe(2);expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
+    latency=650;
+    for(let i=0;i<5;i++){
+      await frame();
+      expect(engine.isDataRecovering()).toBeTrue();expect(engine.getStatus()).toBe('active');
+      expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().moveX).toBe(0);
+      expect(provider.poll(0,clock)).toBeNull();
+    }
+    expect(status.filter(s=>s==='active:Waiting for camera frames')).toHaveLength(1);
+    expect(sizes).toEqual([[640,480],[640,480],[480,360],[320,240],[320,240],[320,240]]);
+    expect(creates).toBe(1);expect(closes).toBe(0);expect(capture.video.stopped).toBe(0);
+    latency=30;
+    for(let i=1;i<=3;i++){
+      await frame();
+      expect(engine.getSnapshot().handsDetected).toBe(2);expect(engine.getSnapshot().moveX).toBe(0);
+      expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+      expect(engine.isDataRecovering()).toBe(i<3);
+    }
+    expect(status.at(-1)).toBe('active:Ready');
+    await frame();expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
+    expect(actions).toEqual([]);expect(creates).toBe(1);expect(capture.video.stopped).toBe(0);
+    // Persistent successful but stale results cannot endlessly keep the camera active.
+    latency=650;
+    for(let i=0;i<30&&engine.getStatus()==='active';i++)await frame();
+    expect(engine.getStatus()).toBe('error');expect(engine.getSnapshot().label).toBe('No fresh camera frames — retry');
+    expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().moveX).toBe(0);expect(actions).toEqual([]);
+    expect(creates).toBe(1);expect(closes).toBe(1);expect(capture.video.stopped).toBe(1);expect(intervals.size).toBe(0);
+  } finally {
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
+});
+
+test('frozen video pauses with no fabricated frames and ends at a bounded manual retry',async()=>{
+  engine.dispose();const statuses:string[]=[];
+  engine=new GestureEngine(()=>{},(state,label)=>statuses.push(state+':'+label));
+  const capture=fakeStream();await engine.start(capture.stream);
+  const e=engine as any;let calls=0;
+  detector.detectForVideo=()=>{calls++;return joinHands(openHand(.53,'Right'),openHand(.83,'Left'));};
+  e.processFrame();expect(calls).toBe(1);expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
+  clock+=CAMERA_FRAME_MAX_AGE_MS+1;e.processFrame();
+  expect(engine.isDataRecovering()).toBeTrue();expect(engine.getSnapshot().handsDetected).toBe(0);
+  expect(engine.getSnapshot().moveX).toBe(0);expect(calls).toBe(1);
+  expect(statuses.at(-1)).toBe('active:Waiting for camera frames');
+  clock+=CAMERA_DATA_RECOVERY_LIMIT_MS-1;e.processFrame();
+  expect(engine.getStatus()).toBe('active');expect(calls).toBe(1);expect(capture.video.stopped).toBe(0);
+  clock+=1;e.processFrame();
+  expect(engine.getStatus()).toBe('error');expect(engine.getSnapshot().label).toBe('No fresh camera frames — retry');
+  expect(calls).toBe(1);expect(capture.video.stopped).toBe(1);expect(intervals.size).toBe(0);
+  // Explicit user retry starts a new generation; no stale ready state is inherited.
+  const next=fakeStream();video.currentTime=0;await engine.start(next.stream);
+  expect(engine.isDataRecovering()).toBeFalse();expect(engine.getStatus()).toBe('active');
+  e.processFrame();expect(calls).toBe(2);expect(next.video.stopped).toBe(0);
+});
+
+test('late successful worker result after stopping data recovery cannot publish or reopen capture',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  const pending=deferred<any>();let calls=0, closes=0;
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:()=>Promise.resolve({close:()=>{}})});
+  HandWorkerClient.create=()=>({start:async()=>{},close:()=>{closes++;},detect:async()=>{
+    calls++;if(calls===1){clock+=650;return trackedFist(.3);}return pending.promise;
+  }}) as unknown as InstanceType<typeof HandWorkerClient>;
+  try{
+    const capture=fakeStream();await engine.start(capture.stream);
+    const e=engine as any;
+    video.currentTime=1;e.processFrame();for(let i=0;i<4;i++)await flush();
+    expect(engine.isDataRecovering()).toBeTrue();
+    clock+=50;video.currentTime=2;e.processFrame();for(let i=0;i<4;i++)await flush();
+    expect(calls).toBe(2);expect(engine.isWorkerFramePending()).toBeTrue();
+    engine.stop();pending.resolve(trackedFist(.4));for(let i=0;i<5;i++)await flush();
+    expect(engine.getStatus()).toBe('off');expect(engine.isDataRecovering()).toBeFalse();expect(engine.getSnapshot().handsDetected).toBe(0);
+    expect(engine.getSnapshot().move).toBe(MoveType.NONE);expect(closes).toBe(1);expect(capture.video.stopped).toBe(1);expect(intervals.size).toBe(0);
+  }finally{
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
 });

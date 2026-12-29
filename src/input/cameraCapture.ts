@@ -1,6 +1,8 @@
 // Keep camera permission acquisition in the click's activation window, but own
 // any stream until the tracking engine actually accepts it.
 export const CAMERA_FRAME_MAX_AGE_MS = 400;
+// This deadline is for already-started capture, not permission/model download.
+export const CAMERA_DATA_RECOVERY_LIMIT_MS = 12000;
 
 // Enough detail for two separated hands without requesting megapixel video.
 // Use ideals, not mandatory constraints, so older cameras still work.

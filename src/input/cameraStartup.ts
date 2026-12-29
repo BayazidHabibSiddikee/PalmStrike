@@ -49,6 +49,7 @@ export function cameraReadinessMessage(s: {cameraStatus: string; cameraReady: bo
     if (s.gestureLabel === 'No first camera frame') return 'Camera allowed, but no video · retry';
     if (s.gestureLabel === 'Camera component timed out') return 'Camera component timed out · retry';
     if (s.gestureLabel === 'Hand AI timed out') return 'Hand tracking timed out · retry';
+    if (s.gestureLabel === 'No fresh camera frames — retry') return 'No fresh camera frames · retry';
     return 'Tracking unavailable · enable camera to retry';
   }
   if (s.cameraStatus !== 'active') return 'Camera off · enable to fight';
@@ -63,6 +64,7 @@ export function cameraStartupHelp(s: {cameraStatus: string; gestureLabel: string
   if (s.cameraStatus === 'error') {
     if (s.gestureLabel === 'Camera busy') return 'Close other apps or tabs using your camera, then retry.';
     if (s.gestureLabel === 'No first camera frame') return 'Close other camera apps, then retry in your browser.';
+    if (s.gestureLabel === 'No fresh camera frames — retry') return 'Camera data stayed frozen or too slow. Try Smooth graphics or close other camera apps, then retry.';
     return 'Tracking could not start. Retry or open Settings for camera calibration.';
   }
   if (s.cameraStatus === 'loading') {
@@ -71,5 +73,6 @@ export function cameraStartupHelp(s: {cameraStatus: string; gestureLabel: string
     if (s.gestureLabel === 'Recovering hand tracking') return 'The local detector is restarting. Keep your hands visible.';
     return 'Loading local game components. First launch may take a minute.';
   }
+  if (s.cameraStatus === 'active' && s.gestureLabel === 'Waiting for camera frames') return 'Waiting for fresh local camera data. Keep your hands visible.';
   return 'Hold an open hand in view. Two hands let you move. Camera stays on your device.';
 }

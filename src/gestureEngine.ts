@@ -34,7 +34,7 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
-import { CAMERA_FRAME_MAX_AGE_MS, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
+import { CAMERA_FRAME_MAX_AGE_MS, CAMERA_DATA_RECOVERY_LIMIT_MS, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
 import { HandIdentityTracker, palmCenter, MAX_CONTINUOUS_HAND_FRAME_MS } from './input/handIdentity.ts';
 import { HandCaptureBudget } from './input/handCaptureBudget.ts';
 import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
@@ -65,6 +65,9 @@ export class GestureEngine {
   private startGeneration = 0;
   private streamEnded: (() => void) | null = null;
   private lastGoodFrameMs = 0;
+  private dataRecoverySince: number | null = null;
+  private consecutiveFreshData = 0;
+  private lastFreshDataTimestamp = -Infinity;
   private disposed = false;
 
   private readonly handIdentity = new HandIdentityTracker();
@@ -158,6 +161,7 @@ export class GestureEngine {
 
   public isWorkerTracking(): boolean { return this.handWorker !== null; }
   public isWorkerFramePending(): boolean { return this.workerFrame !== null; }
+  public isDataRecovering(): boolean { return this.dataRecoverySince !== null; }
 
   public getSnapshot(): GestureSnapshot {
     return this.lastSnapshot;
@@ -186,6 +190,7 @@ export class GestureEngine {
 
     const gen = ++this.startGeneration;
     this.captureBudget.reset();
+    this.clearDataRecovery();
     this.workerRecoveryAttempted = false;
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
     try {
@@ -284,6 +289,7 @@ export class GestureEngine {
     if (gen !== this.startGeneration || this.handWorker !== worker) return;
     this.closeHandWorker();
     this.stopPolling();
+    this.clearDataRecovery();
     const priorTime = this.lastVideoTime;
     this.resetTracking('Recovering hand tracking');
     this.lastVideoTime = priorTime; // a stalled capture is not a new observation
@@ -338,6 +344,7 @@ export class GestureEngine {
     this.stopPolling();
     this.closeHandWorker();
     this.stopStreamOnly();
+    this.clearDataRecovery();
     this.resetTracking(label);
     this.setStatus(status, label);
   }
@@ -382,8 +389,51 @@ export class GestureEngine {
     this.stopPolling();
     this.closeHandWorker();
     this.stopStreamOnly();
+    this.clearDataRecovery();
     this.resetTracking('Camera Off');
     this.setStatus('off', 'Camera Off');
+  }
+
+  private clearDataRecovery(): void {
+    this.dataRecoverySince = null;
+    this.consecutiveFreshData = 0;
+    this.lastFreshDataTimestamp = -Infinity;
+  }
+
+  /** Keep polling local capture while pausing the game. Slow successful
+   * results and a frozen video must not silently leave a player undefended. */
+  private waitForFreshData(now: number): void {
+    const first = this.dataRecoverySince === null;
+    if (first) this.dataRecoverySince = now;
+    this.consecutiveFreshData = 0;
+    this.lastFreshDataTimestamp = -Infinity;
+    const priorTime = this.lastVideoTime;
+    this.resetTracking('Waiting for camera frames');
+    this.lastVideoTime = priorTime;
+    // Set recovery state before telemetry/status callbacks, so even training
+    // (which normally allows no hands) cannot consume an old ready action.
+    if (first && this.status === 'active') this.setStatus('active', 'Waiting for camera frames');
+    this.checkDataRecoveryDeadline(now);
+  }
+
+  /** A stable recovery requires three distinct timely observations. Empty
+   * but timely results prove the detector pipeline is alive; the separate
+   * game readiness gate still requires hands for a fight. */
+  private noteFreshData(timestamp: number): void {
+    if (!this.isDataRecovering() || timestamp === this.lastFreshDataTimestamp) return;
+    if (timestamp < this.lastFreshDataTimestamp ||
+        timestamp - this.lastFreshDataTimestamp > CAMERA_FRAME_MAX_AGE_MS) this.consecutiveFreshData = 0;
+    this.lastFreshDataTimestamp = timestamp;
+    if (++this.consecutiveFreshData >= 3) {
+      this.clearDataRecovery();
+      this.setStatus('active', 'Ready');
+    }
+  }
+
+  private checkDataRecoveryDeadline(now: number): boolean {
+    if (this.dataRecoverySince === null || now - this.dataRecoverySince < CAMERA_DATA_RECOVERY_LIMIT_MS) return false;
+    this.failCamera('error', 'No fresh camera frames — retry');
+    return true;
   }
 
   private resetTracking(label: string): void {
@@ -493,10 +543,9 @@ export class GestureEngine {
     const now = performance.now();
     if (this.status !== 'active') return;
     // Frozen frames or repeated inference errors must never hold a gesture.
+    if (this.checkDataRecoveryDeadline(now)) return;
     if (this.lastGoodFrameMs > 0 && now - this.lastGoodFrameMs > CAMERA_FRAME_MAX_AGE_MS) {
-      const priorTime = this.lastVideoTime;
-      this.resetTracking('Waiting for camera frames');
-      this.lastVideoTime = priorTime; // do not process a frozen frame as new
+      this.waitForFreshData(now);
     }
     if (
       this.status !== 'active' ||
@@ -539,7 +588,11 @@ export class GestureEngine {
       const bitmap = await captureHandBitmap(this.video, 5000, this.captureBudget.maxEdge);
       if (!current()) { bitmap.close(); return; }
       if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
-        this.captureBudget.observe(performance.now() - now); bitmap.close(); return;
+        const arrived = performance.now();
+        this.captureBudget.observe(arrived - now);
+        bitmap.close();
+        this.waitForFreshData(arrived);
+        return;
       }
       const result = await worker.detect(bitmap, now);
       if (current()) {
@@ -559,12 +612,17 @@ export class GestureEngine {
   private applyReading(result: HandReading, now:number):void {
     // Both worker and synchronous inference may stall on a slow device. Never emit an attack
     // or readiness observation from a result that is already stale.
-    if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
-      const priorTime = this.lastVideoTime;
-      this.resetTracking('Waiting for camera frames');
-      this.lastVideoTime = priorTime;
+    const arrived = performance.now();
+    if (this.checkDataRecoveryDeadline(arrived)) return;
+    if (arrived - now > CAMERA_FRAME_MAX_AGE_MS) {
+      this.waitForFreshData(arrived);
       return;
     }
+    const recoveringThisFrame = this.isDataRecovering();
+    const gen = this.startGeneration;
+    this.noteFreshData(now);
+    // A readiness callback may cancel capture (for instance when hidden).
+    if (this.status !== 'active' || gen !== this.startGeneration) return;
     this.lastGoodFrameMs = now;
     const assigned = this.handIdentity.update(result, now);
 
@@ -746,15 +804,19 @@ export class GestureEngine {
     // Use tracked hand positions for movement even when pose classification is
     // uncertain. This prevents small lighting/angle differences from disabling
     // movement while the player is holding both hands in view.
-    const moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
-    const moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
+    const moveX = !recoveringThisFrame && bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
+    const moveZ = !recoveringThisFrame && bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     const leftCanPunch =
       !!leftLm && ((leftFist && leftPower >= 1.0) || (leftPose === 'neutral' && leftPower >= 1.45));
     const rightCanPunch =
       !!rightLm && ((rightFist && rightPower >= 1.0) || (rightPose === 'neutral' && rightPower >= 1.45));
 
-    if (
+    if (recoveringThisFrame) {
+      // Never warm up a queued action while proving data health, including the
+      // final observation that unlocks the readiness gate.
+      label = this.isDataRecovering() ? 'Waiting for camera frames' : 'Ready';
+    } else if (
       cooldownOk &&
       assigned.every(hand => hand.continuous) &&
       bothHigh &&

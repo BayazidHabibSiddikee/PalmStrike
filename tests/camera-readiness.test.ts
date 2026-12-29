@@ -137,3 +137,44 @@ test('runtime camera recovery pauses an active solo round and only fresh readine
   expect(releases).toBe(1);
   expect(cameraReadinessMessage({cameraStatus:'loading',cameraReady:false,cameraWaiting:true,handsDetected:0,gestureLabel:'Recovering hand tracking'})).toContain('Recovering');
 });
+
+
+test('active waiting-for-data status pauses solo rounds, gates even no-hands training and preserves manual/online phases',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const body=source.slice(source.indexOf('  private pauseForCameraStatus('),source.indexOf('  private cancelCamera('));
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
+  let now=100,releases=0,clears=0,recovering=true;
+  const callouts:string[]=[];
+  const GateMethods=new Function('GamePhase','document','performance','STATIC_BETA',js+'; return GateMethods')(GamePhase,{hidden:false},{now:()=>now},false);
+  const s:any=new GateMethods();
+  Object.assign(s,{cameraStatus:'active',cameraReadiness:new CameraReadiness(),cameraDisposed:false,phase:GamePhase.PLAYING,mode:'solo',
+    pendingCameraAction:null,cameraPausePhase:null,gesture:{isDataRecovering:()=>recovering},
+    webcamProvider:{clear:()=>clears++},releaseNetworkInput:()=>releases++,pushHud:()=>{},
+    triggerCallout:(c:string)=>callouts.push(c),sound:{setAmbianceIntensity:()=>{}}});
+  s.pauseForCameraStatus('active','Waiting for camera frames');
+  expect(s.phase).toBe(GamePhase.PAUSED);expect(releases).toBe(1);expect(s.cameraPausePhase).toBe(GamePhase.PLAYING);
+  expect(callouts).toEqual(['WAITING FOR FRESH CAMERA FRAMES']);
+  expect(s.cameraUsable(true)).toBeFalse();
+  for(now of [100,145]){s.cameraReadiness.observe(1,now);s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);}
+  now=190;recovering=false;s.cameraReadiness.observe(1,now);s.runCameraReadyAction();
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(clears).toBe(1);
+  // A second recovery must not reopen a user-paused round or initial title.
+  recovering=true;s.cameraReadiness.reset();
+  for(const phase of [GamePhase.PAUSED,GamePhase.TITLE]){
+    s.phase=phase;s.pauseForCameraStatus('active','Waiting for camera frames');s.runCameraReadyAction();
+    expect(s.phase).toBe(phase);expect(s.cameraPausePhase).toBeNull();
+  }
+  for(const mode of ['online','server_arena']){
+    s.mode=mode;s.phase=GamePhase.PLAYING;s.pauseForCameraStatus('active','Waiting for camera frames');
+    expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();
+  }
+  // The actual game callback must clear stale readiness/held input, even
+  // though the real detector remains active and continues polling.
+  const callback=source.slice(source.indexOf("const waitingForData = status === 'active'"),source.indexOf('this.pauseForCameraStatus(status, label);'));
+  expect(callback).toContain("if (status !== 'active' || waitingForData)");
+  expect(callback).toContain('this.cameraReadiness.reset()');
+  expect(callback).toContain('this.webcamProvider?.clear()');
+  expect(callback).toContain('if (!waitingForData) this.runCameraReadyAction()');
+  const label=cameraReadinessMessage({cameraStatus:'error',cameraReady:false,cameraWaiting:true,handsDetected:0,gestureLabel:'No fresh camera frames — retry'});
+  expect(label).toBe('No fresh camera frames · retry');expect(label).not.toContain('permission');
+});
