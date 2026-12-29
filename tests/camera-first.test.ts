@@ -887,3 +887,18 @@ test('two closed fists or a V-sign never steer the fighter out of hit range, ope
  for(let i=0;i<5;i++){clock+=50;e.applyReading(joinHands(openHand(.55,'Right'),openHand(.86,'Left')),clock);}
  expect(engine.getSnapshot().moveX).toBeGreaterThan(.1);
 });
+
+test('a fresh action consumed via the hub at detector arrival survives a later stale frame without duplicate attack',async()=>{
+ engine.dispose();let provider:WebcamHandProvider;const hub=new InputHub(),delivered:MoveType[]=[];
+ engine=new GestureEngine((move,edge)=>{
+   provider.pushGestureEdge(move,edge);
+   if(edge)delivered.push(...hub.poll(0,clock).actions.filter(a=>a.pressed).map(a=>a.action));
+ },()=>{});
+ provider=new WebcamHandProvider(engine);hub.register(provider);
+ await engine.start(fakeStream().stream);
+ clock+=1000;(engine as any).applyReading(trackedFist(.3),clock);
+ clock+=250;(engine as any).applyReading(trackedFist(.57),clock);
+ expect(delivered).toEqual([MoveType.LEFT_PUNCH]);
+ clock+=500;expect(hub.poll(0,clock).actions).toEqual([]);
+ hub.dispose();
+});

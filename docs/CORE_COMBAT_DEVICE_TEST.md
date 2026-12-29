@@ -85,3 +85,10 @@ route selected, produced 78 fresh hand observations out of 92, median age
 produced 24 fresh observations out of 25, median 233ms, two scene orbs, 30
 damage and Chi 0. Subsequent punches recharged Chi to 54. This is a real-model
 and real-render test with synthetic photo motion, not a physical webcam test.
+
+A subsequent run recognized punches but initially did not change HP or Chi.
+Fresh local gesture edges are now drained through WebcamHandProvider and
+InputHub immediately at detector arrival rather than waiting for the next
+possibly late render tick. Held/stale controls still expire; online and
+server-authoritative input keeps the existing tick path. This does not
+award Chi for missed or out-of-range attacks.

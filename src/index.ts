@@ -1174,6 +1174,22 @@ class PalmStrikeScript extends xb.Script {
               return;
             }
             this.webcamProvider?.pushGestureEdge(move, isEdge);
+            // A fresh local camera edge has already passed detector freshness.
+            // Consume it through the normal provider/hub NOW; otherwise a
+            // slow draw can expire its snapshot before the next game update,
+            // leaving visible fist recognition with no punch or Chi gain.
+            // Online/server-authoritative input keeps its existing tick path.
+            if(isEdge&&this.webcamProvider&&!this.manualPractice&&!document.hidden&&
+               !this.orientationInputBlocked()&&this.localRoundCountdown<=0&&
+               (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&
+               this.mode!=='online'&&this.mode!=='server_arena'&&this.mode!=='versus'){
+              const input=this.inputHub.poll(0,performance.now());
+              for(const ev of input.actions){
+                if(!ev.pressed||ev.sourceKind!=='webcam'||ev.action===MoveType.BLOCK||ev.action===MoveType.STRONG_GUARD)continue;
+                this.sound.unlock();
+                this.queuePlayerAttack(ev.action);
+              }
+            }
           },
           (status, label) => {
             if (this.cameraDisposed) return;
