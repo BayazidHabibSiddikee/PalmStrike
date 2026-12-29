@@ -650,3 +650,19 @@ test('one minute of timely empty camera frames is ordinary loss, never stalled t
   expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
   expect(capture.video.stopped).toBe(0);
 });
+
+test('local timing exposes slow raw hand detections without accepting a stale input', async()=>{
+ await engine.start(fakeStream().stream);
+ const e=engine as any;
+ clock+=500; e.applyReading(joinHands(trackedFist(.3),trackedFist(.7,0,'Left')),clock-500);
+ const t=engine.getTiming();
+ expect(t.rawHands).toBe(2);expect(t.processingMs).toBe(500);expect(t.pressureMs).toBeGreaterThanOrEqual(500);
+ expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+});
+
+test('explicit software-renderer CPU-first camera starts at light whole-frame resolution',async()=>{
+  engine.dispose();engine=new GestureEngine(()=>{},()=>{},undefined,undefined,true);
+  await engine.start(fakeStream().stream);
+  expect(engine.getTiming().edge).toBe(320);
+  expect(engine.getTiming().processingMs).toBe(0);
+});

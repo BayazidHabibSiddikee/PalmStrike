@@ -146,15 +146,17 @@ class PalmStrikeScript extends xb.Script {
       const idle = this.cameraPreflightIdle();
       document.body.classList.toggle('ps-camera-preflight', idle);
       const pace = !idle && this.save.graphicsProfile !== 'cinematic' && renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting &&
-        this.cameraStatus === 'active' && this.gesture?.isWorkerTracking() === true &&
+        (this.cameraStatus === 'active' || this.cameraStatus === 'loading' && this.gestureLabel === 'Recovering hand tracking') &&
+        this.gesture?.isWorkerTracking() === true &&
         !(this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator') &&
         (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
          this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
-      const allowed = this.cameraRenderPacer.allow(performance.now(),this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending());
+      const trackingMs = this.gesture?.getTiming?.().pressureMs ?? 0;
+      const allowed = this.cameraRenderPacer.allow(performance.now(),this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending(),trackingMs);
       if (idle || !allowed) return;
       // Preserve XRBlocks' normal effects path and any pre-existing override.
       if (previous) previous(renderer, scene, camera);
-      else if (core.effects) core.effects.render(camera);
+      else if (core.effects && !this.cameraFightBudget.emergency) core.effects.render(camera);
       else renderer.render(scene, camera);
       this.cameraRenderPacer.rendered(performance.now());
     };
@@ -3958,10 +3960,11 @@ class PalmStrikeScript extends xb.Script {
   private updateCameraFightBudget(rawDt:number,orientationBlocked:boolean):void {
     const renderer=xb.core.renderer;
     if(renderer instanceof THREE.WebGLRenderer){
-      const active=!document.hidden&&!renderer.xr.isPresenting&&!orientationBlocked&&this.cameraStatus==='active'&&
+      const active=!document.hidden&&!renderer.xr.isPresenting&&!orientationBlocked&&
+        (this.cameraStatus==='active'||this.cameraStatus==='loading'&&this.gestureLabel==='Recovering hand tracking')&&
         !(this.mode==='server_arena'&&this.authClient?.getSnapshot().selfTeam==='spectator')&&
         (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING||this.phase===GamePhase.ROUND_TRANSITION);
-      this.arena?.setCameraBudget(this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000));
+      this.arena?.setCameraBudget(this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000,this.gesture?.getTiming?.().pressureMs??0));
     }
   }
 
@@ -5325,6 +5328,7 @@ class PalmStrikeScript extends xb.Script {
       callout: this.callout,
       calloutId: this.calloutId,
       cameraStatus: this.cameraStatus,
+      cameraTiming: this.gesture?.getTiming?.(),
       cameraReady: this.cameraUsable(),
       cameraWaiting: !!this.pendingCameraAction || this.cameraPausePhase !== null,
       publicFighterStatus: this.publicFighterStatus,

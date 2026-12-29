@@ -34,3 +34,11 @@ test('pending camera capture gets a bounded extra gap; renderer cannot starve',(
  p.rendered(1400);
  expect(p.allow(1620,16,true,false)).toBe(true);
 });
+
+test('slow hand inference gets rendering gaps even if RAF reports a fast frame',()=>{
+ const p=new CameraRenderPacer();
+ expect(p.allow(1000,16,true,true,220)).toBe(false);
+ expect(p.allow(1220,16,true,true,220)).toBe(false);
+ expect(p.allow(1400,16,true,true,220)).toBe(true);p.rendered(1400);
+ expect(p.allow(1401,16,false,true,420)).toBe(true);
+});

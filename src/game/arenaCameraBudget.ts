@@ -81,24 +81,34 @@ export interface CameraQualityRenderer {
 export class CameraFightBudget {
   private slowFrames=0;
   private saved:{renderer:CameraQualityRenderer;ratio:number;shadows:boolean}|null=null;
+  private severe=false;
   get active():boolean{return this.saved!==null;}
-  update(renderer:CameraQualityRenderer,profile:string,active:boolean,frameMs:number):boolean{
+  get emergency():boolean{return this.severe;}
+  update(renderer:CameraQualityRenderer,profile:string,active:boolean,frameMs:number,trackingMs=0):boolean{
     if(!active||profile==='cinematic'){
       this.restore();return false;
     }
     if(profile==='auto'&&!this.saved){
-      this.slowFrames=Number.isFinite(frameMs)&&frameMs>=50?this.slowFrames+1:0;
-      if(this.slowFrames<4)return false;
+      const slow=(Number.isFinite(frameMs)&&frameMs>=50)||(Number.isFinite(trackingMs)&&trackingMs>=180);
+      this.slowFrames=slow?this.slowFrames+1:0;
+      // A detector already exceeding its freshness budget must not wait
+      // for render FPS to look slow, especially on GPU/CPU contention.
+      if(this.slowFrames<4 && trackingMs<400)return false;
     }
     if(!this.saved){
       this.saved={renderer,ratio:renderer.getPixelRatio(),shadows:renderer.shadowMap.enabled};
       renderer.setPixelRatio(Math.min(this.saved.ratio,.60));
       renderer.shadowMap.enabled=false;
     }
+    if(!this.severe && (frameMs>=160 || trackingMs>=350)){
+      this.severe=true;
+      renderer.setPixelRatio(Math.min(this.saved.ratio,.35));
+    }
     return true;
   }
   restore():void{
     this.slowFrames=0;
+    this.severe=false;
     const saved=this.saved;this.saved=null;
     if(!saved)return;
     saved.renderer.setPixelRatio(saved.ratio);

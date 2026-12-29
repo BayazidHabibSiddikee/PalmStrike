@@ -8,9 +8,9 @@ export class CameraRenderPacer {
   private slowUntil=0;
   private nextDrawAt=0;
   private drewLast=false;
-  allow(now:number,lastFrameMs:number,active:boolean,framePending=false):boolean {
+  allow(now:number,lastFrameMs:number,active:boolean,framePending=false,trackingMs=0):boolean {
     if(!active){this.slowUntil=this.nextDrawAt=0;this.drewLast=true;return true;}
-    if(lastFrameMs>=100){
+    if(lastFrameMs>=100||trackingMs>=180){
       if(now>=this.slowUntil || this.drewLast) this.nextDrawAt=Math.max(this.nextDrawAt,now+220);
       this.slowUntil=now+1500;
     }

@@ -66,6 +66,10 @@ export class GestureEngine {
   private streamEnded: (() => void) | null = null;
   private lastGoodFrameMs = 0;
   private lastResultArrivalMs = 0;
+  private lastResultCaptureMs: number | null = null;
+  private lastProcessingMs = 0;
+  private lastCadenceMs = 0;
+  private lastRawHands: number | null = null;
   private dataRecoverySince: number | null = null;
   private consecutiveFreshData = 0;
   private lastFreshDataTimestamp = -Infinity;
@@ -166,6 +170,19 @@ export class GestureEngine {
   public isWorkerFramePending(): boolean { return this.workerFrame !== null; }
   public isDataRecovering(): boolean { return this.dataRecoverySince !== null; }
 
+  /** Local-only measurements; no frames, identities or landmarks are saved. */
+  public getTiming(): { processingMs: number; cadenceMs: number; pressureMs: number; edge: number; rawHands: number | null } {
+    return { processingMs: this.lastProcessingMs, cadenceMs: this.lastCadenceMs,
+      pressureMs: Math.max(this.lastProcessingMs, this.lastCadenceMs, this.isDataRecovering() ? CAMERA_FRAME_MAX_AGE_MS : 0),
+      edge: this.captureBudget.maxEdge, rawHands: this.lastRawHands };
+  }
+
+  private recordTiming(captured: number, arrived: number): void {
+    this.lastProcessingMs = Math.max(0, arrived - captured);
+    this.lastCadenceMs = this.lastResultCaptureMs === null ? 0 : Math.max(0, captured - this.lastResultCaptureMs);
+    this.lastResultCaptureMs = captured;
+  }
+
   public getSnapshot(): GestureSnapshot {
     return this.lastSnapshot;
   }
@@ -193,6 +210,12 @@ export class GestureEngine {
 
     const gen = ++this.startGeneration;
     this.captureBudget.reset();
+    // Explicit software-rendering browsers use a smaller whole frame from
+    // the first observation, then recover detail on a sustained fast run.
+    if (this.cpuFirst) this.captureBudget.reduceForRecovery();
+    this.lastResultCaptureMs = null;
+    this.lastProcessingMs = this.lastCadenceMs = 0;
+    this.lastRawHands = null;
     this.clearDataRecovery();
     this.workerRecoveryAttempted = false;
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
@@ -595,7 +618,9 @@ export class GestureEngine {
       if (!current()) { bitmap.close(); return; }
       if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
         const arrived = performance.now();
-        this.captureBudget.observe(arrived - now);
+        this.recordTiming(now, arrived);
+        this.lastRawHands = null;
+        this.captureBudget.observe(Math.max(this.lastProcessingMs, this.lastCadenceMs));
         bitmap.close();
         this.waitForFreshData(arrived);
         return;
@@ -621,6 +646,8 @@ export class GestureEngine {
     const arrived = performance.now();
     // A completed inference (even an empty or late one) proves liveness.
     // It never extends the independent permission to use stale landmarks.
+    this.recordTiming(now, arrived);
+    this.lastRawHands = result.landmarks.length;
     this.lastResultArrivalMs = arrived;
     if (arrived - now > CAMERA_FRAME_MAX_AGE_MS) {
       this.waitForFreshData(arrived);

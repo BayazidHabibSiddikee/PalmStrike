@@ -1,3 +1,4 @@
+import { PREFERRED_FIGHTERS } from './preferredFighterCatalog.ts';
 import type { Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -193,12 +194,22 @@ export class VrmAvatarController {
         throw new Error('File did not contain valid VRM humanoid data.');
       }
 
-      // Apply @pixiv/three-vrm mesh & skeleton cleanup where supported
-      try {
+      const digest = await avatarDigest(buffer);
+      const pinnedAo = PREFERRED_FIGHTERS.some(model => model.sha256 === digest);
+      // The pinned original Ao cast has 52 separate skinned primitives.
+      // Share equivalent skeletons using the library's supported optimizer
+      // instead of duplicating per-mesh bone-matrix calculations. The source
+      // VRM, clothing, textures and humanoid skeleton are not replaced.
+      if (pinnedAo) {
         VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.removeUnnecessaryJoints(gltf.scene);
-      } catch {
-        // Skip optional optimization on non-standard community rigs
+        VRMUtils.combineSkeletons(gltf.scene);
+      } else {
+        try {
+          VRMUtils.removeUnnecessaryVertices(gltf.scene);
+          VRMUtils.removeUnnecessaryJoints(gltf.scene);
+        } catch {
+          // Skip optional optimization on non-standard community rigs
+        }
       }
 
       const geometry = measureVrmGeometry(vrm.scene);
@@ -219,7 +230,6 @@ export class VrmAvatarController {
         warnings.push('High polygon count — lower-poly avatars run smoother on phones');
       }
 
-      const digest = await avatarDigest(buffer);
       const tempInfo: VrmAvatarInfo = {
         digest,
         name: cleanName,

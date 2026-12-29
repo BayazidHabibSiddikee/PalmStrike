@@ -1839,7 +1839,9 @@ export class GameHUD {
     }
     this.settingsCameraStatusEl.textContent =
       snap.cameraStatus === 'active'
-        ? 'Camera on'
+        ? (snap.cameraTiming?.processingMs
+          ? `Camera on · ${Math.round(snap.cameraTiming.processingMs)}ms · ${snap.cameraTiming.rawHands ?? '—'} detected`
+          : 'Camera on')
         : snap.cameraStatus === 'loading'
           ? 'Starting camera…'
           : snap.cameraStatus === 'denied'
@@ -2293,7 +2295,12 @@ export class GameHUD {
     this.hudLayerEl.classList.toggle('ps-capture-view', cleanView);
     this.hudLayerEl.querySelector('#ps-rep-return')!.classList.toggle('hidden', !cleanView);
     if (this.pipVisible) {
-      this.pipStatusEl.textContent = snap.gestureLabel === 'Waiting for camera frames' ? 'TRACKING SLOW' : snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
+      this.pipStatusEl.textContent = snap.gestureLabel === 'Waiting for camera frames'
+        ? 'TRACKING SLOW' + (snap.cameraTiming?.processingMs ? ' · '+Math.round(snap.cameraTiming.processingMs)+'ms' : '')
+        : snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
+      this.pipStatusEl.title = snap.cameraTiming
+        ? `Local tracking: ${Math.round(snap.cameraTiming.processingMs)}ms processing · ${Math.round(snap.cameraTiming.cadenceMs)}ms frame gap · ${snap.cameraTiming.edge}px capture · detector saw ${snap.cameraTiming.rawHands ?? '—'} hands`
+        : '';
       this.pipHandsEl.textContent = `${snap.handsDetected} ${snap.handsDetected === 1 ? 'HAND' : 'HANDS'}`;
       this.pipGestureEl.textContent = snap.gestureLabel || 'IDLE';
     }

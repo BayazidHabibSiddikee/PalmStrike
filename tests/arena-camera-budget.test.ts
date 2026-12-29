@@ -66,3 +66,15 @@ test('all five combat maps retain authored meshes and restore all original mater
  }
  tex.dispose();
 });
+
+test('camera latency alone activates emergency graphics on Auto even at stable render cadence',()=>{
+ let ratio=1.25;
+ const renderer={getPixelRatio:()=>ratio,setPixelRatio:(v:number)=>ratio=v,shadowMap:{enabled:true,needsUpdate:false}};
+ const budget=new CameraFightBudget();
+ expect(budget.update(renderer,'auto',true,16,420)).toBe(true);
+ expect(budget.emergency).toBe(true);expect(ratio).toBe(.35);expect(renderer.shadowMap.enabled).toBe(false);
+ // No oscillating graphics with intermittent fast detections.
+ expect(budget.update(renderer,'auto',true,16,20)).toBe(true);expect(ratio).toBe(.35);
+ expect(budget.update(renderer,'cinematic',true,16,700)).toBe(false);
+ expect(budget.emergency).toBe(false);expect(ratio).toBe(1.25);expect(renderer.shadowMap.enabled).toBe(true);
+});

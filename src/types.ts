@@ -314,6 +314,7 @@ export interface CombatSnapshot {
   callout: string;
   calloutId: number;
   cameraStatus: CameraStatus;
+  cameraTiming?: { processingMs: number; cadenceMs: number; pressureMs: number; edge: number; rawHands: number | null };
   cameraReady: boolean;
   cameraWaiting: boolean;
   publicFighterStatus?: 'loading' | 'failed';
