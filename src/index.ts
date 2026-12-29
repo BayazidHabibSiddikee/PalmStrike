@@ -41,6 +41,7 @@ import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { usesSpellProjectile, spellColor, SPELL_APPEARANCE } from './game/spellArt.ts';
 import {TrackedFingertipFeedback} from './game/trackedFingertips.ts';
+import {canCastChi,chargeChi,spendChi,chiAuraRatio,type ChiDamage} from './game/chiCycle.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum, applyGraphicsBudget } from './game/renderer.ts';
 import { graphicsBudget, normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
@@ -203,9 +204,13 @@ class PalmStrikeScript extends xb.Script {
   // Combat state
   private playerHp = PLAYER_MAX_HP;
   private playerChi = 30;
+  private playerChiReserve=false;
+  private playerSpellDamage:ChiDamage=30;
   private enemyHp = 100;
   private enemyMaxHp = 100;
   private enemyChi = 25;
+  private enemyChiReserve=false;
+  private enemySpellDamage:ChiDamage=30;
   private roundNumber = 1;
   private playerRounds = 0;
   private enemyRounds = 0;
@@ -1228,7 +1233,7 @@ class PalmStrikeScript extends xb.Script {
               (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.orientationInputBlocked();
             if(!visible){this.trackedTips?.clear();return;}
             this.trackedTips??=new TrackedFingertipFeedback();
-            this.trackedTips.setCharge(this.playerChi>=MAX_CHI);
+            this.trackedTips.setCharge(canCastChi(this.playerChi,this.playerChiReserve));
             this.trackedTips.update(left,right);
           },
           (gSnap) => {
@@ -1263,7 +1268,7 @@ class PalmStrikeScript extends xb.Script {
         );
 
         engine.setSpecialAvailability(()=>this.phase===GamePhase.TITLE&&this.tutorialOpen ||
-          (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.settingsOpen&&this.localRoundCountdown<=0&&this.playerChi>=MAX_CHI && (this.mode==='server_arena'||this.playerMove===MoveType.NONE&&this.playerHitstunTimer<=0));
+          (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.settingsOpen&&this.localRoundCountdown<=0&&canCastChi(this.playerChi,this.playerChiReserve) && (this.mode==='server_arena'||this.playerMove===MoveType.NONE&&this.playerHitstunTimer<=0));
         engine.setSensitivity(this.save.sensitivity);
         engine.setCalibration(this.save.calibration);
         engine.setCalibrationOverlay(this.settingsOpen);
@@ -1326,7 +1331,7 @@ class PalmStrikeScript extends xb.Script {
       this.webcamProvider?.clear(); // preflight gestures never become match actions
       action();
     } else if (!this.pendingCameraAction && this.cameraPausePhase !== null &&
-        this.cameraUsable(this.mode !== 'online' && this.mode !== 'server_arena')) {
+        this.cameraUsable(true)) {
       this.phase = this.cameraPausePhase;
       this.cameraPausePhase = null;
       this.webcamProvider?.clear();
@@ -1335,7 +1340,7 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private requestCameraThen(action: () => void, allowNoHands = false): void {
+  private requestCameraThen(action: () => void, allowNoHands = true): void {
     if(this.landscapeGate && !this.landscapeGate.require(()=>this.requestCameraThen(action,allowNoHands)))return;
     if (this.cameraUsable(allowNoHands)) {
       if (STATIC_BETA && this.phase === GamePhase.TITLE && !this.publicFightersReady()) {
@@ -1686,6 +1691,7 @@ class PalmStrikeScript extends xb.Script {
   private resetRoundState(preserveAiRead = false): void {
     this.playerHp = PLAYER_MAX_HP;
     this.playerChi = this.phase === GamePhase.TRAINING ? 65 : 25;
+    this.playerChiReserve=false;this.playerSpellDamage=30;
     this.enemyMaxHp =
       (this.mode === 'versus' || this.mode === 'online')
         ? PLAYER_MAX_HP
@@ -1700,6 +1706,7 @@ class PalmStrikeScript extends xb.Script {
           );
     this.enemyHp = this.enemyMaxHp;
     this.enemyChi = 25;
+    this.enemyChiReserve=false;this.enemySpellDamage=30;
     this.playerGuard = 0;
     this.enemyGuard = 0;
     this.playerDamageFlash = 0;
@@ -1761,8 +1768,8 @@ class PalmStrikeScript extends xb.Script {
     if(this.authClient?.isConnected&&this.mode!=='server_arena'){this.hud.openServerLobby();return;}
     this.practiceInput.clear();
     this.manualPractice = manual && targetPhase === GamePhase.TRAINING && this.mode === 'solo';
-    if (!this.manualPractice && !this.cameraUsable(targetPhase === GamePhase.TRAINING)) {
-      this.requestCameraThen(() => this.startMatch(targetPhase), targetPhase === GamePhase.TRAINING);
+    if (!this.manualPractice && !this.cameraUsable(true)) {
+      this.requestCameraThen(() => this.startMatch(targetPhase), true);
       return;
     }
     this.applyStagedVrms();
@@ -2136,7 +2143,7 @@ class PalmStrikeScript extends xb.Script {
     if (this.mode !== 'daily' || !this.dailyPlan) return;
     const stage = this.dailyPlan.stages[this.dailyStageIdx];
     const expected = stage?.steps[this.dailyStepIdx];
-    if (expected?.move === MoveType.SPECIAL && this.playerChi < MAX_CHI) {
+    if (expected?.move === MoveType.SPECIAL && !canCastChi(this.playerChi,this.playerChiReserve)) {
       this.playerChi = MAX_CHI;
     }
   }
@@ -2205,7 +2212,7 @@ class PalmStrikeScript extends xb.Script {
     if (this.mode === 'daily') {
       this.prepareDailyChiForCurrentStep();
     }
-    if (move === MoveType.SPECIAL && this.playerChi < MAX_CHI) {
+    if (move === MoveType.SPECIAL && !canCastChi(this.playerChi,this.playerChiReserve)) {
       this.triggerCallout('CHARGE CHI FIRST');
       return;
     }
@@ -2223,9 +2230,15 @@ class PalmStrikeScript extends xb.Script {
     this.executePlayerMove(move);
   }
 
+  private spendEnemyChi():boolean{
+    const spent=spendChi(this.enemyChi,this.enemyChiReserve);if(!spent)return false;
+    this.enemyChi=spent.chi;this.enemyChiReserve=spent.reserve;this.enemySpellDamage=spent.damage;
+    return true;
+  }
+
   private queueP2Attack(move: MoveType): void {
     if ((this.mode !== 'versus' && this.mode !== 'online') || this.phase !== GamePhase.PLAYING || this.localRoundCountdown > 0) return;
-    if (move === MoveType.SPECIAL && this.enemyChi < MAX_CHI) return;
+    if (move === MoveType.SPECIAL && !canCastChi(this.enemyChi,this.enemyChiReserve)) return;
     if (this.enemyHitstunTimer > 0 || this.enemyMove !== MoveType.NONE) return;
 
     const data = MOVE_DATA[move];
@@ -2257,7 +2270,7 @@ class PalmStrikeScript extends xb.Script {
       this.enemyFinisherReady = false;
     }
     if (move === MoveType.SPECIAL) {
-      this.enemyChi = 0;
+      if(!this.spendEnemyChi())return;
       this.sound.playSpecial();
       this.camZoomBoost = Math.max(this.camZoomBoost, 6.5);
       this.particles.spawnRing(this._scratchA.copy(this.enemyPos).setY(1.2), 0xff6f4a, 5.2);
@@ -2267,7 +2280,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private executePlayerMove(move: MoveType): void {
-    if(move===MoveType.SPECIAL&&this.playerChi<MAX_CHI){this.triggerCallout('CHARGE CHI FIRST');return;}
+    if(move===MoveType.SPECIAL&&!canCastChi(this.playerChi,this.playerChiReserve)){this.triggerCallout('CHARGE CHI FIRST');return;}
     if (this.mode === 'online' && this.net.role === 'host' && this.net.isConnected) {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
     }
@@ -2325,9 +2338,11 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (move === MoveType.SPECIAL) {
-      this.playerChi = 0;
-      this.playerRig.setChiAura(0); // remove charge the instant casting consumes it
-      this.trackedTips?.setCharge(false);
+      const spent=spendChi(this.playerChi,this.playerChiReserve);
+      if(!spent)return;
+      this.playerChi=spent.chi;this.playerChiReserve=spent.reserve;this.playerSpellDamage=spent.damage;
+      this.playerRig.setChiAura(chiAuraRatio(this.playerChi,this.playerChiReserve));
+      this.trackedTips?.setCharge(spent.reserve);
       for(const side of ['left','right'] as const){
         this.particles.spawnBurst(this.playerRig.getGloveWorldPosition(side,new THREE.Vector3()),0xb8ecff,18,3.1,.66);
       }
@@ -2518,7 +2533,7 @@ class PalmStrikeScript extends xb.Script {
 
     if (ability.archetype === 'chi_vampire') {
       this.playerHp = Math.min(PLAYER_MAX_HP, this.playerHp + 16);
-      this.playerChi = Math.min(MAX_CHI, this.playerChi + 22);
+      this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,22);
       this.spawnWorldPopup(
         this._scratchB.copy(this.playerPos).setY(1.65),
         '+16 HP',
@@ -2608,8 +2623,9 @@ class PalmStrikeScript extends xb.Script {
       const left=this.playerRig.getGloveWorldPosition('left',new THREE.Vector3()).addScaledVector(forward,.22);
       const right=this.playerRig.getGloveWorldPosition('right',new THREE.Vector3()).addScaledVector(forward,.22);
       const missTarget=inRange?undefined:this.playerPos.clone().setY(1.24).addScaledVector(forward,data.range*pack.rangeMult);
+      const damage=this.playerSpellDamage;
       this.packVfx.launchTwinChi('p1',left,right,dark,hitPos=>{
-        if(inRange)this.resolvePlayerStrikeImpact(move,isFinisher,hitPos,branch);
+        if(inRange)this.resolvePlayerStrikeImpact(move,isFinisher,hitPos,branch,damage);
       },missTarget);
       this.forceNextCombatDraw=true;
       if(!inRange)this.triggerCallout('MAGIC · OUT OF RANGE');
@@ -2638,6 +2654,7 @@ class PalmStrikeScript extends xb.Script {
     isFinisher: boolean,
     impactOverride?: THREE.Vector3,
     branch: FinisherBranchId = 'none',
+    spellDamage?:ChiDamage,
   ): void {
     if (strikeMove === MoveType.NONE || (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING)) return;
     const data = MOVE_DATA[strikeMove];
@@ -2650,7 +2667,7 @@ class PalmStrikeScript extends xb.Script {
 
     // P2 dodge slip invulnerability
     if (this.mode === 'versus' && this.p2DodgeTimer > 0) {
-      this.enemyChi = Math.min(MAX_CHI, this.enemyChi + 14);
+      this.enemyChi = chargeChi(this.enemyChi,this.enemyChiReserve,14);
       this.p1CounterVulnTimer = 0.75;
       this.sound.playDodge(0.3);
       this.spawnWorldPopup(impactPos, 'SLIP!', 'slip', '+14 CHI');
@@ -2679,7 +2696,7 @@ class PalmStrikeScript extends xb.Script {
     if (this.mode === 'versus' && enemyBlocking && this.p2ParryTimer > 0 && strikeMove !== MoveType.SPECIAL) {
       this.p2ParryTimer = 0;
       this.p2ParryAnimTimer = 0.32;
-      this.enemyChi = Math.min(MAX_CHI, this.enemyChi + 22);
+      this.enemyChi = chargeChi(this.enemyChi,this.enemyChiReserve,22);
       this.p1CounterVulnTimer = 0.85;
       this.playerHitstunTimer = 0.45;
       this.playerMove = MoveType.NONE;
@@ -2710,7 +2727,7 @@ class PalmStrikeScript extends xb.Script {
         this.p1FinisherWindowTimer = 0;
       }
       const red = this.mode === 'versus' ? (isStrongBlock ? 0.86 : 0.7) : this.ai.getDefenseReduction();
-      const chip = Math.max(1, Math.round(data.damage * (1 - red) * 0.6));
+      const chip = Math.max(1, Math.round((spellDamage??data.damage) * (1 - red) * 0.6));
       this.enemyGuard = Math.min(MAX_GUARD, this.enemyGuard + (strikeMove === MoveType.HEAVY_STRIKE ? 34 : 16));
       if (this.enemyGuard >= MAX_GUARD) {
         this.enemyGuard = 0;
@@ -2739,7 +2756,7 @@ class PalmStrikeScript extends xb.Script {
         return;
       }
       this.enemyHp = Math.max(this.phase === GamePhase.TRAINING ? 10 : 0, this.enemyHp - chip);
-      this.playerChi = Math.min(MAX_CHI, this.playerChi + 5 * style.chiGainMult);
+      if(strikeMove!==MoveType.SPECIAL)this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,5 * style.chiGainMult);
       const blockPan =
         strikeMove === MoveType.LEFT_PUNCH
           ? -0.25
@@ -2769,7 +2786,7 @@ class PalmStrikeScript extends xb.Script {
 
     this.markTraining('hit');
     const statBoost = this.getPlayerStatMultipliers();
-    let dmg = data.damage * style.damageMult * statBoost.dmgMult * pack.damageMult;
+    let dmg = spellDamage??data.damage * style.damageMult * statBoost.dmgMult * pack.damageMult;
     const isCrit = this.enemyCounterVulnTimer > 0;
     const activeBranch: FinisherBranchId = isFinisher ? (branch !== 'none' ? branch : 'solar') : 'none';
     const branchLabel =
@@ -2792,7 +2809,7 @@ class PalmStrikeScript extends xb.Script {
     if (isFinisher) {
       if (activeBranch === 'tempest') {
         dmg *= 1.65;
-        this.playerChi = Math.min(MAX_CHI, this.playerChi + 26);
+        this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,26);
         this.playerHp = Math.min(PLAYER_MAX_HP, this.playerHp + 8);
         this.spawnWorldPopup(
           this._scratchB.copy(this.playerPos).setY(1.75),
@@ -2827,11 +2844,11 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (isCrit) {
-      dmg *= 1.35;
+      if(!spellDamage)dmg *= 1.35;
       this.enemyCounterVulnTimer = 0;
     }
     if (guardBroken || (isFinisher && activeBranch === 'seismic')) {
-      if (guardBroken) dmg *= 1.18;
+      if (guardBroken&&!spellDamage) dmg *= 1.18;
       this.sound.playGuardBreak();
       this.triggerCallout(isFinisher ? `${branchLabel}! CRUSH!` : 'GUARD BREAK!');
       this.enemyAnimState = 'guard_break';
@@ -2878,14 +2895,11 @@ class PalmStrikeScript extends xb.Script {
     this.comboTimer = COMBO_WINDOW_SEC;
     this.score += Math.round(roundDmg * (10 + this.comboCount * 4));
     const chiBeforeHit=this.playerChi;
-    this.playerChi = Math.min(
-      MAX_CHI,
-      this.playerChi + data.chiGain * style.chiGainMult * statBoost.chiMult * pack.chiGainMult,
-    );
+    this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,data.chiGain * style.chiGainMult * statBoost.chiMult * pack.chiGainMult);
 
-    this.trackedTips?.setCharge(this.playerChi>=MAX_CHI);
+    this.trackedTips?.setCharge(canCastChi(this.playerChi,this.playerChiReserve));
     if(this.phase===GamePhase.TRAINING&&this.playerChi>chiBeforeHit){
-      this.triggerCallout(this.playerChi>=MAX_CHI?'CHI FULL · MAGIC READY':`HIT · +${Math.round(this.playerChi-chiBeforeHit)} CHI`);
+      this.triggerCallout(canCastChi(this.playerChi,this.playerChiReserve)?'CHI FULL · MAGIC READY':`HIT · +${Math.round(this.playerChi-chiBeforeHit)} CHI`);
     }
     this.hitstopTimer = isFinisher ? 0.075 : data.hitstop;
     this.shakeIntensity = Math.max(
@@ -3005,7 +3019,7 @@ class PalmStrikeScript extends xb.Script {
     }
   }
 
-  private resolveEnemyAttack(move: MoveType, isP2Finisher = false, spellImpact?: THREE.Vector3): void {
+  private resolveEnemyAttack(move: MoveType, isP2Finisher = false, spellImpact?: THREE.Vector3,spellDamage?:ChiDamage): void {
     if (this.mode === 'online' && this.net.role === 'guest') return;
     if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TRAINING) return;
     const dist = this.playerPos.distanceTo(this.enemyPos);
@@ -3016,7 +3030,8 @@ class PalmStrikeScript extends xb.Script {
       const origin=this.enemyRig.getGloveWorldPosition(move===MoveType.LEFT_PUNCH?'left':'right',new THREE.Vector3());
       const dark=this.arenaId===ArenaId.DARK_ARENA;
       if(move===MoveType.SPECIAL){
-        this.packVfx.launchTwinChi('p2',this.enemyRig.getGloveWorldPosition('left',new THREE.Vector3()),origin,dark,pos=>this.resolveEnemyAttack(move,isP2Finisher,pos));
+        const damage=this.enemySpellDamage;
+        this.packVfx.launchTwinChi('p2',this.enemyRig.getGloveWorldPosition('left',new THREE.Vector3()),origin,dark,pos=>this.resolveEnemyAttack(move,isP2Finisher,pos,damage));
         return;
       }
       this.packVfx.launchProjectile({owner:'p2',origin,spell:move,dark,colorHex:spellColor(move,dark),
@@ -3036,7 +3051,7 @@ class PalmStrikeScript extends xb.Script {
 
     // P1 Dodge Slip invulnerability window
     if (this.p1DodgeTimer > 0) {
-      this.playerChi = Math.min(MAX_CHI, this.playerChi + 14 * style.chiGainMult);
+      this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,14 * style.chiGainMult);
       this.enemyCounterVulnTimer = 0.8;
       this.sound.playDodge(-0.3);
       this.camZoomBoost = Math.max(this.camZoomBoost, 3.8);
@@ -3064,7 +3079,7 @@ class PalmStrikeScript extends xb.Script {
       this.p1ParryTimer = 0;
       this.p1ParryAnimTimer = 0.34;
       this.hitsBlocked++;
-      this.playerChi = Math.min(MAX_CHI, this.playerChi + 22 * style.chiGainMult);
+      this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,22 * style.chiGainMult);
       this.enemyCounterVulnTimer = 0.9;
       this.enemyHitstunTimer = 0.6;
       this.enemyMove = MoveType.NONE;
@@ -3099,7 +3114,7 @@ class PalmStrikeScript extends xb.Script {
       const statBoost = this.getPlayerStatMultipliers();
       const baseRed = Math.min(0.92, style.guardReduction + statBoost.guardBonus);
       const red = isStrong ? Math.min(0.95, baseRed + 0.14) : baseRed;
-      const chip = Math.max(0, Math.round(data.damage * (1 - red) * 0.5));
+      const chip = Math.max(0, Math.round((spellDamage??data.damage) * (1 - red) * 0.5));
       const postureAdd = (move === MoveType.HEAVY_STRIKE ? 32 : 14) * statBoost.guardPostureResist;
       this.playerGuard = Math.min(MAX_GUARD, this.playerGuard + postureAdd);
       if (this.playerGuard >= MAX_GUARD && this.phase === GamePhase.PLAYING) {
@@ -3125,10 +3140,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerHp = Math.max(1, this.playerHp - chip);
       }
       this.hitsBlocked++;
-      this.playerChi = Math.min(
-        MAX_CHI,
-        this.playerChi + (isStrong ? 14 : 9) * style.chiGainMult * statBoost.chiMult,
-      );
+      this.playerChi = chargeChi(this.playerChi,this.playerChiReserve,(isStrong ? 14 : 9) * style.chiGainMult * statBoost.chiMult);
       this.sound.playBlock(isStrong, 0);
       this.cinematicImpact('block', impactPos);
       this.particles.spawnBurst(impactPos, isStrong ? 0xf7dc9b : 0x5fb8ff, 14, 3.6, 0.9);
@@ -3151,11 +3163,11 @@ class PalmStrikeScript extends xb.Script {
 
     const diffMult = this.mode === 'versus' ? 1.0 : DIFFICULTIES[this.difficulty].aiDamageMult;
     const arenaScale = this.mode === 'versus' ? 1.0 : 0.8 + ARENAS[this.arenaId].difficulty * 0.14;
-    let dmg = this.phase === GamePhase.TRAINING ? 0 : Math.round(data.damage * arenaScale * diffMult);
-    if (isP2Finisher) dmg = Math.round(dmg * FINISHER_DAMAGE_MULT);
+    let dmg = this.phase === GamePhase.TRAINING ? 0 : spellDamage??Math.round(data.damage * arenaScale * diffMult);
+    if (isP2Finisher&&!spellDamage) dmg = Math.round(dmg * FINISHER_DAMAGE_MULT);
     const isCrit = this.p1CounterVulnTimer > 0;
     if (isCrit) {
-      dmg = Math.round(dmg * 1.3);
+      if(!spellDamage)dmg = Math.round(dmg * 1.3);
       this.p1CounterVulnTimer = 0;
     }
 
@@ -3169,7 +3181,7 @@ class PalmStrikeScript extends xb.Script {
     this.comboCount = 0;
     this.enemyComboCount++;
     this.enemyComboTimer = COMBO_WINDOW_SEC;
-    this.enemyChi = Math.min(MAX_CHI, this.enemyChi + data.chiGain);
+    this.enemyChi = chargeChi(this.enemyChi,this.enemyChiReserve,data.chiGain);
     this.hitstopTimer = data.hitstop * 0.85;
     this.shakeIntensity = Math.max(this.shakeIntensity, data.shake * 1.15);
     this.playerDamageFlash = Math.min(0.88, Math.max(this.playerDamageFlash, dmg / 30 + 0.25));
@@ -3432,7 +3444,7 @@ class PalmStrikeScript extends xb.Script {
     if (!clock) return;
     this.net.send({
       type:'state_sync', ...clock,
-      p1Hp:this.playerHp,p2Hp:this.enemyHp,p1Chi:this.playerChi,p2Chi:this.enemyChi,
+      p1Hp:this.playerHp,p2Hp:this.enemyHp,p1Chi:this.playerChi,p2Chi:this.enemyChi,p1ChiReserve:this.playerChiReserve,p2ChiReserve:this.enemyChiReserve,
       p1Guard:this.playerGuard,p2Guard:this.enemyGuard,p1Rounds:this.playerRounds,p2Rounds:this.enemyRounds,
       roundTimer:this.roundTimer,p1Pos:[this.playerPos.x,this.playerPos.y,this.playerPos.z],
       p2Pos:[this.enemyPos.x,this.enemyPos.y,this.enemyPos.z],
@@ -3455,7 +3467,7 @@ class PalmStrikeScript extends xb.Script {
     }
     if (msg.type === 'bout_ready') {
       if (!bout.acceptReady(peerId,msg)) return;
-      if (!this.cameraUsable() || this.mode !== 'online' || this.landscapeGate?.needsLandscape) {
+      if (!this.cameraUsable(true) || this.mode !== 'online' || this.landscapeGate?.needsLandscape) {
         this.cancelPeerBout(true);
         return;
       }
@@ -3508,6 +3520,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerHp = msg.p2Hp;
       this.enemyChi = msg.p1Chi;
       this.playerChi = msg.p2Chi;
+      this.enemyChiReserve=msg.p1ChiReserve===true;this.playerChiReserve=msg.p2ChiReserve===true;
       this.enemyGuard = msg.p1Guard;
       this.playerGuard = msg.p2Guard;
       this.enemyRounds = msg.p1Rounds;
@@ -3620,7 +3633,7 @@ class PalmStrikeScript extends xb.Script {
         this.practiceInput.clear();
         this.mode = 'server_arena';
         const spectating = srv.selfTeam === 'spectator';
-        this.phase = spectating || this.cameraUsable() ? GamePhase.PLAYING : GamePhase.PAUSED;
+        this.phase = spectating || this.cameraUsable(true) ? GamePhase.PLAYING : GamePhase.PAUSED;
         this.cameraPausePhase = this.phase === GamePhase.PAUSED ? GamePhase.PLAYING : null;
         this.roundNumber = srv.roundNumber;
         this.playerRounds = 0;
@@ -3660,11 +3673,11 @@ class PalmStrikeScript extends xb.Script {
             rig.root.rotation.y = f.yaw;
             rig.root.visible = !f.ko;
             rig.setMoveState('idle', 0, 0);
-            rig.setChiAura(f.chi / MAX_CHI);
+            rig.setChiAura(chiAuraRatio(f.chi,f.chiReserve===true));
           }
           if (f.id === srv.selfId) {
             this.playerHp = f.hp;
-            this.playerChi = f.chi;
+            this.playerChi = f.chi;this.playerChiReserve=f.chiReserve===true;
             this.playerGuard = f.guard;
           }
         }
@@ -3673,7 +3686,7 @@ class PalmStrikeScript extends xb.Script {
         if (opponent) {
           this.enemyHp = opponent.hp;
           this.enemyMaxHp = opponent.maxHp;
-          this.enemyChi = opponent.chi;
+          this.enemyChi = opponent.chi;this.enemyChiReserve=opponent.chiReserve===true;
           this.enemyGuard = opponent.guard;
           this.enemyPos.set(opponent.x,0,opponent.z);
         }
@@ -3890,7 +3903,7 @@ class PalmStrikeScript extends xb.Script {
                 ? 'block'
                 : 'idle';
       rig.setMoveState(anim, f.moveProgress || 0, 0);
-      rig.setChiAura(f.chi / MAX_CHI);
+      rig.setChiAura(chiAuraRatio(f.chi,f.chiReserve===true));
       rig.update(dt);
       if(!f.ko&&!f.hitstun&&usesSpellProjectile(f.move,pack.projectileMode)&&f.moveProgress<=.36){
         this.packVfx.showCastSigil(f.move,rig.getGloveWorldPosition(f.move===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),f.moveProgress,this.arenaId===ArenaId.DARK_ARENA);
@@ -3926,7 +3939,7 @@ class PalmStrikeScript extends xb.Script {
       );
       this.playerRig.root.visible = !selfFighter.ko;
       this.playerHp = selfFighter.hp;
-      this.playerChi = selfFighter.chi;
+      this.playerChi = selfFighter.chi;this.playerChiReserve=selfFighter.chiReserve===true;
       this.playerGuard = selfFighter.guard;
       const selfAnim: FighterAnimState = selfFighter.ko
         ? 'ko'
@@ -3942,7 +3955,7 @@ class PalmStrikeScript extends xb.Script {
                   ? 'walk'
                   : 'idle';
       this.playerRig.setMoveState(selfAnim, selfFighter.moveProgress || 0, Math.hypot(input.moveX, input.moveZ));
-      this.playerRig.setChiAura(selfFighter.chi / MAX_CHI);
+      this.playerRig.setChiAura(chiAuraRatio(selfFighter.chi,selfFighter.chiReserve===true));
       this.playerRig.update(dt);
       if(!selfFighter.ko&&!selfFighter.hitstun&&usesSpellProjectile(selfFighter.move,pack.projectileMode)&&selfFighter.moveProgress<=.36){
         this.packVfx.showCastSigil(selfFighter.move,this.playerRig.getGloveWorldPosition(selfFighter.move===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),selfFighter.moveProgress,this.arenaId===ArenaId.DARK_ARENA);
@@ -3954,7 +3967,7 @@ class PalmStrikeScript extends xb.Script {
     if (focusOpponent) {
       this.enemyHp = focusOpponent.hp;
       this.enemyMaxHp = focusOpponent.maxHp;
-      this.enemyChi = focusOpponent.chi;
+      this.enemyChi = focusOpponent.chi;this.enemyChiReserve=focusOpponent.chiReserve===true;
       this.enemyGuard = focusOpponent.guard;
       this.enemyPos.set(focusOpponent.x, 0, focusOpponent.z);
     }
@@ -4544,7 +4557,7 @@ class PalmStrikeScript extends xb.Script {
         this.p2MoveSpd = 0;
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd);
-      this.enemyRig.setChiAura(this.enemyChi / MAX_CHI);
+      this.enemyRig.setChiAura(chiAuraRatio(this.enemyChi,this.enemyChiReserve));
     } else if (STATIC_BETA && this.phase === GamePhase.TRAINING && !this.manualPractice) {
       this.enemyTelegraphKind = 'none';
       this.lastEnemyAiState = AIState.IDLE;
@@ -4563,6 +4576,7 @@ class PalmStrikeScript extends xb.Script {
         this.phase === GamePhase.TRAINING || this.mode === 'daily',
         diffCfg.aiSpeedMult,
         diffCfg.aiAggression,
+        canCastChi(this.enemyChi,this.enemyChiReserve),
       );
 
       if (decision.bossPhase2Triggered) {
@@ -4601,7 +4615,7 @@ class PalmStrikeScript extends xb.Script {
       if (decision.triggerTelegraphAudio) {
         this.sound.playTelegraph();
       }
-      if (decision.executeAttack) {
+      if (decision.executeAttack&&(decision.executeAttack!==MoveType.SPECIAL||this.spendEnemyChi())) {
         this.sound.playWhoosh(0.82);
         this.resolveEnemyAttack(decision.executeAttack, false);
       }
@@ -4635,7 +4649,7 @@ class PalmStrikeScript extends xb.Script {
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd);
 
       this.lastEnemyAiState = decision.state;
-      this.enemyRig.setChiAura(this.ai.getPhase() === 2 ? 1.0 : 0.0);
+      this.enemyRig.setChiAura(chiAuraRatio(this.enemyChi,this.enemyChiReserve));
     }
 
     // Maintain crisp sparring separation
@@ -4654,7 +4668,7 @@ class PalmStrikeScript extends xb.Script {
     this.playerRig.root.lookAt(this.enemyPos.x, 0, this.enemyPos.z);
     this.enemyRig.root.lookAt(this.playerPos.x, 0, this.playerPos.z);
 
-    this.playerRig.setChiAura(this.playerChi / MAX_CHI);
+    this.playerRig.setChiAura(chiAuraRatio(this.playerChi,this.playerChiReserve));
 
     this.playerRig.getHeadWorldPosition(this._headTargetA);
     this.enemyRig.getHeadWorldPosition(this._headTargetB);
@@ -4710,6 +4724,7 @@ class PalmStrikeScript extends xb.Script {
           hp: this.playerHp,
           maxHp: PLAYER_MAX_HP,
           chi: this.playerChi,
+          chiReserve:this.playerChiReserve,
           guard: this.playerGuard,
           anim: this.p1AnimState,
           animP: this.p1AnimP,
@@ -4724,6 +4739,7 @@ class PalmStrikeScript extends xb.Script {
           hp: this.enemyHp,
           maxHp: this.enemyMaxHp,
           chi: this.enemyChi,
+          chiReserve:this.enemyChiReserve,
           guard: this.enemyGuard,
           anim: this.p2AnimState,
           animP: this.p2AnimP,
@@ -5111,11 +5127,11 @@ class PalmStrikeScript extends xb.Script {
     this.enemyRig.root.rotation.y = frame.p2.yaw;
 
     this.playerRig.setMoveState(frame.p1.anim, frame.p1.animP, frame.p1.speed, timeSec, replayFootworkAt(this.activeReplay,index,timeSec,'p1',frame.p1.yaw));
-    this.playerRig.setChiAura(frame.p1.chi / MAX_CHI);
+    this.playerRig.setChiAura(frame.p1.chiReserve?1:frame.p1.chi/MAX_CHI);
     if (frame.p1.hitFlash && !suppressEvents) this.playerRig.triggerHitFlash(1.0);
 
     this.enemyRig.setMoveState(frame.p2.anim, frame.p2.animP, frame.p2.speed, timeSec, replayFootworkAt(this.activeReplay,index,timeSec,'p2',frame.p2.yaw));
-    this.enemyRig.setChiAura(frame.bossPhase2 ? 1.0 : frame.p2.chi / MAX_CHI);
+    this.enemyRig.setChiAura(frame.p2.chiReserve?1:frame.p2.chi/MAX_CHI);
     this.packVfx.syncReplaySpells(frame.spells,this.playerPos,this.enemyPos);
     if (frame.p2.hitFlash && !suppressEvents) this.enemyRig.triggerHitFlash(1.0);
 
@@ -5441,9 +5457,11 @@ class PalmStrikeScript extends xb.Script {
       playerHp: isRep ? this.replayP1Hp : this.playerHp,
       playerMaxHp: isRep ? this.replayP1MaxHp : PLAYER_MAX_HP,
       playerChi: isRep ? this.replayP1Chi : this.playerChi,
+      playerChiReserve:!isRep&&this.playerChiReserve,
       enemyHp: isRep ? this.replayP2Hp : this.enemyHp,
       enemyMaxHp: isRep ? this.replayP2MaxHp : this.enemyMaxHp,
       enemyChi: isRep ? this.replayP2Chi : this.enemyChi,
+      enemyChiReserve:!isRep&&this.enemyChiReserve,
       enemyAiState: this.lastEnemyAiState,
       enemyPhase: isRep ? (this.replayBossPhase2 ? 2 : 1) : this.ai.getPhase(),
       enemyTelegraphKind: isRep ? 'none' : this.enemyTelegraphKind,

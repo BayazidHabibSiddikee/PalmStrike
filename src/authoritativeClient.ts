@@ -19,6 +19,7 @@ export interface AuthFighterState {
   hp: number;
   maxHp: number;
   chi: number;
+  chiReserve?:boolean;
   guard: number;
   move: MoveType;
   moveProgress: number;

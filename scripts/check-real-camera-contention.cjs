@@ -28,7 +28,7 @@ try{
          const scale=f.mode==='punch'?(t<.35?.7+t*.9:t<.6?1.015:1.015-(t-.6)*.7875):.85;
          const w=im.width*240/im.height*scale,h=240*scale;
          const offset=f.mode==='punch'?(t<.35?-32+t/.35*64:t<.6?32:32-(t-.6)/.4*64):0;
-         c.drawImage(im,160-w/2+offset,120-h/2,w,h);
+         c.drawImage(im,160-w/2+offset,(f.mode==='release'?185:120)-h/2,w,h);
        }
      };
      draw();setInterval(draw,33);return stream;
@@ -46,11 +46,15 @@ try{
  await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent==='CHI 100%',null,{timeout:45000}).catch(()=>{});
  let a=await read();console.log('actual rendering',JSON.stringify(a));
  await page.evaluate(()=>{window.realFixture.data=[];window.realFixture.mode='pair';});
- await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent==='CHI 0%',null,{timeout:20000}).catch(()=>{});
+ await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent?.startsWith('CHI 50%'),null,{timeout:20000}).catch(()=>{});
  // Let the actual orbs finish travelling and apply their one hit.
  await page.waitForTimeout(1400);
- let b=await read();console.log('actual rendering raised fists',JSON.stringify(b));
+ let b=await read();console.log('actual rendering first cast',JSON.stringify(b));
+ await page.evaluate(()=>{window.realFixture.mode='release';window.realFixture.data=[];});await page.waitForTimeout(2000);
+ await page.evaluate(()=>{window.realFixture.mode='pair';window.realFixture.data=[];});
+ await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent==='CHI 0%',null,{timeout:20000}).catch(()=>{});await page.waitForTimeout(1400);
+ let second=await read();console.log('actual rendering second cast',JSON.stringify(second));
  await page.evaluate(()=>{window.realFixture.mode='punch';window.realFixture.data=[];});await page.waitForFunction(()=>{const text=document.querySelector('#ps-compact-chi-label')?.textContent;return text&&text!=='CHI 0%'&&text!=='CHI 100%';},null,{timeout:20000}).catch(()=>{});
  let c=await read();console.log('actual rendering repeated punch',JSON.stringify(c));
- if(process.env.PALMSTRIKE_CAMERA_REPORT)fs.writeFileSync(process.env.PALMSTRIKE_CAMERA_REPORT,JSON.stringify({a,b,c},null,2));
+ if(process.env.PALMSTRIKE_CAMERA_REPORT)fs.writeFileSync(process.env.PALMSTRIKE_CAMERA_REPORT,JSON.stringify({a,b,second,c},null,2));
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

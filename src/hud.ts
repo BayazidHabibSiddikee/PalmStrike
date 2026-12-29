@@ -2283,7 +2283,7 @@ export class GameHUD {
       const practice = this.titleEl.querySelector<HTMLButtonElement>('#ps-camera-practice')!;
       practice.disabled = waiting;
       practice.textContent = waiting && this.staticEntryPractice ? 'Preparing…' : 'Practice';
-      label.textContent = waiting ? (camActive ? 'Waiting for hands…' : 'Starting camera…') : 'Enter Arena';
+      label.textContent = waiting ? (camActive ? 'Preparing match…' : 'Starting camera…') : 'Enter Arena';
       if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
       if (waiting && snap.publicFighterStatus === 'loading') label.textContent = 'Loading fighters…';
       if (waiting && this.staticEntryPractice) label.textContent = 'Enter Arena';
@@ -2293,13 +2293,13 @@ export class GameHUD {
         this.titleCamBtn.textContent = 'Retry setup';
       }
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
-      help.textContent = snap.publicFighterStatus === 'failed' ? 'Fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both detailed fighters locally. Keep your hands visible, or cancel setup.' : camActive && snap.cameraTiming && snap.cameraTiming.pressureMs>=400 ? 'Camera connected but tracking is slow. Close other camera apps or try Smooth in Settings.' : cameraStartupHelp(snap);
+      help.textContent = snap.publicFighterStatus === 'failed' ? 'Fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both fighters locally. No gesture required to enter.' : camActive && snap.cameraTiming && snap.cameraTiming.pressureMs>=400 ? 'Camera connected but tracking is slow. Close other camera apps or try Smooth in Settings.' : cameraStartupHelp(snap);
     }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
     const slowTracking=camActive&&snap.cameraTiming&&snap.cameraTiming.pressureMs>=400;
     const cameraMessage = STATIC_BETA&&isTitle&&snap.cameraWaiting&&slowTracking
       ? 'Camera connected · tracking slow ('+Math.round(snap.cameraTiming!.pressureMs)+'ms)'
-      : STATIC_BETA&&isTitle&&this.staticEntryPractice&&snap.cameraWaiting&&camActive&&snap.publicFighterStatus!=='loading'
+      : STATIC_BETA&&isTitle&&snap.cameraWaiting&&camActive&&snap.publicFighterStatus!=='loading'
       ? 'Checking fresh camera frames…' : cameraReadinessMessage(snap);
     if (cameraReadyEl.textContent !== cameraMessage) cameraReadyEl.textContent = cameraMessage;
     cameraReadyEl.dataset.ready = String(snap.cameraReady);
@@ -2467,9 +2467,9 @@ export class GameHUD {
     this.pHpTrailEl.style.width = `${pPct}%`;
 
     this.pChiFillEl.style.width = `${Math.min(100, snap.playerChi)}%`;
-    this.pChiFillEl.classList.toggle('ready', snap.playerChi >= 100);
+    this.pChiFillEl.classList.toggle('ready', snap.playerChi >= 100||snap.playerChiReserve===true);
     const compactChi=this.hudLayerEl.querySelector('#ps-compact-chi-label');
-    const chiLabel=`CHI ${Math.round(Math.min(100,Math.max(0,snap.playerChi)))}%`;
+    const chiLabel=`CHI ${Math.round(Math.min(100,Math.max(0,snap.playerChi)))}%${snap.playerChiReserve?' · 1 CAST':''}`;
     if(compactChi&&compactChi.textContent!==chiLabel)compactChi.textContent=chiLabel;
     this.pGuardFillEl.style.width = `${Math.min(100, snap.playerGuard)}%`;
     this.eGuardFillEl.style.width = `${Math.min(100, snap.enemyGuard)}%`;
@@ -2527,10 +2527,11 @@ export class GameHUD {
 
     const isServer = snap.mode === 'server_arena' && !!snap.serverRoom;
     const isVersus = snap.mode === 'versus' || snap.mode === 'online' || isServer;
-    this.eChiTrackEl.classList.toggle('hidden', !isVersus);
-    if (isVersus) {
+    const showEnemyChi=isVersus||snap.phase===GamePhase.PLAYING;
+    this.eChiTrackEl.classList.toggle('hidden', !showEnemyChi);
+    if (showEnemyChi) {
       this.eChiFillEl.style.width = `${Math.min(100, snap.enemyChi)}%`;
-      this.eChiFillEl.classList.toggle('ready', snap.enemyChi >= 100);
+      this.eChiFillEl.classList.toggle('ready', snap.enemyChi >= 100||snap.enemyChiReserve===true);
     }
 
     const renderPips = (el: HTMLElement, won: number, total: number) => {

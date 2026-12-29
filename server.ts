@@ -48,6 +48,8 @@ interface ServerFighter {
   hp: number;
   maxHp: number;
   chi: number;
+  chiReserve?:boolean;
+  spellDamage?:30|15;
   guard: number;
   move: string;
   moveTimer: number;
@@ -93,7 +95,7 @@ interface ClientConn {
 }
 
 interface RoomSpell {
-  id:number; move:string; ownerId:string; targetId:string; x:number; z:number; age:number; ownerDeaths:number; targetDeaths:number;
+  id:number; move:string; ownerId:string; targetId:string; x:number; z:number; age:number; ownerDeaths:number; targetDeaths:number; damage?:30|15;
 }
 
 interface ArenaRoom {
@@ -215,7 +217,7 @@ function expireHeldInput(f: ServerFighter, now: number): void {
 function resetFighterForFight(f: ServerFighter): void {
   f.hp = 100;
   f.maxHp = 100;
-  f.chi = 30;
+  f.chi = 30;f.chiReserve=false;f.spellDamage=30;
   f.guard = 0;
   f.move = 'none';
   f.moveTimer = 0;
@@ -298,7 +300,7 @@ function broadcastRoom(room: ArenaRoom): void {
       yaw: Number(f.yaw.toFixed(3)),
       hp: Math.round(f.hp),
       maxHp: f.maxHp,
-      chi: Math.round(f.chi),
+      chi: Math.round(f.chi),chiReserve:f.chiReserve===true,
       guard: Math.round(f.guard),
       move: f.move,
       moveProgress: f.moveDur > 0 ? Number(Math.min(1, f.moveTimer / f.moveDur).toFixed(2)) : 0,
@@ -385,7 +387,7 @@ function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
           f.ko = false;
           f.hp = f.maxHp;
           f.guard = 0;
-          f.chi = Math.min(100, f.chi + 20);
+          gainFighterChi(f,20);
           f.x = (Math.random() - 0.5) * 0.8;
           f.z = f.team === 'red' ? 0.9 : f.team === 'blue' ? -0.9 : 0;
         }
@@ -548,6 +550,14 @@ function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
   if(room.phase!=="fighting"||room.roundTransitionTimer>0)room.spells.length=0;
 }
 
+function canCastFighterChi(f:ServerFighter):boolean{return f.chi>=100||f.chiReserve===true&&f.chi===50;}
+function spendFighterChi(f:ServerFighter):boolean{
+  if(!canCastFighterChi(f))return false;
+  const second=f.chiReserve===true;
+  f.chi=second?0:50;f.chiReserve=!second;f.spellDamage=second?15:30;return true;
+}
+function gainFighterChi(f:ServerFighter,amount:number):void{f.chi=f.chiReserve===true?50:Math.min(100,f.chi+amount);}
+
 function spellSpeed(move:string):number {
   return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
 }
@@ -567,7 +577,7 @@ function castRoomSpell(room:ArenaRoom, attacker:ServerFighter, pack:PackTuning):
   for (const {target} of targets) {
     if (room.spells.length >= MAX_ROOM_SPELLS) break;
     room.spells.push({id:room.nextSpellId++,move,ownerId:attacker.id,targetId:target.id,
-      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths});
+      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths,...(move==="special"?{damage:attacker.spellDamage??30}:{})});
   }
 }
 function advanceRoomSpells(room:ArenaRoom,dt:number,pack:PackTuning):void {
@@ -586,7 +596,7 @@ function advanceRoomSpells(room:ArenaRoom,dt:number,pack:PackTuning):void {
     s.age+=dt;if(s.age>=SPELL_LIFETIME)continue;
     const dx=target.x-s.x,dz=target.z-s.z,d=Math.hypot(dx,dz);
     const step=spellSpeed(s.move)*dt;
-    if(d<=.42+step){resolveAuthoritativeHit(room,owner,pack,target,s.move);continue;}
+    if(d<=.42+step){resolveAuthoritativeHit(room,owner,pack,target,s.move,s.damage);continue;}
     s.x+=dx/d*step;s.z+=dz/d*step;surviving.push(s);
   }
   room.spells=room.roundTransitionTimer>0?[]:surviving;
@@ -597,6 +607,7 @@ function resolveAuthoritativeHit(
   pack: PackTuning,
   onlyTarget?: ServerFighter,
   spellMove?: string,
+  spellDamage?:30|15,
 ): void {
   const move = spellMove ?? attacker.move;
   const spec = MOVE_SPECS[move];
@@ -619,7 +630,7 @@ function resolveAuthoritativeHit(
     }
 
     if (target.dodgeTimer > 0) {
-      target.chi = Math.min(100, target.chi + 14);
+      gainFighterChi(target,14);
       pushEvent(room, {
         kind: 'slip',
         x: target.x,
@@ -635,7 +646,7 @@ function resolveAuthoritativeHit(
     const blocking = target.blocking || target.strongGuard;
     if (blocking && target.parryTimer > 0 && move !== 'special') {
       target.parryTimer = 0;
-      target.chi = Math.min(100, target.chi + 22);
+      gainFighterChi(target,22);
       attacker.hitstunTimer = 0.5;
       attacker.move = 'none';
       pushEvent(room, {
@@ -652,7 +663,7 @@ function resolveAuthoritativeHit(
 
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
-      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
+      const chip = Math.max(1, Math.round((move==="special"?(spellDamage??attacker.spellDamage??30):spec.dmg*pack.dmg)*(target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (move === 'heavy_strike' ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
@@ -670,7 +681,7 @@ function resolveAuthoritativeHit(
         });
       } else {
         target.hp = Math.max(1, target.hp - chip);
-        attacker.chi = Math.min(100, attacker.chi + 5 * pack.chi);
+        if(move!=="special")gainFighterChi(attacker,5 * pack.chi);
         pushEvent(room, {
           kind: 'block',
           x: target.x,
@@ -684,11 +695,11 @@ function resolveAuthoritativeHit(
       continue;
     }
 
-    const dmg = Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1.0));
+    const dmg = move==='special'?(spellDamage??attacker.spellDamage??30):Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1.0));
     target.hp = Math.max(0, target.hp - dmg);
     target.hitstunTimer = guardBroken ? 0.52 : 0.24;
     target.move = 'none';
-    attacker.chi = Math.min(100, attacker.chi + spec.chi * pack.chi);
+    gainFighterChi(attacker,spec.chi * pack.chi);
 
     if (dist > 0.05) {
       const pushDist = move === 'special' ? 0.65 : 0.28;
@@ -1089,8 +1100,7 @@ async function main(): Promise<void> {
         ) {
           const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
           if (!spec) return;
-          if (action === 'special' && f.chi < 100) return;
-          if (action === 'special') f.chi = 0;
+          if(action==='special'&&!spendFighterChi(f))return;
           const pack = PACK_TUNING[room.gamePack] ?? PACK_TUNING.hand_combat;
           f.move = action;
           f.moveTimer = 0;

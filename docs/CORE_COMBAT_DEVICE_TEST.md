@@ -98,3 +98,22 @@ actual gesture start rather than the capped physics movement step. This
 prevents a 0.35s punch taking several seconds merely because graphics
 updates are sparse, while preserving hitstop, one-hit resolution, and
 unchanged online tick semantics. No attack advances before its input event.
+
+## Two-cast Chi and hands-free match entry
+A completed charge arms two casts. A clean hit from the first takes exactly
+30 HP and leaves one reserved cast (50% Chi). A clean hit from the second
+takes exactly 15 HP and leaves 0%. Hits do not refill Chi while the reserved
+cast remains; after spending it, ordinary landed attacks recharge the next
+cycle. Misses/blocks still consume the cast and normal defenses remain.
+The two orbs are one damage event. Both local fighters, including normal AI
+opponents, and the authoritative Node/Worker room source follow the same
+cycle. Room spells capture damage at launch, not at arrival.
+
+Camera permission, detector initialization, a fresh frame (which may contain
+zero hands), and the existing fighter loading/countdown remain required for
+public play. Displaying a hand or a gesture is no longer an entry requirement.
+Camera-only Practice remains a stationary target; opponents in actual matches
+can charge and cast their own Chi.
+
+The static device-test preview updates local gameplay only, not the deployed
+multiplayer room server.

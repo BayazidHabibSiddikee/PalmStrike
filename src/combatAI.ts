@@ -109,6 +109,7 @@ export class CombatAI {
     isTrainingMode: boolean,
     speedMult = 1.0,
     aggressionMult = 1.0,
+    chiReady=false,
   ): AIDecision {
     this.stateTimer += dt;
     this.patternDecayTimer += dt;
@@ -181,14 +182,13 @@ export class CombatAI {
           this.currentMove = MoveType.NONE;
         } else if (
           !isTrainingMode &&
-          this.difficulty >= 3 &&
-          this.bossSpecialCooldown <= 0 &&
-          Math.random() < (this.phase === 2 ? 0.55 : 0.25)
+          chiReady &&
+          this.bossSpecialCooldown <= 0
         ) {
           this.state = AIState.SPECIAL;
           this.currentMove = MoveType.SPECIAL;
           this.stateDuration = 0.85;
-          this.bossSpecialCooldown = this.phase === 2 ? 6.5 : 10.0;
+          this.bossSpecialCooldown = 2.4;
           triggerTelegraphAudio = true;
         } else if (
           this.recentAttacks >= 2.2 &&

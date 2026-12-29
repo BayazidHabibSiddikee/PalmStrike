@@ -41,16 +41,16 @@ test('actual game readiness gate postpones entry, clears queued gestures, and ke
   Object.assign(s,{cameraStatus:'off',cameraReadiness:new CameraReadiness(),cameraDisposed:false,phase:GamePhase.TITLE,
     pendingCameraAction:null,cameraPausePhase:null,webcamProvider:{clear:()=>guardsCleared++},
     toggleCamera:()=>{starts++;s.cameraStatus='loading';},pushHud:()=>{},triggerCallout:()=>{},sound:{setAmbianceIntensity:()=>{}}});
-  s.requestCameraThen(()=>actions++);
+  s.requestCameraThen(()=>actions++,false);
   expect(starts).toBe(1);expect(actions).toBe(0);
   s.cameraStatus='active';s.runCameraReadyAction();expect(actions).toBe(0);
   for(now of [100,145]){s.cameraReadiness.observe(1,now);s.runCameraReadyAction();}
   expect(actions).toBe(0);
   now=190;s.cameraReadiness.observe(2,now);s.runCameraReadyAction();s.runCameraReadyAction();
   expect(actions).toBe(1);expect(guardsCleared).toBe(1);expect(s.pendingCameraAction).toBeNull();
-  s.cameraReadiness.reset();s.requestCameraThen(()=>actions++,true);
+  s.cameraReadiness.reset();s.requestCameraThen(()=>actions++);
   expect(actions).toBe(2);expect(starts).toBe(1);
-  s.requestCameraThen(()=>actions++);
+  s.requestCameraThen(()=>actions++,false);
   s.pendingCameraAction=null; // lobby dismissed before hands appeared
   for(now of [300,345,390])s.cameraReadiness.observe(2,now);
   s.runCameraReadyAction();expect(actions).toBe(2);
@@ -68,8 +68,9 @@ test('public camera readiness waits for both pinned fighters before entering',as
   const s:any=new GateMethods();
   Object.assign(s,{cameraStatus:'active',cameraReadiness:new CameraReadiness(),cameraDisposed:false,phase:GamePhase.TITLE,
     pendingCameraAction:null,cameraPausePhase:null,webcamProvider:{clear:()=>{}},
-    publicFightersReady:()=>ready,preparePublicFighters:()=>loads++,pushHud:()=>{},triggerCallout:()=>{},sound:{setAmbianceIntensity:()=>{}}});
-  for(now of [100,145,190])s.cameraReadiness.observe(2,now);
+    gesture:{hasFreshObservation:()=>true,isDataRecovering:()=>false},publicFightersReady:()=>ready,preparePublicFighters:()=>loads++,pushHud:()=>{},triggerCallout:()=>{},sound:{setAmbianceIntensity:()=>{}}});
+  // Empty fresh frames are sufficient to enter; no hand gesture is needed.
+  s.cameraReadiness.observe(0,now);
   s.requestCameraThen(()=>actions++);
   expect(loads).toBe(1);expect(actions).toBe(0);expect(s.pendingCameraAction).not.toBeNull();
   ready=true;s.runCameraReadyAction();s.runCameraReadyAction();

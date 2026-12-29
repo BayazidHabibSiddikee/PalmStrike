@@ -296,9 +296,11 @@ export interface CombatSnapshot {
   playerHp: number;
   playerMaxHp: number;
   playerChi: number;
+  playerChiReserve?:boolean;
   enemyHp: number;
   enemyMaxHp: number;
   enemyChi: number;
+  enemyChiReserve?:boolean;
   enemyAiState: AIState;
   enemyPhase: number;
   enemyTelegraphKind: 'none' | 'normal' | 'heavy' | 'special';

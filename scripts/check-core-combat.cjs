@@ -12,11 +12,11 @@ async function run(){
   const page=await browser.newPage({viewport:{width:480,height:270},deviceScaleFactor:1,isMobile:true,hasTouch:true});page.setDefaultTimeout(90000);
   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   await page.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort('blockedbyclient'));
-  await page.addInitScript(()=>{
+  await page.addInitScript(({skipRaster,duelOnly})=>{
    localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true}));
-   const f=window.combatFixture={mode:'idle',poses:[],count:0,glow:false,glowCount:0,glowSamples:0,skipRaster:false};
+   const f=window.combatFixture={mode:duelOnly?'empty':'idle',poses:[],count:0,glow:false,glowCount:0,glowSamples:0,skipRaster};
    // Optional software-GL test mode only: preserve model animation, combat, and DOM,
-   // but bypass expensive raster draws after the real arena and rig load.
+   // but bypass expensive software raster draws; asset loading still runs.
    for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
      if(!proto)continue;
      for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
@@ -42,6 +42,7 @@ async function run(){
      data.bitmap.close();f.count++;
      let hands=[hand(.30,'Right','neutral')];
      const step=f.count%10;
+     if(f.mode==='empty')hands=[];
      if(f.mode==='jab')hands=[hand(step<5?.22:.46,'Right')];
      if(f.mode==='cross')hands=[hand(step<5?.78:.54,'Left')];
      if(f.mode==='kick')hands=[hand(.30,'Right','v')];
@@ -51,7 +52,7 @@ async function run(){
     }
     terminate(){this.closed=true;}
    };
-  });
+  },{skipRaster:process.env.PALMSTRIKE_TEST_SKIP_RASTER==='1',duelOnly:process.env.PALMSTRIKE_TEST_DUEL_ENTRY_ONLY==='1'});
   await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
   const chunk=fs.readdirSync('dist-static-beta/assets').find(n=>/^vrmAvatar-.*\.js$/.test(n));
@@ -74,6 +75,15 @@ async function run(){
   },chunk);
   const gchunk=fs.readdirSync('dist-static-beta/assets').find(n=>/^gestureEngine-.*\.js$/.test(n));
   await page.evaluate(async name=>{const {GestureEngine}=await import('/assets/'+name);const original=GestureEngine.prototype.applyReading;if(typeof original==='function')GestureEngine.prototype.applyReading=function(...args){const r=original.apply(this,args);const s=this.getSnapshot();const f=window.combatFixture;f.latest={move:s.move,label:s.label,left:s.leftPose,right:s.rightPose,lp:s.leftPower,rp:s.rightPower,detected:s.handsDetected};if(s.move!=='none'){f.edges??=[];if(f.edges.length>40)f.edges.shift();f.edges.push(s.move);}return r;};},gchunk);
+  if(process.env.PALMSTRIKE_TEST_DUEL_ENTRY_ONLY==='1'){
+    await page.locator('#ps-start-duel').tap();
+    await page.locator('.ps-simple-title').waitFor({state:'hidden'});
+    await page.locator('.ps-hud-top').waitFor();
+    assert.equal(await page.evaluate(()=>window.combatFixture.latest?.detected),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: actual Enter Arena accepted fresh empty camera frames without showing hands.');
+    return;
+  }
   await page.locator('#ps-camera-practice').tap();
   await page.locator('.ps-simple-title').waitFor({state:'hidden'});
   await page.waitForFunction(()=>window.combatFixture.glowSamples>0);
@@ -107,6 +117,10 @@ async function run(){
   const firstCast=await move('cast','special');
   if(firstCast.before>55)assert.equal(firstCast.before-await hp(),30,'two orbs must deal one special hit (30 HP)');
   assert.ok(await page.evaluate(()=>window.combatFixture.twinOrbsSeen>0),'visible twin-orb scene nodes must appear in ordinary Practice');
+  assert.equal(await chi(),50);
+  await page.waitForFunction(()=>window.combatFixture.glow&&window.combatFixture.glowCount===10);
+  const secondCast=await move('cast','special');
+  if(secondCast.before>40)assert.equal(secondCast.before-await hp(),15,'second charge deals exactly 15 HP once');
   assert.equal(await chi(),0);
   await page.waitForFunction(()=>!window.combatFixture.glow&&window.combatFixture.glowCount===0);
   await move('jab','left_punch');assert.ok(await chi()>0);
@@ -116,11 +130,12 @@ async function run(){
   assert.equal(await chi(),100);
   await page.waitForFunction(()=>window.combatFixture.glow&&window.combatFixture.glowCount===10);
   await page.evaluate(()=>{window.combatFixture.twinOrbsSeen=0;});
+  await move('cast','special');assert.equal(await chi(),50);
   await move('cast','special');assert.equal(await chi(),0);
   assert.ok(await page.evaluate(()=>window.combatFixture.twinOrbsSeen>0),'recharged cast renders the twin orbs again');
   await page.waitForFunction(()=>!window.combatFixture.glow&&window.combatFixture.glowCount===0);
   assert.deepEqual(errors,[]);
-  console.log('PASS: actual HP changed for punches, V-kick and cast; Chi recharged, ten avatar fingertip lights appeared and cleared after cast.');
+  console.log('PASS: actual HP changed for punches, kick, 30/15 casts; Chi reached 50/0, recharged, and fingertip lights cleared after the second cast.');
  }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

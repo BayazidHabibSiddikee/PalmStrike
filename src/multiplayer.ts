@@ -46,7 +46,9 @@ export interface NetStateSyncMsg extends BoutClock {
   p1Hp: number;
   p2Hp: number;
   p1Chi: number;
+  p1ChiReserve?:boolean;
   p2Chi: number;
+  p2ChiReserve?:boolean;
   p1Guard: number;
   p2Guard: number;
   p1Rounds: number;

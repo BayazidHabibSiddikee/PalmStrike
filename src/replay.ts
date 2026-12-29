@@ -59,6 +59,7 @@ export interface ReplayFighterFrame {
   hp: number;
   maxHp: number;
   chi: number;
+  chiReserve?:boolean;
   guard: number;
   anim: FighterAnimState;
   animP: number;
@@ -273,6 +274,7 @@ export class ReplayRecorder {
         hp: Math.round(frame.p1.hp),
         maxHp: Math.round(frame.p1.maxHp),
         chi: Math.round(frame.p1.chi),
+        chiReserve:frame.p1.chiReserve||undefined,
         guard: Math.round(frame.p1.guard),
         anim: frame.p1.anim,
         animP: roundNum(frame.p1.animP, 3),
@@ -287,6 +289,7 @@ export class ReplayRecorder {
         hp: Math.round(frame.p2.hp),
         maxHp: Math.round(frame.p2.maxHp),
         chi: Math.round(frame.p2.chi),
+        chiReserve:frame.p2.chiReserve||undefined,
         guard: Math.round(frame.p2.guard),
         anim: frame.p2.anim,
         animP: roundNum(frame.p2.animP, 3),
@@ -603,6 +606,7 @@ export function sampleReplayAt(
       hp: fa.hp + (fb.hp - fa.hp) * alpha,
       maxHp: fb.maxHp,
       chi: fa.chi + (fb.chi - fa.chi) * alpha,
+      chiReserve:alpha<.5?fa.chiReserve:fb.chiReserve,
       guard: fa.guard + (fb.guard - fa.guard) * alpha,
       anim: alpha < 0.5 ? fa.anim : fb.anim,
       animP: sameAnim

@@ -7,10 +7,10 @@ import {CombatParticles} from '../src/particles.ts';
 
 const workerText=await Bun.file(new URL('../cloudflare/worker.js',import.meta.url)).text();
 const W=new Function(workerText.slice(workerText.indexOf('const CODE_CHARS'),workerText.indexOf('export class RoomHub'))+
-  ';return {makeRoom,makeFighter,stepRoom,castRoomSpell,advanceRoomSpells,serializeRoom,restoreRoom,PACK_TUNING};')();
+  ';return {makeRoom,makeFighter,stepRoom,castRoomSpell,advanceRoomSpells,serializeRoom,restoreRoom,PACK_TUNING,spendFighterChi,gainFighterChi};')();
 const serverText=await Bun.file(new URL('../server.ts',import.meta.url)).text();
 const serverJs=new Bun.Transpiler({loader:'ts'}).transformSync(serverText.slice(serverText.indexOf('interface PackTuning'),serverText.indexOf('async function main(')));
-const S=new Function(serverJs+';return {stepRoom,castRoomSpell,advanceRoomSpells,PACK_TUNING};')();
+const S=new Function(serverJs+';return {stepRoom,castRoomSpell,advanceRoomSpells,PACK_TUNING,spendFighterChi,gainFighterChi};')();
 function room(mode='1v1'){
   const r=W.makeRoom('MAGIC1',mode,'sorcery_clash','a');
   const a=W.makeFighter({id:'a',name:'A',styleId:'boxing'},mode==='royale'?'ffa':'red');
@@ -212,4 +212,25 @@ test('short-range launch survives its first draw and an out-of-range cast stops 
   expect(callbacks).toBe(1);
   expect(fx.captureSpellFrames()).toBeUndefined();
   fx.dispose();particles.dispose();
+});
+
+test('both room implementations spend two reserves and capture 30/15 damage independently through flight and storage',()=>{
+ for(const impl of [W,S]){
+  const {r,a,b}=room();
+  a.chi=100;
+  expect(impl.spendFighterChi(a)).toBeTrue();expect(a.chi).toBe(50);expect(a.chiReserve).toBeTrue();
+  impl.gainFighterChi(a,200);expect(a.chi).toBe(50);
+  fire(r,a,'special',impl);
+  expect(r.spells[0].damage).toBe(30);
+  // Spend the second before the first projectile lands; each retains damage.
+  expect(impl.spendFighterChi(a)).toBeTrue();expect(a.chi).toBe(0);
+  fire(r,a,'special',impl);
+  expect(r.spells.map((s:any)=>s.damage)).toEqual([30,15]);
+  expect(W.restoreRoom(W.serializeRoom(r)).spells.map((s:any)=>s.damage)).toEqual([30,15]);
+  expect(impl.spendFighterChi(a)).toBeFalse();
+  advance(r,.6,impl);
+  expect(b.hp).toBe(55);
+  expect(r.events.filter((e:any)=>e.kind==='hit').map((e:any)=>e.text)).toEqual(['-30','-15']);
+  impl.gainFighterChi(a,100);expect(impl.spendFighterChi(a)).toBeTrue();expect(a.spellDamage).toBe(30);
+ }
 });

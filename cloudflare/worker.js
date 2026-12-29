@@ -293,7 +293,7 @@ function neutralStoredFighter(fighter) {
 function resetFighter(fighter) {
   fighter.hp = 100;
   fighter.maxHp = 100;
-  fighter.chi = 30;
+  fighter.chi = 30;fighter.chiReserve=false;fighter.spellDamage=30;
   fighter.guard = 0;
   fighter.move = "none";
   fighter.moveTimer = 0;
@@ -429,7 +429,7 @@ function broadcastRoom(room) {
       yaw: Number(fighter.yaw.toFixed(3)),
       hp: Math.round(fighter.hp),
       maxHp: fighter.maxHp,
-      chi: Math.round(fighter.chi),
+      chi: Math.round(fighter.chi),chiReserve:fighter.chiReserve===true,
       guard: Math.round(fighter.guard),
       move: fighter.move,
       moveProgress: fighter.moveDur > 0 ? Number(Math.min(1, fighter.moveTimer / fighter.moveDur).toFixed(2)) : 0,
@@ -450,6 +450,14 @@ function broadcastRoom(room) {
     }
   }
 }
+function canCastFighterChi(f){return f.chi>=100||f.chiReserve===true&&f.chi===50;}
+function spendFighterChi(f){
+  if(!canCastFighterChi(f))return false;
+  const second=f.chiReserve===true;
+  f.chi=second?0:50;f.chiReserve=!second;f.spellDamage=second?15:30;return true;
+}
+function gainFighterChi(f,amount){f.chi=f.chiReserve===true?50:Math.min(100,f.chi+amount);}
+
 function spellSpeed(move) {
   return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
 }
@@ -462,7 +470,7 @@ function restoreSpells(values, radius) {
     [s.x, s.z, s.age].every(Number.isFinite) && Math.hypot(s.x,s.z) <= radius + .01 &&
     s.age >= 0 && s.age < SPELL_LIFETIME && Number.isInteger(s.ownerDeaths) && Number.isInteger(s.targetDeaths))
     .filter(s=>{if(seen.has(s.id))return false;seen.add(s.id);return true;}).map(s => ({id:s.id,move:s.move,ownerId:s.ownerId,targetId:s.targetId,
-      x:s.x,z:s.z,age:s.age,ownerDeaths:s.ownerDeaths,targetDeaths:s.targetDeaths}));
+      x:s.x,z:s.z,age:s.age,ownerDeaths:s.ownerDeaths,targetDeaths:s.targetDeaths, ...(s.move==="special"?{damage:s.damage===15?15:30}:{})}));
 }
 function castRoomSpell(room, attacker, pack) {
   const move = attacker.move, spec = MOVE_SPECS[move];
@@ -480,7 +488,7 @@ function castRoomSpell(room, attacker, pack) {
   for (const {target} of targets) {
     if (room.spells.length >= MAX_ROOM_SPELLS) break;
     room.spells.push({id:room.nextSpellId++,move,ownerId:attacker.id,targetId:target.id,
-      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths});
+      x:attacker.x,z:attacker.z,age:0,ownerDeaths:attacker.deaths,targetDeaths:target.deaths,...(move==="special"?{damage:attacker.spellDamage??30}:{})});
   }
 }
 function advanceRoomSpells(room,dt,pack) {
@@ -499,12 +507,12 @@ function advanceRoomSpells(room,dt,pack) {
     s.age+=dt;if(s.age>=SPELL_LIFETIME)continue;
     const dx=target.x-s.x,dz=target.z-s.z,d=Math.hypot(dx,dz);
     const step=spellSpeed(s.move)*dt;
-    if(d<=.42+step){resolveHit(room,owner,pack,target,s.move);continue;}
+    if(d<=.42+step){resolveHit(room,owner,pack,target,s.move,s.damage);continue;}
     s.x+=dx/d*step;s.z+=dz/d*step;surviving.push(s);
   }
   room.spells=room.roundTransitionTimer>0?[]:surviving;
 }
-function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
+function resolveHit(room, attacker, pack, onlyTarget, spellMove,spellDamage) {
   const move = spellMove ?? attacker.move;
   const spec = MOVE_SPECS[move];
   if (!spec || spec.dmg <= 0) return;
@@ -521,14 +529,14 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
       if (dot < 0.25 && move !== "special") continue;
     }
     if (target.dodgeTimer > 0) {
-      target.chi = Math.min(100, target.chi + 14);
+      gainFighterChi(target,14);
       pushEvent(room, { kind: "slip", x: target.x, z: target.z, text: "SLIP!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       continue;
     }
     const blocking = target.blocking || target.strongGuard;
     if (blocking && target.parryTimer > 0 && move !== "special") {
       target.parryTimer = 0;
-      target.chi = Math.min(100, target.chi + 22);
+      gainFighterChi(target,22);
       attacker.hitstunTimer = 0.5;
       attacker.move = "none";
       pushEvent(room, { kind: "parry", x: target.x, z: target.z, text: "PARRY!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
@@ -536,7 +544,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
     }
     const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
     if (blocking && !guardBroken) {
-      const chip = Math.max(1, Math.round(spec.dmg * pack.dmg * (target.strongGuard ? 0.14 : 0.28)));
+      const chip = Math.max(1, Math.round((move==="special"?(spellDamage??attacker.spellDamage??30):spec.dmg*pack.dmg)*(target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (move === "heavy_strike" ? 35 : 18));
       if (target.guard >= 100) {
         target.guard = 0;
@@ -546,16 +554,16 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove) {
         pushEvent(room, { kind: "break", x: target.x, z: target.z, text: "CRUSH!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       } else {
         target.hp = Math.max(1, target.hp - chip);
-        attacker.chi = Math.min(100, attacker.chi + 5 * pack.chi);
+        if(move!=="special")gainFighterChi(attacker,5 * pack.chi);
         pushEvent(room, { kind: "block", x: target.x, z: target.z, text: "-" + chip, targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       }
       continue;
     }
-    const damage = Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1));
+    const damage = move==="special"?(spellDamage??attacker.spellDamage??30):Math.round(spec.dmg * pack.dmg * (guardBroken ? 1.18 : 1));
     target.hp = Math.max(0, target.hp - damage);
     target.hitstunTimer = guardBroken ? 0.52 : 0.24;
     target.move = "none";
-    attacker.chi = Math.min(100, attacker.chi + spec.chi * pack.chi);
+    gainFighterChi(attacker,spec.chi * pack.chi);
     if (distance > 0.05) {
       const push = move === "special" ? 0.65 : 0.28;
       target.vx += (dx / distance) * push * KNOCKBACK_DECAY;
@@ -632,7 +640,7 @@ function stepRoom(room, dt, now = Date.now()) {
           fighter.ko = false;
           fighter.hp = fighter.maxHp;
           fighter.guard = 0;
-          fighter.chi = Math.min(100, fighter.chi + 20);
+          gainFighterChi(fighter,20);
           fighter.x = (Math.random() - 0.5) * 0.8;
           fighter.z = fighter.team === "red" ? 0.9 : fighter.team === "blue" ? -0.9 : 0;
         }
@@ -1524,8 +1532,7 @@ export class RoomHub extends DurableObject {
         action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
         const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
         if (!spec) return;
-        if (action === "special" && fighter.chi < 100) return;
-        if (action === "special") fighter.chi = 0;
+        if(action==="special"&&!spendFighterChi(fighter))return;
         const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
         fighter.move = action;
         fighter.moveTimer = 0;

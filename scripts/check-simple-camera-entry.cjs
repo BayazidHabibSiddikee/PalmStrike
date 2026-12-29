@@ -151,15 +151,14 @@ async function check(){
     await page.evaluate(()=>window.cameraFixture.releaseVideo());
     console.log('Verified permission, granted-component, and first-frame progress states independently.');
   }
-  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames|Camera connected · tracking slow)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
-  assert.equal(await enter.isDisabled(),true);
-  assert.ok(await preview.isVisible());
-  assert.equal(await title.isVisible(),true);
-  console.log('Retry opened actual hand tracking with a visible local skeleton preview.');
+  // The camera is real, but the fixture still returns empty observations.
+  // Enter without asking or waiting for hands, then show hands in the match.
   await page.setViewportSize({width:480,height:270});
   const preflightDraws=await page.evaluate(()=>window.cameraFixture.draws);
-  await page.evaluate(()=>{window.cameraFixture.show=true;});
   await title.waitFor({state:'hidden',timeout:90000});
+  assert.equal(await page.evaluate(()=>window.cameraFixture.show),false);
+  console.log('Entered the arena without showing any hands.');
+  await page.evaluate(()=>{window.cameraFixture.show=true;});
   await page.locator('.ps-hud-top').waitFor({timeout:90000});
   assert.equal(await page.locator('#ps-pip-card').isVisible(),true);
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),2);
