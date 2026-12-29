@@ -76,8 +76,8 @@ export interface CameraQualityRenderer {
   shadowMap:{enabled:boolean;needsUpdate:boolean};
 }
 
-/** Smooth prioritizes camera throughput. Auto enters only after sustained
- * slow frames and stays stable for the fight; Cinematic always opts out. */
+/** Prioritize tracking by removing optional shading/shadows, never by
+ * making the entire image blurry. Cinematic always opts out. */
 export class CameraFightBudget {
   private slowFrames=0;
   private saved:{renderer:CameraQualityRenderer;ratio:number;shadows:boolean}|null=null;
@@ -97,12 +97,12 @@ export class CameraFightBudget {
     }
     if(!this.saved){
       this.saved={renderer,ratio:renderer.getPixelRatio(),shadows:renderer.shadowMap.enabled};
-      renderer.setPixelRatio(Math.min(this.saved.ratio,.60));
+      // Keep the user's selected actual pixel ratio. The .60/.35 overrides
+      // blurred the whole scene even on a device that rendered it fine.
       renderer.shadowMap.enabled=false;
     }
     if(!this.severe && (frameMs>=160 || trackingMs>=350)){
       this.severe=true;
-      renderer.setPixelRatio(Math.min(this.saved.ratio,.35));
     }
     return true;
   }

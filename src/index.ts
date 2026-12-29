@@ -3966,6 +3966,10 @@ class PalmStrikeScript extends xb.Script {
         !(this.mode==='server_arena'&&this.authClient?.getSnapshot().selfTeam==='spectator')&&
         (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING||this.phase===GamePhase.ROUND_TRANSITION);
       this.arena?.setCameraBudget(this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000,this.gesture?.getTiming?.().pressureMs??0));
+      const simplify = this.cameraFightBudget.emergency;
+      this.playerRig.setCameraPriority(simplify);
+      this.enemyRig.setCameraPriority(simplify);
+      for(const rig of this.remoteRigs.values())rig.setCameraPriority(simplify);
     }
   }
 

@@ -59,7 +59,8 @@ test('real FighterRig borrows one remote-duel avatar and restores it without dis
   const group=new THREE.Group(), bones=new Map<string,THREE.Object3D>();
   for(const name of ['leftHand','rightHand','hips']){const b=new THREE.Object3D();group.add(b);bones.set(name,b);}
   let disposed=0;
-  const avatar={group,info:{name:'Space Suit'},getBoneNode:(n:string)=>bones.get(n),dispose:()=>disposed++} as unknown as VrmAvatarController;
+  const outlineModes:boolean[]=[];
+  const avatar={group,info:{name:'Space Suit'},getBoneNode:(n:string)=>bones.get(n),setCameraPriority:(active:boolean)=>outlineModes.push(active),dispose:()=>disposed++} as unknown as VrmAvatarController;
   owner.attachVrm(avatar);
   const borrow=new DuelAvatarBorrow<VrmAvatarController>();
   expect(borrow.transfer(owner,remote1,avatar)).toBe(true);expect(group.parent).toBe(remote1.root);
@@ -68,6 +69,7 @@ test('real FighterRig borrows one remote-duel avatar and restores it without dis
   expect(borrow.transfer(owner,remote2,avatar)).toBe(true);expect(group.parent).toBe(remote2.root);
   expect(remote1.getVrmInfo()).toBeNull();expect(disposed).toBe(0);
   borrow.release();borrow.release();expect(group.parent).toBe(owner.root);expect(remote2.getVrmInfo()).toBeNull();
+  expect(outlineModes).toEqual([false,false,false,false]);
   remote1.dispose();remote2.dispose();expect(disposed).toBe(0);
   owner.dispose();expect(disposed).toBe(1);texture.dispose();
 });

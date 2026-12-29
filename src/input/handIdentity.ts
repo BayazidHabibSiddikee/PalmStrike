@@ -3,8 +3,8 @@ import type { HandReading } from './handWorkerProtocol.ts';
 
 export type HandSide = 'Left' | 'Right';
 const SIDES = ['Left', 'Right'] as const;
-const MEMORY_MS = 300;
-export const MAX_CONTINUOUS_HAND_FRAME_MS = 260;
+const MEMORY_MS = 400;
+export const MAX_CONTINUOUS_HAND_FRAME_MS = 400;
 const PALM_INDICES = [0, 5, 9, 13, 17] as const;
 
 export interface PalmCenter { x: number; y: number; z: number; scale: number }
@@ -98,8 +98,14 @@ export class HandIdentityTracker {
       const prior = this.tracks.get(side);
       const distance = distanceTo(candidate, side);
       const age = prior ? now - prior.at : Infinity;
+      // A fast legitimate jab can travel farther than .23 of the frame.
+      // Relax only with an unambiguous, matching detector label, consecutive
+      // visible frames, and no competing duplicate label; never on reacquire.
+      const corroborated = candidate.preferred === side && candidate.score >= .8 &&
+        candidates.filter(h=>h.preferred===side).length===1 && !ambiguous;
+      const maxDistance = corroborated ? .40 : .23;
       const continuous = !!prior && prior.frame === frame - 1 &&
-        age <= MAX_CONTINUOUS_HAND_FRAME_MS && distance !== undefined && distance < 0.23 && !ambiguous;
+        age <= MAX_CONTINUOUS_HAND_FRAME_MS && distance !== undefined && distance < maxDistance && !ambiguous;
       const dt = Math.max(0.025, age / 1000);
       const clamp = (v: number) => Math.max(-2.5, Math.min(2.5, v));
       const vx = continuous && prior ? clamp((candidate.palm.x - prior.palm.x) / dt) : 0;

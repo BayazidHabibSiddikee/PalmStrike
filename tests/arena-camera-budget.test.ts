@@ -6,12 +6,12 @@ import {buildArenaEnvironment} from '../src/arenas.ts';
 import {FIGHT_ARENAS} from '../src/constants.ts';
 import type {ProceduralTextureSet} from '../src/textures.ts';
 
-test('Smooth lowers pixel and shadow work; Cinematic restores exact original budget',()=>{
+test('Smooth preserves selected pixel ratio and reduces shadow work; Cinematic restores exact original budget',()=>{
  let ratio=.85;
  const renderer={getPixelRatio:()=>ratio,setPixelRatio:(v:number)=>ratio=v,shadowMap:{enabled:true,needsUpdate:false}};
  const budget=new CameraFightBudget();
  expect(budget.update(renderer,'smooth',true,16)).toBe(true);
- expect(ratio).toBe(.6);expect(renderer.shadowMap.enabled).toBe(false);
+ expect(ratio).toBe(.85);expect(renderer.shadowMap.enabled).toBe(false);
  expect(budget.update(renderer,'cinematic',true,200)).toBe(false);
  expect(ratio).toBe(.85);expect(renderer.shadowMap.enabled).toBe(true);expect(renderer.shadowMap.needsUpdate).toBe(true);
  for(let i=0;i<3;i++)expect(budget.update(renderer,'auto',true,70)).toBe(false);
@@ -72,9 +72,21 @@ test('camera latency alone activates emergency graphics on Auto even at stable r
  const renderer={getPixelRatio:()=>ratio,setPixelRatio:(v:number)=>ratio=v,shadowMap:{enabled:true,needsUpdate:false}};
  const budget=new CameraFightBudget();
  expect(budget.update(renderer,'auto',true,16,420)).toBe(true);
- expect(budget.emergency).toBe(true);expect(ratio).toBe(.35);expect(renderer.shadowMap.enabled).toBe(false);
+ expect(budget.emergency).toBe(true);expect(ratio).toBe(1.25);expect(renderer.shadowMap.enabled).toBe(false);
  // No oscillating graphics with intermittent fast detections.
- expect(budget.update(renderer,'auto',true,16,20)).toBe(true);expect(ratio).toBe(.35);
+ expect(budget.update(renderer,'auto',true,16,20)).toBe(true);expect(ratio).toBe(1.25);
  expect(budget.update(renderer,'cinematic',true,16,700)).toBe(false);
  expect(budget.emergency).toBe(false);expect(ratio).toBe(1.25);expect(renderer.shadowMap.enabled).toBe(true);
+});
+
+test('emergency camera quality preserves raster resolution and only hides tagged extra outlines',async()=>{
+ const {VrmOutlineBudget}=await import('../src/game/vrmOutlineBudget.ts');
+ const root=new THREE.Group(), g=new THREE.BoxGeometry(1,1,1);
+ const base=new THREE.MeshStandardMaterial(),outline=new THREE.MeshStandardMaterial(),hidden=new THREE.MeshStandardMaterial();
+ Object.assign(outline,{isMToonMaterial:true,isOutline:true});Object.assign(hidden,{isMToonMaterial:true,isOutline:true,visible:false});
+ root.add(new THREE.Mesh(g,[base,outline]),new THREE.Mesh(g,[base,outline,hidden]));
+ const b=new VrmOutlineBudget(root);b.setActive(true);
+ expect(base.visible).toBeTrue();expect(outline.visible).toBeFalse();expect(hidden.visible).toBeFalse();
+ b.setActive(false);expect(base.visible).toBeTrue();expect(outline.visible).toBeTrue();expect(hidden.visible).toBeFalse();
+ g.dispose();base.dispose();outline.dispose();hidden.dispose();
 });

@@ -807,6 +807,7 @@ export class FighterRig {
     this.vrmRightAnchor = null;
     this.vrmHipsAnchor = null;
 
+    prev.setCameraPriority(false);
     this.root.remove(prev.group);
     this.vrmAvatar = null;
     if (disposeAvatar) {
@@ -818,6 +819,10 @@ export class FighterRig {
     this.head.add(this.telegraphHalo);
     this.telegraphHalo.position.set(0, 0.56, 0);
     return disposeAvatar ? null : prev;
+  }
+
+  public setCameraPriority(active: boolean): void {
+    this.vrmAvatar?.setCameraPriority(active);
   }
 
   public getVrmInfo(): VrmAvatarInfo | null {

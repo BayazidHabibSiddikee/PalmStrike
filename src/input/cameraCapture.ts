@@ -4,10 +4,11 @@ export const CAMERA_FRAME_MAX_AGE_MS = 400;
 // This deadline is for already-started capture, not permission/model download.
 export const CAMERA_DATA_RECOVERY_LIMIT_MS = 12000;
 
-// Enough detail for two separated hands without requesting megapixel video.
+// Restore the earlier responsive 320×240 camera negotiation; the detector
+// still receives the whole frame and the adaptive cap bounds larger devices.
 // Use ideals, not mandatory constraints, so older cameras still work.
 export const HAND_CAMERA_CONSTRAINTS: MediaTrackConstraints = {
-  width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, facingMode: 'user',
+  width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 }, facingMode: 'user',
 };
 
 export class PendingCameraCapture {

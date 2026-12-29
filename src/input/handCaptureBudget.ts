@@ -15,7 +15,7 @@ export class HandCaptureBudget {
     if (!Number.isFinite(ageMs) || ageMs < 0) return;
     // Target a useful input cadence, not merely a result younger than the
     // 400ms rejection limit. At 250ms plus scheduling overhead two frames
-    // can exceed the 260ms motion-continuity window and disable punches.
+    // can exceed the useful gesture cadence before the 400ms freshness cutoff.
     if (ageMs >= 180) {
       this.fast = 0;
       if (++this.slow >= 2 || ageMs > 400) {

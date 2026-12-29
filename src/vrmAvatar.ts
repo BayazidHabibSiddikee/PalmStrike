@@ -1,3 +1,4 @@
+import { VrmOutlineBudget } from './game/vrmOutlineBudget.ts';
 import { PREFERRED_FIGHTERS } from './preferredFighterCatalog.ts';
 import type { Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
@@ -48,6 +49,7 @@ export class VrmAvatarController {
   public readonly retargeter: VrmSkeletalRetargeter;
 
   private textureQualityApplied = false;
+  private readonly outlineBudget: VrmOutlineBudget;
   private readonly lookAtAnchor = new THREE.Object3D();
   private readonly flashTargets: Array<{
     mat: THREE.MeshStandardMaterial;
@@ -57,6 +59,7 @@ export class VrmAvatarController {
   private constructor(vrm: VRM, info: VrmAvatarInfo) {
     this.vrm = vrm;
     this.info = info;
+    this.outlineBudget = new VrmOutlineBudget(vrm.scene);
     this.group.name = `VRM_${info.name}`;
 
     // Normalize VRM 0.x facing (-Z) into VRM 1.0 forward (+Z)
@@ -270,6 +273,10 @@ export class VrmAvatarController {
     }
   }
 
+  public setCameraPriority(active: boolean): void {
+    this.outlineBudget.setActive(active);
+  }
+
   public applyTextureQuality(policy: VrmTextureQualityPolicy): void {
     // Once per loaded avatar; changing arena or reattaching it must not re-upload
     // or expand its mip budget. A non-WebGL renderer keeps the authored sampler.
@@ -345,6 +352,7 @@ export class VrmAvatarController {
   }
 
   public dispose(): void {
+    this.outlineBudget.setActive(false);
     this.retargeter.dispose();
     VRMUtils.deepDispose(this.vrm.scene);
     this.group.clear();

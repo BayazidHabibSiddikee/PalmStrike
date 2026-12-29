@@ -35,7 +35,7 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
 import { CAMERA_FRAME_MAX_AGE_MS, CAMERA_DATA_RECOVERY_LIMIT_MS, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
-import { HandIdentityTracker, palmCenter, MAX_CONTINUOUS_HAND_FRAME_MS } from './input/handIdentity.ts';
+import { HandIdentityTracker, MAX_CONTINUOUS_HAND_FRAME_MS } from './input/handIdentity.ts';
 import { HandCaptureBudget } from './input/handCaptureBudget.ts';
 import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
 import { HandWorkerClient, canUseHandWorker, captureHandBitmap, handBitmapSize } from './input/handWorkerClient.ts';
@@ -71,8 +71,6 @@ export class GestureEngine {
   private lastCadenceMs = 0;
   private lastRawHands: number | null = null;
   private dataRecoverySince: number | null = null;
-  private consecutiveFreshData = 0;
-  private lastFreshDataTimestamp = -Infinity;
   private disposed = false;
 
   private readonly handIdentity = new HandIdentityTracker();
@@ -422,19 +420,20 @@ export class GestureEngine {
 
   private clearDataRecovery(): void {
     this.dataRecoverySince = null;
-    this.consecutiveFreshData = 0;
-    this.lastFreshDataTimestamp = -Infinity;
   }
 
   /** Keep polling local capture while neutralizing stale controls.
    * Successful slow/empty results are not disconnected cameras. */
-  private waitForFreshData(now: number): void {
+  private waitForFreshData(now: number, inFlight = false): void {
     const first = this.dataRecoverySince === null;
     if (first) this.dataRecoverySince = now;
-    this.consecutiveFreshData = 0;
-    this.lastFreshDataTimestamp = -Infinity;
     const priorTime = this.lastVideoTime;
-    this.resetTracking('Waiting for camera frames');
+    const priorPunchTime = this.lastPunchTime;
+    // Old held controls expire immediately. If a new capture is genuinely
+    // in flight, keep only the previous motion sample for timestamp-checked
+    // comparison. A late/empty result or a >400ms sample gap cannot strike.
+    this.resetTracking('Waiting for camera frames', inFlight);
+    this.lastPunchTime = priorPunchTime;
     this.lastVideoTime = priorTime;
     // Set recovery state before telemetry/status callbacks, so even training
     // (which normally allows no hands) cannot consume an old ready action.
@@ -442,18 +441,13 @@ export class GestureEngine {
     this.checkDataRecoveryDeadline(now);
   }
 
-  /** A stable recovery requires three distinct timely observations. Empty
-   * but timely results prove the detector pipeline is alive; the separate
-   * game readiness gate still requires hands for a fight. */
+  /** A timely observation proves the running detector is alive. Entry to
+   * a new fight still requires three hand observations via CameraReadiness;
+   * an existing player should not lose three extra usable frames. */
   private noteFreshData(timestamp: number): void {
-    if (!this.isDataRecovering() || timestamp === this.lastFreshDataTimestamp) return;
-    if (timestamp < this.lastFreshDataTimestamp ||
-        timestamp - this.lastFreshDataTimestamp > CAMERA_FRAME_MAX_AGE_MS) this.consecutiveFreshData = 0;
-    this.lastFreshDataTimestamp = timestamp;
-    if (++this.consecutiveFreshData >= 3) {
-      this.clearDataRecovery();
-      this.setStatus('active', 'Ready');
-    }
+    if (!this.isDataRecovering() || !Number.isFinite(timestamp)) return;
+    this.clearDataRecovery();
+    this.setStatus('active', 'Ready');
   }
 
   private checkDataRecoveryDeadline(now: number): boolean {
@@ -463,9 +457,11 @@ export class GestureEngine {
     return true;
   }
 
-  private resetTracking(label: string): void {
-    this.handIdentity.reset();
-    this.prevHands.clear();
+  private resetTracking(label: string, preserveMotion = false): void {
+    if (!preserveMotion) {
+      this.handIdentity.reset();
+      this.prevHands.clear();
+    }
     this.displayLandmarks.clear();
     this.lastDisplayFrameMs = 0;
     this.lastVideoTime = -1;
@@ -574,7 +570,7 @@ export class GestureEngine {
     // Frozen frames or repeated inference errors must never hold a gesture.
     if (this.checkDataRecoveryDeadline(now)) return;
     if (this.lastGoodFrameMs > 0 && now - this.lastGoodFrameMs > CAMERA_FRAME_MAX_AGE_MS) {
-      this.waitForFreshData(now);
+      this.waitForFreshData(now, this.workerFrame !== null);
     }
     if (
       this.status !== 'active' ||
@@ -653,7 +649,6 @@ export class GestureEngine {
       this.waitForFreshData(arrived);
       return;
     }
-    const recoveringThisFrame = this.isDataRecovering();
     const gen = this.startGeneration;
     this.noteFreshData(now);
     // A readiness callback may cancel capture (for instance when hidden).
@@ -665,11 +660,9 @@ export class GestureEngine {
       ? Math.min(0.1, Math.max(0.001, (now - this.lastDisplayFrameMs) / 1000))
       : 1 / 30;
     this.lastDisplayFrameMs = now;
-    const displayAssigned = assigned.map(({ side, lm, continuous, palm }) => {
+    const displayBlend = 1 - Math.exp(-displayDt * 28);
+    const displayAssigned = assigned.map(({ side, lm, continuous }) => {
       const previous = continuous ? this.displayLandmarks.get(side) : undefined;
-      const oldPalm = previous ? palmCenter(previous) : palm;
-      const speed = Math.hypot(palm.x - oldPalm.x, palm.y - oldPalm.y) / displayDt;
-      const displayBlend = 1 - Math.exp(-displayDt * (14 + Math.min(18, speed * 30)));
       const filtered = previous && previous.length === lm.length
         ? lm.map((point, index) => ({
             ...point,
@@ -699,9 +692,14 @@ export class GestureEngine {
     let handScaleCount = 0;
 
     for (const entry of assigned) {
-      const { side, lm, palm, continuous } = entry;
+      const { side, lm, continuous } = entry;
       seenSides.add(side);
-      const { x: cx, y: cy, z: cz, scale: rawScale } = palm;
+      // Restore the earlier middle-knuckle control reference and
+      // wrist-to-knuckle scale. Palm averaging remains useful for identity
+      // assignment, but changing the gameplay anchor shifted the steering
+      // center and damped the original stroke response.
+      const cx = 1 - lm[9].x, cy = lm[9].y, cz = lm[9].z;
+      const rawScale = Math.max(.03, Math.hypot(lm[9].x-lm[0].x,lm[9].y-lm[0].y));
       handScaleSum += rawScale;
       handScaleCount++;
       const prev = continuous ? this.prevHands.get(side) : undefined;
@@ -839,8 +837,8 @@ export class GestureEngine {
     // Use tracked hand positions for movement even when pose classification is
     // uncertain. This prevents small lighting/angle differences from disabling
     // movement while the player is holding both hands in view.
-    const moveX = !recoveringThisFrame && bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
-    const moveZ = !recoveringThisFrame && bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
+    const moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
+    const moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     const leftCanPunch =
       !!leftLm && ((leftFist && leftPower >= 1.0) || (leftPose === 'neutral' && leftPower >= 1.45));
@@ -851,7 +849,7 @@ export class GestureEngine {
     // special used to win before punch detection, so a visible fist could
     // never reach combat. A special is a deliberate, stationary two-fist
     // pose held briefly and fires once until the pose is released.
-    const specialPose = !recoveringThisFrame && bothHigh && leftFist && rightFist &&
+    const specialPose = bothHigh && leftFist && rightFist &&
       assigned.every(hand => hand.continuous) && handDist < 0.42;
     const specialStill = specialPose && leftPower < 0.65 && rightPower < 0.65;
     if (!specialPose) {
@@ -863,11 +861,7 @@ export class GestureEngine {
       this.specialPoseSince ??= now;
     }
 
-    if (recoveringThisFrame) {
-      // Never warm up a queued action while proving data health, including the
-      // final observation that unlocks the readiness gate.
-      label = this.isDataRecovering() ? 'Waiting for camera frames' : 'Ready';
-    } else if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {
+    if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {
       move = MoveType.HEAVY_STRIKE;
       label = 'HEAVY!';
       isEdge = true;
@@ -900,8 +894,10 @@ export class GestureEngine {
     } else if (handsClose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';
-    } else if (bothPalms) {
-      // Two separated open palms are reserved for movement, not blocking.
+    } else if (bothPalms || (bothHandsTracked && !handsClose && Math.hypot(moveX, moveZ) > 0.12)) {
+      // Let intentional two-hand steering win over a single open palm or
+      // uncertain pose. Otherwise that incidental guard slows the player
+      // from 2.9 to 0.6 units/sec even while trying to move.
       label = Math.hypot(moveX, moveZ) > 0.12 ? 'Move' : 'Open Palms';
     } else if (
       (leftOpen && !!leftLm && leftLm[9].y < 0.86) ||

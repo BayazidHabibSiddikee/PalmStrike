@@ -53,7 +53,7 @@ test('occluded hand is never emitted; quick return retains identity but cannot i
   expect(sideAt(back,0.32)).toBe('Left');
   expect(back.find(h=>h.side==='Left')?.continuous).toBeFalse();
   expect(tracker.update(reading([]),1150)).toEqual([]);
-  const later = tracker.update(reading([{x:0.32,label:'Left'}]), 1450);
+  const later = tracker.update(reading([{x:0.32,label:'Left'}]), 1600);
   expect(later[0].side).toBe('Right');
   expect(later[0].continuous).toBeFalse();
 });
@@ -61,11 +61,21 @@ test('occluded hand is never emitted; quick return retains identity but cannot i
 test('new, reset, stale and malformed observations cannot create continuous tracks', () => {
   const tracker = new HandIdentityTracker();
   expect(tracker.update(reading([{x:0.3,label:'Right'}]),1000)[0].continuous).toBeFalse();
-  expect(tracker.update(reading([{x:0.3,label:'Right'}]),1280)[0].continuous).toBeFalse();
+  expect(tracker.update(reading([{x:0.3,label:'Right'}]),1401)[0].continuous).toBeFalse();
   tracker.reset();
   expect(tracker.update(reading([{x:0.3,label:'Left'}]),1300)[0].side).toBe('Right');
   const malformed=reading([{x:NaN,label:'Right'}]);
   expect(tracker.update(malformed,1350)).toEqual([]);
   const truncated=reading([{x:0.3,label:'Right'}]);truncated.landmarks[0].pop();
   expect(tracker.update(truncated,1400)).toEqual([]);
+});
+
+test('consecutive confidently labelled jabs remain continuous at slower camera cadence',()=>{
+ const tracker=new HandIdentityTracker();
+ tracker.update(reading([{x:.25,label:'Right'},{x:.75,label:'Left'}]),1000);
+ const step=tracker.update(reading([{x:.52,label:'Right'},{x:.75,label:'Left'}]),1320);
+ expect(step.find(h=>h.side==='Left')?.continuous).toBeTrue();
+ tracker.update(reading([]),1350);
+ const back=tracker.update(reading([{x:.28,label:'Right'},{x:.75,label:'Left'}]),1380);
+ expect(back.every(h=>!h.continuous)).toBeTrue();
 });

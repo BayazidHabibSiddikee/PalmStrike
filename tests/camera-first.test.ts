@@ -127,11 +127,10 @@ test('frozen frames reset all gesture history; recovery requires a genuinely new
   expect(engine.getSnapshot().moveX).toBe(0);
   expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
   video.currentTime=1;e.processFrame();expect(n).toBe(2);
-  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
-  expect(engine.isDataRecovering()).toBeTrue();
-  for(let t=2;t<=3;t++){clock+=50;video.currentTime=t;e.processFrame();}
+  expect(engine.getSnapshot().label).toBe('Show Hands');
   expect(engine.isDataRecovering()).toBeFalse();
-  expect(engine.getSnapshot().label).toBe('Ready');
+  for(let t=2;t<=3;t++){clock+=50;video.currentTime=t;e.processFrame();}
+  expect(engine.getSnapshot().label).toBe('Show Hands');
   clock+=50;video.currentTime=4;e.processFrame();
   expect(engine.getSnapshot().label).toBe('Show Hands');
 });
@@ -205,10 +204,11 @@ test('inference arriving after the freshness deadline cannot publish a gesture o
   detector.detectForVideo=()=>{calls++;return {landmarks:[],handedness:[]};};
   e.processFrame();
   expect(calls).toBe(2);
-  expect(engine.getSnapshot().label).toBe('Waiting for camera frames');
+  expect(engine.getSnapshot().label).toBe('Show Hands');
+  expect(engine.isDataRecovering()).toBeFalse();
   for(let t=2;t<=3;t++){clock+=50;video.currentTime=t;e.processFrame();}
   expect(engine.isDataRecovering()).toBeFalse();
-  expect(engine.getSnapshot().label).toBe('Ready');
+  expect(engine.getSnapshot().label).toBe('Show Hands');
 });
 
 test('software renderer prefers CPU inference and retains guarded GPU fallback',async()=>{
@@ -301,9 +301,9 @@ test('one-hand gesture remains responsive but label flips, gaps and wrist-relati
   expect(returned.leftPose).toBe('fist');expect(returned.leftPower).toBe(0);expect(returned.move).toBe(MoveType.NONE);
 });
 
-test('camera requests full-frame 640 by 480 ideals and never microphone input', async()=>{
+test('camera requests earlier full-frame 320 by 240 ideals and never microphone input', async()=>{
   const {HAND_CAMERA_CONSTRAINTS}=await import('../src/input/cameraCapture.ts');
-  expect(HAND_CAMERA_CONSTRAINTS).toEqual({width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:'user'});
+  expect(HAND_CAMERA_CONSTRAINTS).toEqual({width:{ideal:320},height:{ideal:240},frameRate:{ideal:30},facingMode:'user'});
   const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
   const gesture=await Bun.file(new URL('../src/gestureEngine.ts',import.meta.url)).text();
   expect(source).toContain('video: HAND_CAMERA_CONSTRAINTS,\n          audio: false');
@@ -456,7 +456,7 @@ test('sustained fresh two-hand input steers each direction, with guard, loss and
     expect(snapshot.handsDetected).toBe(2);expect(input!.moveX).toBeGreaterThan(.2);expect(input!.guardHeld).toBeFalse();expect(input!.actions).toEqual([]);
   }
   const mixed=frame(pair(.68,true));
-  expect(mixed.snapshot.rightPose).toBe('neutral');expect(mixed.input!.moveX).toBeGreaterThan(.2);expect(mixed.input!.guardHeld).toBeTrue();
+  expect(mixed.snapshot.rightPose).toBe('neutral');expect(mixed.input!.moveX).toBeGreaterThan(.2);expect(mixed.input!.guardHeld).toBeFalse();
   const lost=frame(openHand(.53,'Right'));
   expect(lost.snapshot.handsDetected).toBe(1);expect(lost.input!.moveX).toBe(0);
   // Reappearing fist at another position must not inherit velocity from an old slot.
@@ -471,7 +471,7 @@ test('sustained fresh two-hand input steers each direction, with guard, loss and
 });
 
 
-test('successful 650ms worker replies reduce resolution, stay neutral without restart, and require 3 timely frames',async()=>{
+test('successful 650ms worker replies reduce resolution, stay neutral without restart, and restore steering on the first timely frame',async()=>{
   const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
   const originalCreate=HandWorkerClient.create;
   const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
@@ -509,12 +509,10 @@ test('successful 650ms worker replies reduce resolution, stay neutral without re
     expect(sizes).toEqual([[640,480],[640,480],[480,360],[320,240],[320,240],[320,240]]);
     expect(creates).toBe(1);expect(closes).toBe(0);expect(capture.video.stopped).toBe(0);
     latency=30;
-    for(let i=1;i<=3;i++){
-      await frame();
-      expect(engine.getSnapshot().handsDetected).toBe(2);expect(engine.getSnapshot().moveX).toBe(0);
-      expect(engine.getSnapshot().move).toBe(MoveType.NONE);
-      expect(engine.isDataRecovering()).toBe(i<3);
-    }
+    await frame();
+    expect(engine.getSnapshot().handsDetected).toBe(2);expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
+    expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+    expect(engine.isDataRecovering()).toBeFalse();
     expect(status.at(-1)).toBe('active:Ready');
     await frame();expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
     expect(actions).toEqual([]);expect(creates).toBe(1);expect(capture.video.stopped).toBe(0);
@@ -665,4 +663,52 @@ test('explicit software-renderer CPU-first camera starts at light whole-frame re
   await engine.start(fakeStream().stream);
   expect(engine.getTiming().edge).toBe(320);
   expect(engine.getTiming().processingMs).toBe(0);
+});
+
+test('overlapping capture expiry does not discard valid consecutive jab history',async()=>{
+  await engine.start(fakeStream().stream);
+  const e=engine as any;
+  clock+=1000;
+  const first=clock;
+  e.applyReading(trackedFist(.27),first);
+  expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  // The old sample may no longer drive held controls, but the newer
+  // captured frame was taken just 320ms later and is itself timely.
+  clock=first+401;
+  e.workerFrame={};
+  e.processFrame();
+  expect(engine.getSnapshot().handsDetected).toBe(0);
+  expect(engine.isDataRecovering()).toBeTrue();
+  clock=first+430;
+  e.applyReading(trackedFist(.51),first+320);
+  e.workerFrame=null;
+  expect(engine.isDataRecovering()).toBeFalse();
+  expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
+});
+test('actually stale result clears velocity; first fresh hand cannot fabricate an attack',async()=>{
+  await engine.start(fakeStream().stream);
+  const e=engine as any;clock+=1000;
+  e.applyReading(trackedFist(.27),clock);
+  clock+=500;e.applyReading(trackedFist(.51),clock-450);
+  expect(engine.getSnapshot().handsDetected).toBe(0);
+  clock+=40;e.applyReading(trackedFist(.65),clock);
+  expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  expect(engine.isDataRecovering()).toBeFalse();
+  clock+=100;e.applyReading(trackedFist(.76),clock);
+  expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
+});
+
+test('separating guarded hands immediately restores steering instead of retaining slow guard',async()=>{
+  engine.dispose();let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);const hub=new InputHub();hub.register(provider);
+  await engine.start(fakeStream().stream);
+  clock+=1000;
+  (engine as any).applyReading(joinHands(openHand(.47,'Right'),openHand(.55,'Left')),clock);
+  expect(hub.poll(0,clock).strongGuardHeld).toBeTrue();
+  clock+=50;
+  (engine as any).applyReading(joinHands(openHand(.55,'Right'),openHand(.88,'Left',true)),clock);
+  const input=hub.poll(0,clock);
+  expect(input.strongGuardHeld).toBeFalse();expect(input.guardHeld).toBeFalse();expect(input.moveX).toBeGreaterThan(.1);
+  hub.dispose();
 });

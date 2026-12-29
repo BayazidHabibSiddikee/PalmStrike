@@ -120,7 +120,10 @@ export class WebcamHandProvider implements InputProvider {
       this.clear();
       return null;
     }
-    if (nowMs > this.guardClearAt) {
+    // A fresh non-guard pose releases guard immediately instead of leaving a
+    // 240ms movement slowdown after the player separates their hands.
+    if (nowMs > this.guardClearAt || (this.guardHeld && snap.move !== MoveType.BLOCK) ||
+        (this.strongGuardHeld && snap.move !== MoveType.STRONG_GUARD)) {
       if (this.guardHeld) {
         this.guardHeld = false;
         this.queuedActions.push({
