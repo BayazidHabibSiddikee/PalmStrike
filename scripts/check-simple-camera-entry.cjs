@@ -32,7 +32,7 @@ async function check(){
   });
   await page.addInitScript(({defaultGraphics,diagnostics})=>{
    localStorage.setItem('palmstrike_save_v1',JSON.stringify({...(defaultGraphics?{}:{graphicsProfile:'smooth'}),muted:true,selectedArena:'training_village'}));
-   window.cameraFixture={requests:0,tracks:[],deny:true,show:false,draws:0,positiveResults:0,ages:[]};
+   window.cameraFixture={requests:0,tracks:[],deny:true,show:false,draws:0,positiveResults:0,framesSent:0,ages:[],holdPermission:diagnostics,holdVideo:diagnostics};
    const NativeWorker=window.Worker;
    window.Worker=class extends NativeWorker{
      constructor(url,opts){super(url,opts);if(String(url).includes('handTracking.worker')){
@@ -44,7 +44,7 @@ async function check(){
          }
        });
      }}
-     postMessage(data,...args){if(this.handTimes&&data?.kind==='frame')this.handTimes.set(data.id,data.timestamp);return super.postMessage(data,...args);}
+     postMessage(data,...args){if(this.handTimes&&data?.kind==='frame'){this.handTimes.set(data.id,data.timestamp);window.cameraFixture.framesSent++;}return super.postMessage(data,...args);}
    };
    for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
      if(!proto)continue;
@@ -60,7 +60,7 @@ async function check(){
     if(options.audio!==false)throw new Error('Unexpected microphone request');
     window.cameraFixture.requests++;
     if(window.cameraFixture.deny)throw new DOMException("Permission denied","NotAllowedError");
-    if(diagnostics)await new Promise(resolve=>{window.cameraFixture.releasePermission=resolve;});
+    if(window.cameraFixture.holdPermission){window.cameraFixture.holdPermission=false;await new Promise(resolve=>{window.cameraFixture.releasePermission=resolve;});}
     const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
     const ctx=canvas.getContext('2d'),image=new Image();
     image.src='/__hand-fixture.jpg';await image.decode();
@@ -82,7 +82,7 @@ async function check(){
    if(diagnostics){
      const play=HTMLMediaElement.prototype.play;
      HTMLMediaElement.prototype.play=async function(...args){
-       if(this instanceof HTMLVideoElement && this.srcObject)await new Promise(resolve=>{window.cameraFixture.releaseVideo=resolve;});
+       if(this instanceof HTMLVideoElement && this.srcObject && window.cameraFixture.holdVideo){window.cameraFixture.holdVideo=false;await new Promise(resolve=>{window.cameraFixture.releaseVideo=resolve;});}
        return play.apply(this,args);
      };
    }
@@ -169,6 +169,67 @@ async function check(){
   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
   assert.equal(workers.length,1);
   console.log('Actual detector asset downloads verified; no external requests or JavaScript errors.');
+  // The public Title action must stop the camera without a second tap.
+  // Pause alone keeps the stream so resume/restart don't reopen permission.
+  const pause=page.getByRole('button',{name:'Pause',exact:true});
+  const leave=page.getByRole('button',{name:'Title',exact:true});
+  await pause.tap();
+  await leave.waitFor();
+  assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.filter(t=>t.readyState==='live').length),1);
+  await leave.tap();
+  await title.waitFor();
+  await page.waitForFunction(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
+  await Promise.race([workers[0].closedSignal,new Promise((_,reject)=>setTimeout(()=>reject(Error('Camera worker did not close')),15000))]);
+  await page.setViewportSize({width:740,height:390});
+  await assertSimple();
+  const framesAfterExit=await page.evaluate(()=>window.cameraFixture.framesSent);
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(()=>window.cameraFixture.framesSent),framesAfterExit);
+  console.log('Pause retained the stream; Title alone ended tracks and worker inference.');
+
+  // Rotate out while a new permission grant is held; the landscape Cancel
+  // setup action uses returnToTitle, and a late native grant must be closed.
+  await page.setViewportSize({width:740,height:390});
+  await page.evaluate(()=>{
+    window.cameraFixture.show=false;
+    window.cameraFixture.holdPermission=true;
+    delete window.cameraFixture.releasePermission;
+  });
+  await enter.tap();
+  await page.waitForFunction(()=>typeof window.cameraFixture.releasePermission==='function');
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),3);
+  await page.setViewportSize({width:390,height:740});
+  await page.locator('#ps-landscape-cancel').waitFor();
+  await page.locator('#ps-landscape-cancel').tap();
+  await assertSimple();
+  await page.evaluate(()=>window.cameraFixture.releasePermission());
+  await page.waitForFunction(()=>window.cameraFixture.tracks.length===2&&window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
+  assert.equal(workers.length,1);
+  console.log('Late permission after Cancel setup closed without reopening the detector.');
+
+  await page.setViewportSize({width:740,height:390});
+  await enter.tap();
+  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''));
+  assert.ok(await title.isVisible());
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),4);
+  const observations=await page.evaluate(()=>window.cameraFixture.positiveResults);
+  await page.setViewportSize({width:480,height:270});
+  await page.evaluate(()=>{window.cameraFixture.show=true;});
+  await title.waitFor({state:'hidden'});
+  await page.waitForFunction(before=>window.cameraFixture.positiveResults>=before+3,observations);
+  assert.notEqual(await page.locator('#ps-arena-sub').textContent(),arena);
+  assert.equal(workers.length,2);
+  assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.filter(t=>t.readyState==='live').length),1);
+  await pause.tap();
+  await leave.tap();
+  await title.waitFor();
+  await page.waitForFunction(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
+  await Promise.race([workers[1].closedSignal,new Promise((_,reject)=>setTimeout(()=>reject(Error('Reopened camera worker did not close')),15000))]);
+  await page.setViewportSize({width:740,height:390});
+  await assertSimple();
+  assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+  console.log('New Enter requested a new stream and fresh observations in a new arena; final Title released it.');
+
  }finally{await browser.close();}
 }
 check().catch(e=>{console.error(e);process.exitCode=1;});

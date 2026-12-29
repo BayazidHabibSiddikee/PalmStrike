@@ -249,3 +249,16 @@ test('lighting pixel readback is limited to explicit calibration, not live comba
  engine.setCalibrationOverlay(true);video.currentTime=1;clock+=300;
  e.processFrame();expect(draws).toContain(video);
 });
+
+test('public exit-to-title cancels camera generation after leaving combat, without cancelling pause', async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const exit=source.slice(source.indexOf('  private returnToTitle(): void {'),source.indexOf('  private syncLandscape(): boolean {'));
+  expect(exit).toContain('this.pendingCameraAction = null;');
+  expect(exit).toContain('this.cameraPausePhase = null;');
+  expect(exit).toContain('if (STATIC_BETA) this.cancelCamera();');
+  expect(exit.indexOf('this.phase = GamePhase.TITLE;')).toBeLessThan(exit.indexOf('this.cancelCamera();'));
+  const cancel=source.slice(source.indexOf('  private cancelCamera(): void {'),source.indexOf('  private async toggleCamera(): Promise<void> {'));
+  for(const operation of ['this.cameraRequestGeneration++','this.cameraReadiness.reset()','this.cameraHandCount = 0','this.cameraCapture?.cancel()','this.gesture?.stop()'])expect(cancel).toContain(operation);
+  const pause=source.slice(source.indexOf('      onTogglePause:'),source.indexOf('      onReturnTitle:'));
+  expect(pause).not.toContain('this.cancelCamera()');
+});

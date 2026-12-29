@@ -1309,6 +1309,7 @@ class PalmStrikeScript extends xb.Script {
     this.pendingCameraAction = null;
     this.cameraReadiness.reset();
     this.cameraHadHands = false;
+    this.cameraHandCount = 0;
     this.cameraCapture?.cancel();
     this.cameraCapture = null;
     this.webcamProvider?.clear();
@@ -3864,6 +3865,10 @@ class PalmStrikeScript extends xb.Script {
       this.leaveServerRoom();
     }
     this.phase = GamePhase.TITLE;
+    // Public solo entry is a single camera session. Leaving play (including
+    // cancelling landscape setup) releases it; pause and restart keep it.
+    // Change phase first so the stop callback cannot enter recovery pause.
+    if (STATIC_BETA) this.cancelCamera();
     this.applyStagedVrms();
     void this.syncDefaultVrm('p1');
     void this.syncDefaultVrm('p2');
