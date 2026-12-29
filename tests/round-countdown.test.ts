@@ -58,12 +58,13 @@ test('actual Worker simulation functions freeze state and migrate older persiste
 
 import { GamePhase } from '../src/types.ts';
 import { GAME_PACKS } from '../src/platform/gamePack.ts';
+import {chiAuraRatio} from '../src/game/chiCycle.ts';
 import * as THREE from 'three';
 test('actual game snapshot handler clears effects and snaps spawns only at new rounds/matches',async()=>{
   const text=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
   const start=text.indexOf('  private resetServerRoomPresentation('),end=text.indexOf('  private handleServerEvents(',start);
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GameFixture { '+text.slice(start,end)+' }');
-  const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100);
+  const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI','chiAuraRatio',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100,chiAuraRatio);
   const rig=()=>({root:{position:new THREE.Vector3(),rotation:{y:0},visible:false},setMoveState:()=>{},setChiAura:()=>{}});
   let clears=0,inputs=0,popups=0,lobbyOpens=0,cameraResets=0;
   const loaded:string[]=[];
