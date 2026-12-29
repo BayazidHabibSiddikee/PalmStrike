@@ -97,3 +97,43 @@ test('anonymous lobby sends the chosen nickname, renders it as text and remains 
   expect(modal).toContain("textContent = f.name +");
   expect(modal).not.toContain('${f.name}');
 });
+
+
+test('runtime camera recovery pauses an active solo round and only fresh readiness resumes it',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const body=source.slice(source.indexOf('  private pauseForCameraStatus('),source.indexOf('  private cancelCamera('));
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
+  let now=100, releases=0, clears=0;const callouts:string[]=[];
+  const document={hidden:false}, performance={now:()=>now};
+  const GateMethods=new Function('GamePhase','document','performance','STATIC_BETA',js+'; return GateMethods')(GamePhase,document,performance,false);
+  const s:any=new GateMethods();
+  Object.assign(s,{cameraStatus:'loading',cameraReadiness:new CameraReadiness(),cameraDisposed:false,
+    phase:GamePhase.TITLE,mode:'solo',pendingCameraAction:null,cameraPausePhase:null,
+    webcamProvider:{clear:()=>clears++},releaseNetworkInput:()=>releases++,pushHud:()=>{},
+    triggerCallout:(c:string)=>callouts.push(c),sound:{setAmbianceIntensity:()=>{}}});
+  s.pauseForCameraStatus('loading','Loading Hand AI...');
+  expect(s.phase).toBe(GamePhase.TITLE);expect(releases).toBe(0);
+  s.phase=GamePhase.PLAYING;
+  s.pauseForCameraStatus('loading','Loading Hand AI...');
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(releases).toBe(0);
+  s.pauseForCameraStatus('loading','Recovering hand tracking');
+  expect(s.phase).toBe(GamePhase.PAUSED);expect(s.cameraPausePhase).toBe(GamePhase.PLAYING);expect(releases).toBe(1);
+  expect(callouts).toEqual(['RECOVERING HAND TRACKING']);
+  s.pauseForCameraStatus('loading','Recovering hand tracking');expect(releases).toBe(1);
+  s.cameraStatus='active';s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);
+  for(now of [100,145]){s.cameraReadiness.observe(2,now);s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);}
+  now=190;s.cameraReadiness.observe(1,now);s.runCameraReadyAction();
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(clears).toBe(1);
+  // Automatic retry cannot steal a manually paused round or reopen the title.
+  for(const phase of [GamePhase.PAUSED,GamePhase.TITLE]){
+    s.phase=phase;s.pauseForCameraStatus('loading','Recovering hand tracking');s.runCameraReadyAction();
+    expect(s.phase).toBe(phase);expect(s.cameraPausePhase).toBeNull();
+  }
+  // Remote simulation keeps its own authoritative clock.
+  for(const mode of ['online','server_arena']){
+    s.mode=mode;s.phase=GamePhase.PLAYING;s.pauseForCameraStatus('loading','Recovering hand tracking');
+    expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();
+  }
+  expect(releases).toBe(1);
+  expect(cameraReadinessMessage({cameraStatus:'loading',cameraReady:false,cameraWaiting:true,handsDetected:0,gestureLabel:'Recovering hand tracking'})).toContain('Recovering');
+});

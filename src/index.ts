@@ -1212,20 +1212,7 @@ class PalmStrikeScript extends xb.Script {
                     : 'HAND TRACKING FAILED TO LOAD',
               );
             }
-            const watchingServerRoom =
-              this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator';
-            if (
-              status !== 'active' &&
-              status !== 'loading' &&
-              !watchingServerRoom && !this.manualPractice &&
-              (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE)
-            ) {
-              this.releaseNetworkInput();
-              this.cameraPausePhase = this.phase;
-              this.phase = GamePhase.PAUSED;
-              this.sound.setAmbianceIntensity('calm');
-              this.triggerCallout('CAMERA REQUIRED TO PLAY');
-            }
+            this.pauseForCameraStatus(status, label);
             this.pushHud();
           },
           (left, right, move) => {
@@ -1271,6 +1258,25 @@ class PalmStrikeScript extends xb.Script {
     this.gestureLoadPromise = loading;
 
     return loading;
+  }
+
+  private pauseForCameraStatus(status: CameraStatus, label: string): void {
+    // Runtime recovery can take time. Freeze a solo round rather than let the
+    // opponent attack while the player has no control. Do not pause an initial
+    // camera setup or a remote server/peer round whose clock is authoritative.
+    const recovering = status === 'loading' && label === 'Recovering hand tracking' &&
+      this.mode !== 'online' && this.mode !== 'server_arena';
+    const lostCamera = status !== 'active' && status !== 'loading';
+    const watchingServerRoom =
+      this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator';
+    if ((recovering || lostCamera) && !watchingServerRoom && !this.manualPractice &&
+        (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE)) {
+      this.releaseNetworkInput();
+      this.cameraPausePhase = this.phase;
+      this.phase = GamePhase.PAUSED;
+      this.sound.setAmbianceIntensity('calm');
+      this.triggerCallout(recovering ? 'RECOVERING HAND TRACKING' : 'CAMERA REQUIRED TO PLAY');
+    }
   }
 
   private cameraUsable(allowNoHands = false): boolean {

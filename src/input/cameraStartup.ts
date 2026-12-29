@@ -39,6 +39,7 @@ export function cameraReadinessMessage(s: {cameraStatus: string; cameraReady: bo
     if (s.gestureLabel?.includes('permission')) return 'Allow camera access…';
     if (s.gestureLabel === 'Loading camera component') return 'Camera allowed · loading component…';
     if (s.gestureLabel === 'Waiting for first camera frame') return 'Waiting for first camera frame…';
+    if (s.gestureLabel === 'Recovering hand tracking') return 'Recovering hand tracking…';
     return 'Loading local hand tracking…';
   }
   if (s.cameraStatus === 'denied') return 'Camera denied · enable permission and retry';
@@ -67,6 +68,7 @@ export function cameraStartupHelp(s: {cameraStatus: string; gestureLabel: string
   if (s.cameraStatus === 'loading') {
     if (s.gestureLabel.includes('permission')) return 'Allow access in the browser permission prompt.';
     if (s.gestureLabel === 'Waiting for first camera frame') return 'Waiting for video from your camera.';
+    if (s.gestureLabel === 'Recovering hand tracking') return 'The local detector is restarting. Keep your hands visible.';
     return 'Loading local game components. First launch may take a minute.';
   }
   return 'Hold an open hand in view. Two hands let you move. Camera stays on your device.';

@@ -252,9 +252,9 @@ export class GestureEngine {
     }
   }
 
-  private async initMainDetector(gen: number): Promise<void> {
+  private async initMainDetector(gen: number, label = 'Loading Hand AI...'): Promise<void> {
     if (this.landmarker || gen !== this.startGeneration) return;
-    this.setStatus('loading', 'Loading Hand AI...');
+    this.setStatus('loading', label);
     const vision = await FilesetResolver.forVisionTasks(HAND_WASM_PATH);
     if (gen !== this.startGeneration) return;
     const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(vision, {
@@ -305,7 +305,7 @@ export class GestureEngine {
       }
     }
     try {
-      if (!this.handWorker) await startupDeadline(this.initMainDetector(gen), 'detector');
+      if (!this.handWorker) await startupDeadline(this.initMainDetector(gen, 'Recovering hand tracking'), 'detector');
       if (gen !== this.startGeneration) return;
       this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');
