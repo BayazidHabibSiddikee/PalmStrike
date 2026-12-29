@@ -2204,15 +2204,20 @@ export class GameHUD {
       : camActive ? (snap.cameraReady ? 'Camera Ready' : 'Camera On') : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
     if (STATIC_BETA) {
       const setup = this.titleEl.querySelector<HTMLElement>('#ps-camera-setup')!;
-      setup.hidden = snap.cameraStatus === 'off' && !snap.cameraWaiting;
+      setup.hidden = snap.cameraStatus === 'off' && !snap.cameraWaiting && snap.publicFighterStatus !== 'failed';
       const play = this.titleEl.querySelector<HTMLButtonElement>('#ps-start-duel')!;
       const label = this.titleEl.querySelector<HTMLElement>('#ps-enter-label')!;
       const waiting = snap.cameraWaiting && (camActive || snap.cameraStatus === 'loading');
       play.disabled = waiting;
       label.textContent = waiting ? (camActive ? 'Waiting for hands…' : 'Starting camera…') : 'Enter Arena';
       if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
+      if (waiting && snap.publicFighterStatus === 'loading') label.textContent = 'Loading fighters…';
+      if (snap.publicFighterStatus === 'failed') {
+        label.textContent = 'Retry Enter Arena';
+        this.titleCamBtn.textContent = 'Retry setup';
+      }
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
-      help.textContent = cameraStartupHelp(snap);
+      help.textContent = snap.publicFighterStatus === 'failed' ? 'Human fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both human fighters locally. Keep your hands visible, or cancel setup.' : cameraStartupHelp(snap);
     }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
     const cameraMessage = cameraReadinessMessage(snap);

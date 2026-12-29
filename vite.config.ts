@@ -18,13 +18,18 @@ export default defineConfig(({ mode }) => ({
         codeSplitting: {
         groups: [
           {
+            name: 'game-hud',
+            test: /src[\\/](?:hud|abilityDesignerModal|rosterModal|vrmStudioModal|onlineRoomModal|replayModal)[.]ts$/,
+            priority: 6,
+          },
+          {
             name: 'avatar-identity',
-            test: /src[\\/](?:vrmLibrary|game[\\/]replayCast)[.]ts$/,
+            test: /src[\\/](?:vrmLibrary|game[\\/](?:replayCast|publicHumanEntry))[.]ts$/,
             priority: 5,
           },
           {
             name: 'arena-camera-budget',
-            test: /src[\\/]game[\\/](?:arenaCameraBudget|cameraRenderPacer|cameraPreflight)[.]ts$/,
+            test: /src[\\/](?:game[\\/](?:arenaCameraBudget|cameraRenderPacer|cameraPreflight)|input[\\/]cameraStartup)[.]ts$/,
             priority: 5,
           },
           {

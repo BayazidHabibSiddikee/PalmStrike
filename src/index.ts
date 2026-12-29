@@ -1,4 +1,5 @@
 import { STATIC_BETA } from './game/releaseProfile.ts';
+import { loadPublicHumanCast } from './game/publicHumanEntry.ts';
 import { chooseRandomFightArena } from './game/randomArena.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -278,9 +279,11 @@ class PalmStrikeScript extends xb.Script {
   private p2CustomVrm: VrmAvatarController | null = null;
   private p2PinnedCustomVrm = false;
   private vrmStore = new VrmPersistenceStore();
-  private autoAiVrm = this.vrmStore.getAutoAiEnabled();
+  private autoAiVrm = STATIC_BETA || this.vrmStore.getAutoAiEnabled();
+  private publicFighterLoad: Promise<void> | null = null;
+  private publicFighterStatus: CombatSnapshot['publicFighterStatus'];
   private p1PinnedCustomVrm = false;
-  private autoPlayerVrm = this.vrmStore.getAutoPlayerEnabled();
+  private autoPlayerVrm = STATIC_BETA || this.vrmStore.getAutoPlayerEnabled();
   private readonly avatarSelection = new AvatarSelection();
   private readonly duelAvatar = new DuelAvatarBorrow<VrmAvatarController>();
   private stagedVrms: Partial<Record<'p1' | 'p2', { avatar: VrmAvatarController; pinned: boolean }>> = {};
@@ -539,6 +542,7 @@ class PalmStrikeScript extends xb.Script {
 
     // Build initial arena & opponent
     this.loadArena(this.arenaId, false);
+    if (STATIC_BETA) { this.playerRig.root.visible = false; this.enemyRig.root.visible = false; }
 
     // The webcam gesture provider is the only gameplay input source.
     // It is attached after the player enables camera hand tracking.
@@ -1067,7 +1071,7 @@ class PalmStrikeScript extends xb.Script {
     xb.core.camera.lookAt(0, 1.2, 0);
 
     void this.replayStore.init().then(() => this.pushHud());
-    void this.restoreSavedVrms();
+    if (!STATIC_BETA) void this.restoreSavedVrms();
     this.pushHud();
 
     // Auto-open Online Room modal when arriving via a ?room=CODE or ?invite=TOKEN link
@@ -1273,6 +1277,12 @@ class PalmStrikeScript extends xb.Script {
     if(this.landscapeGate?.needsLandscape||this.landscapeGate?.visible)return;
     if (this.cameraDisposed || document.hidden || this.settingsOpen || this.tutorialOpen || this.cameraStatus !== 'active') return;
     if (this.pendingCameraAction && this.cameraUsable(!this.pendingCameraNeedsHands)) {
+      // Public matches use only the pinned human cast. Finish loading both before
+      // consuming the camera-ready action; a late avatar cannot change a match.
+      if (STATIC_BETA && this.phase === GamePhase.TITLE && !this.publicFightersReady()) {
+        void this.preparePublicFighters();
+        return;
+      }
       const action = this.pendingCameraAction;
       this.pendingCameraAction = null;
       this.cameraPausePhase = null;
@@ -1291,6 +1301,12 @@ class PalmStrikeScript extends xb.Script {
   private requestCameraThen(action: () => void, allowNoHands = false): void {
     if(this.landscapeGate && !this.landscapeGate.require(()=>this.requestCameraThen(action,allowNoHands)))return;
     if (this.cameraUsable(allowNoHands)) {
+      if (STATIC_BETA && this.phase === GamePhase.TITLE && !this.publicFightersReady()) {
+        this.pendingCameraAction = action;
+        this.pendingCameraNeedsHands = !allowNoHands;
+        this.runCameraReadyAction();
+        return;
+      }
       this.pendingCameraAction = null;
       this.cameraPausePhase = null;
       this.webcamProvider?.clear();
@@ -1299,6 +1315,7 @@ class PalmStrikeScript extends xb.Script {
     }
     this.pendingCameraAction = action;
     this.pendingCameraNeedsHands = !allowNoHands;
+    if (STATIC_BETA && this.publicFighterStatus === 'failed') this.publicFighterStatus = undefined;
     this.triggerCallout(this.cameraStatus === 'active' ? 'SHOW YOUR HANDS TO CONTINUE' : 'ENABLE CAMERA TO PLAY');
     this.pushHud();
     if (this.cameraStatus !== 'loading' && this.cameraStatus !== 'active') void this.toggleCamera();
@@ -1307,6 +1324,7 @@ class PalmStrikeScript extends xb.Script {
   private cancelCamera(): void {
     this.cameraRequestGeneration++;
     this.pendingCameraAction = null;
+    this.publicFighterStatus = undefined;
     this.cameraReadiness.reset();
     this.cameraHadHands = false;
     this.cameraHandCount = 0;
@@ -1500,6 +1518,24 @@ class PalmStrikeScript extends xb.Script {
       void this.syncDefaultVrm(slot);
     }
     this.pushHud();
+  }
+
+  private publicFightersReady(): boolean {
+    return this.playerRig?.getVrmInfo()?.digest === DEFAULT_DUEL_VRM.p1?.sha256 &&
+      this.enemyRig?.getVrmInfo()?.digest === DEFAULT_DUEL_VRM.p2?.sha256;
+  }
+
+  private async preparePublicFighters(): Promise<void> {
+    if (this.publicFighterLoad) return this.publicFighterLoad;
+    const work=loadPublicHumanCast({
+      pending:()=>!!this.pendingCameraAction,disposed:()=>this.renderQualityDisposed,
+      ready:()=>this.publicFightersReady(),loadSlot:slot=>this.syncDefaultVrm(slot),
+      setStatus:status=>{this.publicFighterStatus=status;this.pushHud();},
+      cancel:()=>this.cancelCamera(),enter:()=>this.runCameraReadyAction(),
+    });
+    this.publicFighterLoad=work;
+    try { await work; } finally { this.publicFighterLoad=null; }
+
   }
 
   private async syncDefaultVrm(slot: 'p1' | 'p2'): Promise<void> {
@@ -3869,9 +3905,15 @@ class PalmStrikeScript extends xb.Script {
     // cancelling landscape setup) releases it; pause and restart keep it.
     // Change phase first so the stop callback cannot enter recovery pause.
     if (STATIC_BETA) this.cancelCamera();
+    if (STATIC_BETA) {
+      this.playerRig.root.visible = false;
+      this.enemyRig.root.visible = false;
+    }
     this.applyStagedVrms();
-    void this.syncDefaultVrm('p1');
-    void this.syncDefaultVrm('p2');
+    if (!STATIC_BETA) {
+      void this.syncDefaultVrm('p1');
+      void this.syncDefaultVrm('p2');
+    }
     this.sound.setAmbianceIntensity('calm');
     this.resetPositions();
     this.pushHud();
@@ -5278,6 +5320,7 @@ class PalmStrikeScript extends xb.Script {
       cameraStatus: this.cameraStatus,
       cameraReady: this.cameraUsable(),
       cameraWaiting: !!this.pendingCameraAction || this.cameraPausePhase !== null,
+      publicFighterStatus: this.publicFighterStatus,
       gestureLabel: this.gestureLabel || gSnap?.label || 'Idle',
       handsDetected: gSnap?.handsDetected ?? 0,
       leftSpeed: gSnap?.leftSpeed ?? 0,
