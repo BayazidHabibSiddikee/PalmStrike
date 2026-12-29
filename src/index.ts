@@ -418,6 +418,8 @@ class PalmStrikeScript extends xb.Script {
   };
   private cameraStatus: CameraStatus = 'off';
   private gestureLabel = 'Camera Off';
+  private lastFightTracking = '';
+  private lastFightTrackingAt = 0;
 
   // Held keys
   private hudThrottle = 0;
@@ -1201,6 +1203,18 @@ class PalmStrikeScript extends xb.Script {
           (gSnap) => {
             if (this.cameraDisposed) return;
             this.gestureLabel = gSnap.label;
+            // Freeze the last actual combat measurements before Settings
+            // enables the expensive diagnostic preview. No camera data leaves this device.
+            if (!this.settingsOpen && !document.hidden && !this.orientationInputBlocked() &&
+                this.phase === GamePhase.PLAYING && this.localRoundCountdown <= 0 && !this.manualPractice &&
+                performance.now() - this.lastFightTrackingAt >= 500) {
+              this.lastFightTrackingAt = performance.now();
+              const timing = this.gesture?.getRecentReadingTiming();
+              if (timing && timing.samples >= 2) {
+                const draw = this.cameraRenderPacer.getTiming(performance.now());
+                this.lastFightTracking = `Last fight (2s): ${timing.accepted}/${timing.samples} results with fresh hands · ${timing.raw} saw hands · median ${Math.round(timing.medianAgeMs??0)}ms · ${draw.drawsPerSecond===null?'—':Math.round(draw.drawsPerSecond)} draws/s`;
+              }
+            }
             if (this.cameraStatus === 'active') this.cameraReadiness.observe(gSnap.handsDetected, gSnap.timestamp);
             const ready = this.cameraUsable(false);
             const changed = ready !== this.cameraHadHands || gSnap.handsDetected !== this.cameraHandCount;
@@ -2156,7 +2170,9 @@ class PalmStrikeScript extends xb.Script {
     if (this.playerMove !== MoveType.NONE) {
       // Input buffer for crisp combos
       this.bufferedMove = move;
-      this.bufferedTimer = 0.22;
+      // Keep the latest deliberate input through the final recovery window,
+      // bounded to 400 ms; no unbounded backlog of camera strikes.
+      this.bufferedTimer = Math.min(.4, Math.max(.22, this.playerMoveDuration - this.playerMoveTimer + .05));
       return;
     }
 
@@ -2233,6 +2249,7 @@ class PalmStrikeScript extends xb.Script {
 
     if (move === MoveType.LEFT_PUNCH) this.markTraining('leftPunch');
     if (move === MoveType.RIGHT_PUNCH) this.markTraining('rightPunch');
+    if (move === MoveType.HEAVY_STRIKE && this.gamePack === 'hand_combat') this.triggerCallout('KICK!');
 
     if (
       this.p1FinisherReady &&
@@ -4355,7 +4372,7 @@ class PalmStrikeScript extends xb.Script {
         this.playerMoveHitDone = true;
         this.resolvePlayerHit();
       }
-      this.p1AnimState = this.p1MoveIsFinisher
+      this.p1AnimState = this.p1MoveIsFinisher && !(this.playerMove === MoveType.HEAVY_STRIKE && this.gamePack === 'hand_combat')
         ? this.p1MoveBranch === 'tempest'
           ? 'finisher_tempest'
           : this.p1MoveBranch === 'seismic'
@@ -5335,6 +5352,7 @@ class PalmStrikeScript extends xb.Script {
       cameraStatus: this.cameraStatus,
       cameraTiming: this.gesture?.getTiming?.(),
       renderTiming: this.cameraRenderPacer.getTiming(performance.now()),
+      lastFightTracking: this.lastFightTracking,
       cameraReady: this.cameraUsable(),
       cameraWaiting: !!this.pendingCameraAction || this.cameraPausePhase !== null,
       publicFighterStatus: this.publicFighterStatus,

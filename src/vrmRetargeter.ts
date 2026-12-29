@@ -281,7 +281,12 @@ export class VrmSkeletalRetargeter {
     // Keep a little more lead-in on pose changes. The previous near-instant
     // response made fists snap between targets and exposed small IK differences
     // between VRM rigs as visible elbow pops.
-    const blend = 1 - Math.exp(-10.5 * Math.min(dt, 1 / 30));
+    // Authored strikes already have continuous acceleration/recovery curves.
+    // Filtering their target AND the IK bones made brief strikes lag behind
+    // their combat timing, particularly on low frame-rate devices.
+    const striking = animState === 'left_punch' || animState === 'right_punch' ||
+      animState === 'heavy_kick' || animState === 'heavy_strike' || animState.startsWith('finisher');
+    const blend = 1 - Math.exp(-(striking ? 25 : 10.5) * Math.min(dt, striking ? .05 : 1 / 30));
 
     const spec = this.evaluatePose(animState, p, t, moveSpeed);
 
@@ -353,8 +358,14 @@ export class VrmSkeletalRetargeter {
     // 3. Analytical 2-Bone Arm IK in VRM Normalized Space
     this._leftTarget.set(...spec.leftTarget);
     this._rightTarget.set(...spec.rightTarget);
-    this._filteredLeftTarget.lerp(this._leftTarget, blend);
-    this._filteredRightTarget.lerp(this._rightTarget, blend);
+    // Smooth strike targets once, in the bone solver, not twice.
+    if (striking) {
+      this._filteredLeftTarget.copy(this._leftTarget);
+      this._filteredRightTarget.copy(this._rightTarget);
+    } else {
+      this._filteredLeftTarget.lerp(this._leftTarget, blend);
+      this._filteredRightTarget.lerp(this._rightTarget, blend);
+    }
     this.solveArmIK(
       'left',
       this._filteredLeftTarget,

@@ -712,3 +712,59 @@ test('separating guarded hands immediately restores steering instead of retainin
   expect(input.strongGuardHeld).toBeFalse();expect(input.guardHeld).toBeFalse();expect(input.moveX).toBeGreaterThan(.1);
   hub.dispose();
 });
+
+test('low separated fists trigger exactly one kick, even at a slower cadence, with explicit release to repeat',async()=>{
+  engine.dispose();let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);const hub=new InputHub();hub.register(provider);
+  await engine.start(fakeStream().stream);
+  const low=()=>{
+    const pair=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
+    pair.landmarks.forEach(lm=>lm.forEach(p=>p.y+=.11));return pair;
+  };
+  const frame=(reading:any,step=100)=>{clock+=step;(engine as any).applyReading(reading,clock);return hub.poll(0,clock);};
+  clock+=1000;
+  const edges:MoveType[]=[];
+  for(let i=0;i<18;i++){
+    const f=frame(low(),130);
+    edges.push(...f.actions.filter(a=>a.pressed).map(a=>a.action));
+    if(i>0){expect(f.moveZ).toBe(0);expect(f.moveX).toBe(0);}
+    expect(f.strongGuardHeld).toBeFalse();
+  }
+  expect(edges).toEqual([MoveType.HEAVY_STRIKE]);
+  // An in-flight expiry is not a release/re-arm: no repeated heavy edge.
+  clock+=250;(engine as any).waitForFreshData(clock,true);
+  expect(hub.poll(0,clock).actions).toEqual([]);
+  for(let i=0;i<8;i++)edges.push(...frame(low(),100).actions.filter(a=>a.pressed).map(a=>a.action));
+  expect(edges).toEqual([MoveType.HEAVY_STRIKE]);
+  frame(joinHands(openHand(.30,'Right'),openHand(.70,'Left')));
+  const repeat:MoveType[]=[];
+  for(let i=0;i<12;i++)repeat.push(...frame(low(),120).actions.filter(a=>a.pressed).map(a=>a.action));
+  expect(repeat.filter(m=>m===MoveType.HEAVY_STRIKE)).toEqual([MoveType.HEAVY_STRIKE]);
+  hub.dispose();
+});
+
+test('no kick on a single low fist, high fists, brief low hold or stale detection',async()=>{
+  await engine.start(fakeStream().stream);const e=engine as any;
+  const low=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
+  low.landmarks.forEach(lm=>lm.forEach(p=>p.y+=.11));
+  const single={landmarks:[low.landmarks[0]],handedness:[low.handedness[0]]};
+  clock+=1000;
+  for(let i=0;i<20;i++){clock+=100;e.applyReading(single,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+  for(let i=0;i<2;i++){clock+=100;e.applyReading(low,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+  clock+=500;e.applyReading(low,clock-450);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  clock+=100;e.applyReading(low,clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  const high=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
+  high.landmarks.forEach(lm=>lm.forEach(p=>p.y-=.25));
+  for(let i=0;i<20;i++){clock+=100;e.applyReading(high,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+});
+
+test('recent local timing distinguishes actual detections from usable timely hand input',async()=>{
+  await engine.start(fakeStream().stream);const e=engine as any;
+  clock+=200;e.applyReading(trackedFist(.3),clock);
+  clock+=200;e.applyReading(trackedFist(.3),clock-100);
+  clock+=500;e.applyReading(trackedFist(.3),clock-450);
+  clock+=100;e.applyReading({landmarks:[],handedness:[]},clock);
+  expect(engine.getRecentReadingTiming(clock)).toMatchObject({samples:4,raw:3,timely:3,accepted:2,medianAgeMs:100});
+  expect(engine.getRecentReadingTiming(clock+3000)).toMatchObject({samples:0,raw:0,accepted:0,medianAgeMs:null});
+});

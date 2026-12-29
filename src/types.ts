@@ -314,6 +314,7 @@ export interface CombatSnapshot {
   callout: string;
   calloutId: number;
   cameraStatus: CameraStatus;
+  lastFightTracking?: string;
   cameraTiming?: { processingMs: number; cadenceMs: number; pressureMs: number; edge: number; rawHands: number | null };
   renderTiming?: import('./game/cameraRenderPacer.ts').CameraRenderTiming;
   cameraReady: boolean;

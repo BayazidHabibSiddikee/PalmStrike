@@ -70,6 +70,7 @@ export class GestureEngine {
   private lastProcessingMs = 0;
   private lastCadenceMs = 0;
   private lastRawHands: number | null = null;
+  private readonly recentReadings: {at:number; age:number; raw:number; accepted:number}[] = [];
   private dataRecoverySince: number | null = null;
   private disposed = false;
 
@@ -79,6 +80,8 @@ export class GestureEngine {
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
   private lastPunchTime = 0;
+  private kickPoseSince: number | null = null;
+  private kickPoseLatched = false;
   private specialPoseSince: number | null = null;
   private specialPoseLatched = false;
   private holdLabel = '';
@@ -175,6 +178,24 @@ export class GestureEngine {
       edge: this.captureBudget.maxEdge, rawHands: this.lastRawHands };
   }
 
+  /** A bounded in-memory summary; no images, landmarks or identifying data. */
+  public getRecentReadingTiming(now = performance.now()) {
+    const samples = this.recentReadings.filter(s=>s.at >= now-2000 && s.at<=now);
+    const seconds = samples.length>1 ? (samples[samples.length-1].at-samples[0].at)/1000 : 0;
+    const timely = samples.filter(s=>s.age<=CAMERA_FRAME_MAX_AGE_MS);
+    const accepted = timely.filter(s=>s.accepted>0);
+    const ages = samples.map(s=>s.age).sort((a,b)=>a-b);
+    return { samples:samples.length, raw:samples.filter(s=>s.raw>0).length,
+      timely:timely.length, accepted:accepted.length,
+      readingsPerSecond:seconds>=.25 ? Math.max(0,accepted.length-1)/seconds : null,
+      medianAgeMs:ages.length?ages[Math.floor(ages.length/2)]:null };
+  }
+
+  private addReadingTiming(captured:number, arrived:number, raw:number, accepted:number):void {
+    this.recentReadings.push({at:arrived,age:Math.max(0,arrived-captured),raw,accepted});
+    while(this.recentReadings.length>120 || this.recentReadings[0].at<arrived-2000) this.recentReadings.shift();
+  }
+
   private recordTiming(captured: number, arrived: number): void {
     this.lastProcessingMs = Math.max(0, arrived - captured);
     this.lastCadenceMs = this.lastResultCaptureMs === null ? 0 : Math.max(0, captured - this.lastResultCaptureMs);
@@ -214,6 +235,7 @@ export class GestureEngine {
     this.lastResultCaptureMs = null;
     this.lastProcessingMs = this.lastCadenceMs = 0;
     this.lastRawHands = null;
+    this.recentReadings.length = 0;
     this.clearDataRecovery();
     this.workerRecoveryAttempted = false;
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
@@ -468,8 +490,12 @@ export class GestureEngine {
     this.holdLabel = '';
     this.holdLabelUntil = 0;
     this.lastPunchTime = performance.now();
-    this.specialPoseSince = null;
-    this.specialPoseLatched = false;
+    if (!preserveMotion) {
+      this.kickPoseSince = null;
+      this.kickPoseLatched = false;
+      this.specialPoseSince = null;
+      this.specialPoseLatched = false;
+    }
     this.lastLumaSampleMs = 0;
     this.frameLuma = 0.5;
     this.lastGoodFrameMs = 0;
@@ -616,6 +642,7 @@ export class GestureEngine {
         const arrived = performance.now();
         this.recordTiming(now, arrived);
         this.lastRawHands = null;
+        this.addReadingTiming(now, arrived, 0, 0);
         this.captureBudget.observe(Math.max(this.lastProcessingMs, this.lastCadenceMs));
         bitmap.close();
         this.waitForFreshData(arrived);
@@ -646,6 +673,7 @@ export class GestureEngine {
     this.lastRawHands = result.landmarks.length;
     this.lastResultArrivalMs = arrived;
     if (arrived - now > CAMERA_FRAME_MAX_AGE_MS) {
+      this.addReadingTiming(now, arrived, result.landmarks.length, 0);
       this.waitForFreshData(arrived);
       return;
     }
@@ -655,6 +683,7 @@ export class GestureEngine {
     if (this.status !== 'active' || gen !== this.startGeneration) return;
     this.lastGoodFrameMs = now;
     const assigned = this.handIdentity.update(result, now);
+    this.addReadingTiming(now, arrived, result.landmarks.length, assigned.length);
 
     const displayDt = this.lastDisplayFrameMs > 0
       ? Math.min(0.1, Math.max(0.001, (now - this.lastDisplayFrameMs) / 1000))
@@ -837,8 +866,8 @@ export class GestureEngine {
     // Use tracked hand positions for movement even when pose classification is
     // uncertain. This prevents small lighting/angle differences from disabling
     // movement while the player is holding both hands in view.
-    const moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
-    const moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
+    let moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
+    let moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     const leftCanPunch =
       !!leftLm && ((leftFist && leftPower >= 1.0) || (leftPose === 'neutral' && leftPower >= 1.45));
@@ -861,21 +890,49 @@ export class GestureEngine {
       this.specialPoseSince ??= now;
     }
 
-    if (cooldownOk && leftCanPunch && rightCanPunch && leftFist && rightFist) {
+    // HandLandmarker does not see feet. A distinct, low two-fist hold
+    // intentionally requests the avatar's kick/heavy move, without requiring
+    // both fists to cross a velocity threshold in the very same sample.
+    const kickPose = !!leftLm && !!rightLm && leftFist && rightFist &&
+      leftLm[9].y >= .70 && rightLm[9].y >= .70 &&
+      leftLm[9].y < .90 && rightLm[9].y < .90 &&
+      Math.abs(leftLm[9].x - rightLm[9].x) >= .23 && !handsClose;
+    const kickStill = kickPose && assigned.every(hand => hand.continuous) &&
+      leftPower < .65 && rightPower < .65;
+    if (!kickPose) {
+      this.kickPoseSince = null;
+      this.kickPoseLatched = false;
+    } else if (!kickStill) {
+      this.kickPoseSince = null;
+    } else {
+      this.kickPoseSince ??= now;
+      // A deliberate hold is not a backwards movement request.
+      moveX = moveZ = 0;
+      label = this.kickPoseLatched ? 'Release fists to repeat' : 'Hold low fists · Kick';
+    }
+    const kickReady = kickStill && !this.kickPoseLatched &&
+      this.kickPoseSince !== null && now - this.kickPoseSince >= 280;
+
+    // Moving both fists together to get into a pose is common. Do not
+    // convert it into a heavy attack, or into an arbitrary left/right jab.
+    const pairedReposition = leftCanPunch && rightCanPunch &&
+      Math.max(leftPower, rightPower) < 1.35 * Math.min(leftPower, rightPower);
+    if (cooldownOk && kickReady) {
       move = MoveType.HEAVY_STRIKE;
-      label = 'HEAVY!';
+      label = 'Kick / Heavy';
+      if (kickPose) this.kickPoseLatched = true;
       isEdge = true;
       this.lastPunchTime = now;
-      this.holdLabel = 'HEAVY STRIKE!';
+      this.holdLabel = 'KICK / HEAVY!';
       this.holdLabelUntil = now + 480;
-    } else if (cooldownOk && leftCanPunch && (!rightCanPunch || leftPower >= rightPower)) {
+    } else if (cooldownOk && !pairedReposition && leftCanPunch && (!rightCanPunch || leftPower >= rightPower)) {
       move = MoveType.LEFT_PUNCH;
       label = 'Left Punch';
       isEdge = true;
       this.lastPunchTime = now;
       this.holdLabel = 'Left Punch!';
       this.holdLabelUntil = now + 420;
-    } else if (cooldownOk && rightCanPunch) {
+    } else if (cooldownOk && !pairedReposition && rightCanPunch) {
       move = MoveType.RIGHT_PUNCH;
       label = 'Right Punch';
       isEdge = true;
@@ -891,6 +948,8 @@ export class GestureEngine {
       this.specialPoseLatched = true;
       this.holdLabel = 'SPECIAL!';
       this.holdLabelUntil = now + 520;
+    } else if (kickStill) {
+      // Keep the hold/release coaching label, with no guard or movement.
     } else if (handsClose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';

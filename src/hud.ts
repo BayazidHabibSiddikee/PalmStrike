@@ -197,6 +197,13 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#f7dc9b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 46L44 16M48 46L20 16" stroke-width="5" stroke-opacity="0.35"/><path d="M16 46L44 16M48 46L20 16"/><path d="M32 8l18 8v15c0 12-8 20-18 25-10-5-18-13-18-25V16l18-8z" stroke-opacity="0.6" fill="rgba(247,220,155,0.08)"/></svg>`,
   },
   {
+    move: MoveType.HEAVY_STRIKE,
+    short: 'Kick',
+    title: 'Guard Break Kick',
+    instruction: 'Keep your feet still. Hold both closed fists apart in the lower part of the camera view for a moment. Release them before repeating.',
+    iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#f7dc9b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="10" r="5"/><path d="M27 16l-3 16 10 5 18-9M24 32l-6 23M25 20L13 28M28 21l12 3"/><path d="M47 17l7-5M51 38l8 2" stroke="#ff7a48"/></svg>`,
+  },
+  {
     move: MoveType.SPECIAL,
     short: 'Special',
     title: 'Palmstorm Special',
@@ -570,7 +577,7 @@ export class GameHUD {
       </main>
 
       <footer class="ps-title-footer">
-        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; BOTH FISTS RAISED · SPECIAL</p>
+        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; LOW FISTS APART · KICK &nbsp; BOTH FISTS RAISED · SPECIAL</p>
         <span class="ps-footer-note">HAND GESTURES ONLY</span>
       </footer>
     `;
@@ -800,7 +807,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
-        <div class="ps-vrm-meta hidden" id="ps-spell-heavy-hint">Both fists thrust together · Rune Shatter</div>
+        <div class="ps-vrm-meta" id="ps-spell-heavy-hint">Hold two low fists apart · Kick / Heavy</div>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -1221,7 +1228,7 @@ export class GameHUD {
               <div class="ps-tut-step-hero">
                 <div class="ps-tut-icon" id="ps-tut-icon"></div>
                 <div class="ps-tut-step-meta">
-                  <span class="ps-tut-step-tag" id="ps-tut-step-tag">Step 1 of 5</span>
+                  <span class="ps-tut-step-tag" id="ps-tut-step-tag">Step 1 of 6</span>
                   <h3 class="ps-tut-step-name" id="ps-tut-step-name">Left Jab</h3>
                 </div>
               </div>
@@ -1346,7 +1353,7 @@ export class GameHUD {
                 <h3 id="ps-setting-camera-title">Camera &amp; hand tracking</h3>
                 <p>Hand tracking runs locally. The live match preview shows only hand landmarks; raw video is visible only in calibration.</p>
               </div>
-              <span class="ps-setting-status" id="ps-settings-camera-status">Camera off</span>
+              <span class="ps-setting-status" id="ps-settings-camera-status">Camera off</span><span class="ps-vrm-meta" id="ps-last-fight-tracking"></span>
             </div>
             <div class="ps-setting-row">
               <div class="ps-setting-copy">
@@ -1852,6 +1859,9 @@ export class GameHUD {
                 ? 'Camera unavailable'
                 : 'Camera off';
     this.settingsCameraStatusEl.classList.toggle('active', camActive);
+    const lastFight = this.settingsEl.querySelector<HTMLElement>('#ps-last-fight-tracking')!;
+    lastFight.textContent = snap.lastFightTracking || '';
+    lastFight.hidden = !snap.lastFightTracking;
 
     if (document.activeElement !== this.settingsSensitivitySlider) {
       this.settingsSensitivitySlider.value = String(snap.save.sensitivity);
@@ -2139,6 +2149,10 @@ export class GameHUD {
       } else {
         this.tutCoachEl.textContent = 'Both hands visible! Pull your fists or palms closer together in front of your chest.';
       }
+    } else if (step.move === MoveType.HEAVY_STRIKE) {
+      this.tutCoachEl.textContent = snap.handsDetected < 2
+        ? 'Show both hands first.'
+        : 'Hold two closed fists apart in the lower part of the preview, then release.';
     } else if (step.move === MoveType.SPECIAL) {
       if (snap.handsDetected < 2) {
         this.tutCoachEl.textContent = 'Raise BOTH hands high into the upper half of the camera frame together.';
@@ -2681,7 +2695,9 @@ export class GameHUD {
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING || !!snap.manualPractice);
     if(snap.phase===GamePhase.TRAINING){
       const magic=snap.gamePack==='sorcery_clash';
-      this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.classList.toggle('hidden',!magic);
+      this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.textContent = magic
+        ? 'Hold two low fists apart · Rune Shatter'
+        : snap.gamePack==='hand_combat' ? 'Hold two low fists apart · Kick' : 'Hold two low fists apart · Heavy';
       for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Both fists raised · Astral Nova':'Both fists raised · Special']]){
         const item=this.trainingCardEl.querySelector<HTMLElement>('[data-drill="'+drill+'"] span');
         if(item&&item.textContent!==label)item.textContent=label;
