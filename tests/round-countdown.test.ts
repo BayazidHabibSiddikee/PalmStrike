@@ -140,3 +140,12 @@ test('impact freeze consumes actual elapsed time rather than an additional entir
   expect(consumeImpactPause(.038,.05,.05).step).toBeCloseTo(.012,8);
   expect(consumeImpactPause(.068,.2,.1).step).toBe(.1);
 });
+
+test('local combat attacks follow active elapsed time under camera contention but cannot precede input or leap across a stall',async()=>{
+ const {localAttackElapsed}=await import('../src/game/combatFrameTiming.ts');
+ expect(localAttackElapsed(1300,1000,.25)).toBe(.25);
+ expect(localAttackElapsed(1300,1290,.25)).toBe(.01);
+ expect(localAttackElapsed(980,1000,.25)).toBe(0);
+ expect(localAttackElapsed(6000,1000,.25)).toBe(.25);
+ expect(localAttackElapsed(1300,1000,0)).toBe(0);
+});

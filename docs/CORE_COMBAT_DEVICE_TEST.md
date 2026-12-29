@@ -92,3 +92,9 @@ InputHub immediately at detector arrival rather than waiting for the next
 possibly late render tick. Held/stale controls still expire; online and
 server-authoritative input keeps the existing tick path. This does not
 award Chi for missed or out-of-range attacks.
+
+The local attack clock now advances by bounded elapsed active time from the
+actual gesture start rather than the capped physics movement step. This
+prevents a 0.35s punch taking several seconds merely because graphics
+updates are sparse, while preserving hitstop, one-hit resolution, and
+unchanged online tick semantics. No attack advances before its input event.

@@ -43,12 +43,14 @@ try{
  await page.locator('.ps-simple-title').waitFor({state:'hidden', timeout:100000});
  console.log('arena entered');
  const read=async()=>page.evaluate(()=>({data:window.realFixture.data.slice(-100),orbs:window.realFixture.orbs,maxTips:window.realFixture.maxTips,chargedTipsSeen:window.realFixture.chargedTipsSeen,chi:document.querySelector('#ps-compact-chi-label')?.textContent,hp:document.querySelector('#ps-e-hp')?.textContent}));
- await page.waitForTimeout(18000);
+ await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent==='CHI 100%',null,{timeout:45000}).catch(()=>{});
  let a=await read();console.log('actual rendering',JSON.stringify(a));
  await page.evaluate(()=>{window.realFixture.data=[];window.realFixture.mode='pair';});
- await page.waitForTimeout(7000);
+ await page.waitForFunction(()=>document.querySelector('#ps-compact-chi-label')?.textContent==='CHI 0%',null,{timeout:20000}).catch(()=>{});
+ // Let the actual orbs finish travelling and apply their one hit.
+ await page.waitForTimeout(1400);
  let b=await read();console.log('actual rendering raised fists',JSON.stringify(b));
- await page.evaluate(()=>{window.realFixture.mode='punch';window.realFixture.data=[];});await page.waitForTimeout(7000);
+ await page.evaluate(()=>{window.realFixture.mode='punch';window.realFixture.data=[];});await page.waitForFunction(()=>{const text=document.querySelector('#ps-compact-chi-label')?.textContent;return text&&text!=='CHI 0%'&&text!=='CHI 100%';},null,{timeout:20000}).catch(()=>{});
  let c=await read();console.log('actual rendering repeated punch',JSON.stringify(c));
  if(process.env.PALMSTRIKE_CAMERA_REPORT)fs.writeFileSync(process.env.PALMSTRIKE_CAMERA_REPORT,JSON.stringify({a,b,c},null,2));
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

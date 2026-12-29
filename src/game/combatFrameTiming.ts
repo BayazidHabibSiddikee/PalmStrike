@@ -23,3 +23,11 @@ export function consumeImpactPause(remaining: number, elapsed: number, step: num
     step: Math.min(Math.max(0, step), Math.max(0, delta - used)),
   };
 }
+
+/** Local attack animation/recovery follows elapsed active time, not the
+ * deliberately capped physics step. It cannot replay a stalled interval or
+ * advance time before a newly accepted gesture started. */
+export function localAttackElapsed(nowMs:number,lastMs:number,maxActive:number):number{
+  if(!Number.isFinite(nowMs+lastMs+maxActive)||nowMs<lastMs)return 0;
+  return Math.max(0,Math.min(.25,maxActive,(nowMs-lastMs)/1000));
+}

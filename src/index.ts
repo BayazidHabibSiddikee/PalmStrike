@@ -103,7 +103,7 @@ import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { DIRECT_P2P_BETA, type BoutPhase } from './game/peerBout.ts';
-import { combatFrameTiming, consumeImpactPause } from './game/combatFrameTiming.ts';
+import { combatFrameTiming, consumeImpactPause, localAttackElapsed } from './game/combatFrameTiming.ts';
 import { ROUND_COUNTDOWN_SECONDS, advanceRoundCountdown, countdownLabel } from './game/roundCountdown.ts';
 import { downloadReplayAsset, ReplayAssetError } from './game/replayAssetDownload.ts';
 import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
@@ -311,6 +311,7 @@ class PalmStrikeScript extends xb.Script {
   private enemyPos = new THREE.Vector3(0, 0, -1.1);
   private playerMove = MoveType.NONE;
   private playerMoveTimer = 0;
+  private playerMoveLastTickMs=0;
   private playerMoveDuration = 0;
   private playerMoveHitDone = false;
   private playerHeldBlock = false;
@@ -2275,6 +2276,7 @@ class PalmStrikeScript extends xb.Script {
     const statBoost = this.getPlayerStatMultipliers();
     const data = MOVE_DATA[move];
     this.playerMove = move;
+    this.playerMoveLastTickMs=performance.now();
     // A deliberately throttled renderer must show new combat immediately.
     // Do not wait up to 400ms to display the first punch or spell frame.
     this.forceNextCombatDraw=true;
@@ -4095,6 +4097,7 @@ class PalmStrikeScript extends xb.Script {
     const visible = !document.hidden && (!orientationBlocked || this.mode === 'online' || this.mode === 'server_arena');
     const timing = combatFrameTiming(rawDt, localActive, visible);
     let dt = timing.step;
+    let attackClock=localActive?timing.activeClock:dt;
     if (dt <= 0) return;
     this.simTime += dt;
 
@@ -4116,9 +4119,12 @@ class PalmStrikeScript extends xb.Script {
 
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {
+      const beforeFreeze=this.hitstopTimer;
       const impact = consumeImpactPause(this.hitstopTimer, localActive ? timing.activeClock : dt, dt);
       this.hitstopTimer = impact.remaining;
+      attackClock=Math.max(0,attackClock-Math.max(0,beforeFreeze-impact.remaining));
       if (impact.step <= 0) {
+        this.playerMoveLastTickMs=nowMs;
         this.updateCamera(dt);
         return;
       }
@@ -4442,14 +4448,17 @@ class PalmStrikeScript extends xb.Script {
       this.p1AnimState = 'parry';
       this.p1AnimP = 1 - this.p1ParryAnimTimer / 0.34;
     } else if (this.playerHitstunTimer > 0) {
-      this.playerHitstunTimer = Math.max(0, this.playerHitstunTimer - dt);
+      this.playerHitstunTimer = Math.max(0, this.playerHitstunTimer - (localActive?attackClock:dt));
+      this.playerMoveLastTickMs=nowMs;
       this.p1AnimState = 'hit';
       this.p1AnimP = 1 - this.playerHitstunTimer / 0.25;
     } else if (this.p1DodgeTimer > 0 && this.playerMove === MoveType.NONE) {
       this.p1AnimState = this.p1DodgeSide === 'left' ? 'dodge_left' : 'dodge_right';
       this.p1AnimP = 1 - this.p1DodgeTimer / DODGE_DURATION_SEC;
     } else if (this.playerMove !== MoveType.NONE) {
-      this.playerMoveTimer += dt;
+      const animDt=localActive?localAttackElapsed(nowMs,this.playerMoveLastTickMs,attackClock):dt;
+      this.playerMoveLastTickMs=nowMs;
+      this.playerMoveTimer += animDt;
       const p = Math.min(1, this.playerMoveTimer / Math.max(0.01, this.playerMoveDuration));
       const isDodge =
         this.playerMove === MoveType.DODGE_LEFT || this.playerMove === MoveType.DODGE_RIGHT;
