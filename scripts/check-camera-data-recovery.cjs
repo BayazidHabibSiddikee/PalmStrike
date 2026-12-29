@@ -3,6 +3,8 @@
 // live in the Playwright test context; production has no test hooks.
 const {chromium}=require(process.env.PALMSTRIKE_PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
 
 async function check(){
   const base=process.env.PALMSTRIKE_BROWSER_URL||'http://127.0.0.1:4173/';
@@ -10,9 +12,10 @@ async function check(){
   const args=process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
   const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
   try{
-    const page=await browser.newPage({viewport:{width:740,height:390},deviceScaleFactor:1,isMobile:true,hasTouch:true});
-    page.setDefaultTimeout(60000);
-    const errors=[],blocked=[],modelFetches=[];
+    const page=await browser.newPage({viewport:{width:480,height:270},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    page.setDefaultTimeout(180000);
+    const errors=[],blocked=[],modelFetches=[],fighterFetches=[];
+    page.on('response',r=>{const path=new URL(r.url()).pathname;if(path.endsWith('.vrm'))fighterFetches.push([path,r.status()]);});
     page.on('pageerror',error=>{errors.push(error.message);console.error(error);});
     await page.route('**/*',async route=>{
       const url=route.request().url();
@@ -84,11 +87,24 @@ async function check(){
     await page.locator('#ps-boot').waitFor({state:'detached'});
     const title=page.locator('.ps-simple-title'),modal=page.locator('.ps-modal-backdrop');
     await title.waitFor();
+    assert.equal(await page.locator('#ps-open-vrm').count(),0);
+    assert.equal(await page.locator('#ps-open-roster').count(),0);
+    assert.equal(fighterFetches.length,0,'Preferred fighters must not load before Enter');
     await page.locator('#ps-start-duel').tap();
     await title.waitFor({state:'hidden'});
     await page.locator('.ps-hud-top').waitFor();
     await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='2 HANDS');
+    assert.deepEqual(fighterFetches.sort(),[['/preferred-fighters/dress-style.vrm',200],['/preferred-fighters/space-suit.vrm',200]]);
+    assert.match(await page.locator('#ps-p-name').textContent(),/dress style/i);
+    assert.match(await page.locator('#ps-e-name').textContent(),/space suit/i);
+    const arena=await page.locator('#ps-arena-sub').textContent();
+    assert.ok(arena&&!arena.includes('TRAINING VILLAGE'));
+    console.log('Exact two VRM downloads, preferred displayed fighter names and random combat arena verified.');
     console.log('Mocked detector: entered real production arena and received visible two-hand UI.');
+    if(process.env.PALMSTRIKE_CAPTURE_DIR){
+      fs.mkdirSync(process.env.PALMSTRIKE_CAPTURE_DIR,{recursive:true});
+      await page.screenshot({path:path.join(process.env.PALMSTRIKE_CAPTURE_DIR,'preferred-camera-arena.png')});
+    }
     await page.evaluate(()=>{window.cameraRecoveryFixture.slow=true;});
     await modal.waitFor({state:'visible'});
     assert.match(await page.locator('#ps-modal-title').textContent(),/PAUSED/i);

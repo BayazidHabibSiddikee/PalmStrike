@@ -1293,7 +1293,7 @@ class PalmStrikeScript extends xb.Script {
     if(this.landscapeGate?.needsLandscape||this.landscapeGate?.visible)return;
     if (this.cameraDisposed || document.hidden || this.settingsOpen || this.tutorialOpen || this.cameraStatus !== 'active') return;
     if (this.pendingCameraAction && this.cameraUsable(!this.pendingCameraNeedsHands)) {
-      // Public matches use only the pinned human cast. Finish loading both before
+      // Public matches use only the pinned preferred cast. Finish loading both before
       // consuming the camera-ready action; a late avatar cannot change a match.
       if (STATIC_BETA && this.phase === GamePhase.TITLE && !this.publicFightersReady()) {
         void this.preparePublicFighters();
@@ -1579,6 +1579,7 @@ class PalmStrikeScript extends xb.Script {
         controller.dispose();
         return;
       }
+      if (STATIC_BETA) controller.info.name = model.name;
       this.stageOrAttachVrm(slot, controller, false);
     } catch {
       // Keep the functional, lightweight fighter when model download fails.

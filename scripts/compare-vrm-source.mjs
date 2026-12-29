@@ -19,8 +19,8 @@ export function compareSource(entry, candidate) {
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const [asset,filename]=process.argv.slice(2);
-  const e=manifest.assets.find(e=>e.path==='public/vrm/'+asset&&e.status==='review');
-  if(!e||!filename)throw Error('Usage: node scripts/compare-vrm-source.mjs <held-file.vrm> <independent-download.vrm>');
+  const e=manifest.assets.find(e=>e.path==='public/vrm/'+asset);
+  if(!e||!filename)throw Error('Usage: node scripts/compare-vrm-source.mjs <known-file.vrm> <independent-download.vrm>');
   const st=lstatSync(filename);
   if(!st.isFile()||st.isSymbolicLink()||st.size>40*1024*1024)throw Error('Source must be a regular VRM file <=40 MiB');
   if(realpathSync(filename)===realpathSync(join(root,e.path)))throw Error('Use a separately obtained original download, not the repository copy.');

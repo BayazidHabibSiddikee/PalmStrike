@@ -2217,7 +2217,7 @@ export class GameHUD {
         this.titleCamBtn.textContent = 'Retry setup';
       }
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
-      help.textContent = snap.publicFighterStatus === 'failed' ? 'Human fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both human fighters locally. Keep your hands visible, or cancel setup.' : cameraStartupHelp(snap);
+      help.textContent = snap.publicFighterStatus === 'failed' ? 'Fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both detailed fighters locally. Keep your hands visible, or cancel setup.' : cameraStartupHelp(snap);
     }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
     const cameraMessage = cameraReadinessMessage(snap);

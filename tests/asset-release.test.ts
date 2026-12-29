@@ -25,8 +25,9 @@ test('shipped files, VRM conditions, credits and replay digests agree',()=>{
 });
 test('release check fails on documented outstanding reviews, not a false clearance',()=>{
   const report=auditAssets(root,manifest.assets,{strict:true});
-  expect(report.pending).toHaveLength(4);
-  expect(report.failures).toHaveLength(4);
+  expect(report.pending).toHaveLength(2);
+  expect(report.failures).toHaveLength(2);
+  expect(report.pending.every((p:string)=>/long-hair|retro-26/.test(p))).toBe(true);
   expect(report.failures.every((f:string)=>f.startsWith('RELEASE HOLD'))).toBe(true);
 });
 test('model metadata rejects contradictory permissions, spoof origin, duplicate params, wrong author',()=>{
@@ -72,13 +73,13 @@ test('rehearsal only copies documented public art and keeps private VRM holds',(
   const selected=reviewedPublicAssets(manifest.assets);
   expect(selected).toHaveLength(7);
   expect(selected.every((e:any)=>e.status==='documented'&&!e.path.endsWith('.vrm'))).toBe(true);
-  expect(auditAssets(root,manifest.assets,{strict:true}).pending).toHaveLength(4);
+  expect(auditAssets(root,manifest.assets,{strict:true}).pending).toHaveLength(2);
 });
 test('rehearsal verifier rejects renamed held bytes, missing assets and accidental public copies',()=>{
   const dir=mkdtempSync(join(tmpdir(),'palmstrike-rehearsal-'));
-  const reviewed=Buffer.from('original mesh'), held=Buffer.from('held model');
+  const reviewed=Buffer.from('original mesh'), held=Buffer.from('held model'), documented=Buffer.from('documented avatar');
   const makeEntry=(path:string, bytes:Buffer,status:string)=>({path,sha256:createHash('sha256').update(bytes).digest('hex'),name:path,creator:'test',license:'test',sources:['test'],status});
-  const entries=[makeEntry('public/models/original.glb',reviewed,'documented'),makeEntry('public/vrm/held.vrm',held,'review')];
+  const entries=[makeEntry('public/models/original.glb',reviewed,'documented'),makeEntry('public/vrm/held.vrm',held,'review'),makeEntry('public/vrm/documented.vrm',documented,'documented')];
   try {
     mkdirSync(join(dir,'models'));
     mkdirSync(join(dir,'assets'));
@@ -90,6 +91,9 @@ test('rehearsal verifier rejects renamed held bytes, missing assets and accident
     writeFileSync(suspect,held);
     expect(()=>checkRehearsal(dir,entries)).toThrow('Held avatar present');
     rmSync(suspect);
+    writeFileSync(suspect,documented);
+    expect(()=>checkRehearsal(dir,entries)).toThrow('Held avatar present');
+    rmSync(suspect);
     writeFileSync(join(dir,'unreviewed.glb'),'unreviewed');
     expect(()=>checkRehearsal(dir,entries)).toThrow('Unexpected public file');
     rmSync(join(dir,'unreviewed.glb'));
@@ -99,7 +103,7 @@ test('rehearsal verifier rejects renamed held bytes, missing assets and accident
 });
 
 test('source comparison detects exact bytes and rejects a changed download without clearing any hold',()=>{
-  const e=manifest.assets.find((a:any)=>a.path.endsWith('dress-style.vrm'));
+  const e=manifest.assets.find((a:any)=>a.path.endsWith('long-hair.vrm'));
   const bytes=readFileSync(join(root,e.path));
   const matching=compareSource(e,bytes);
   expect(matching.match).toBe(true);

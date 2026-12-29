@@ -10,9 +10,9 @@
       "sources": [
         "https://hub.vroid.com/en/characters/1245908975744054638/models/4502686513672574798"
       ],
-      "status": "review",
+      "status": "documented",
       "vrmTitle": "【Free model】dress style",
-      "remaining": "Match the original downloaded binary to the creator source."
+      "provenance": "User confirmed on 2026-12-29 that supplied original VRM files were downloaded from the creator VRoid Hub pages. Pinned source blobs match the original repository copies, embedded permissive terms and matching official creator listings/visual previews. No independent creator-download digest comparison was obtained."
     },
     {
       "path": "public/vrm/long-hair.vrm",
@@ -47,9 +47,9 @@
       "sources": [
         "https://hub.vroid.com/en/characters/1245908975744054638/models/6772996051660461137"
       ],
-      "status": "review",
+      "status": "documented",
       "vrmTitle": "space suit",
-      "remaining": "Match the original downloaded binary to the creator source."
+      "provenance": "User confirmed on 2026-12-29 that supplied original VRM files were downloaded from the creator VRoid Hub pages. Pinned source blobs match the original repository copies, embedded permissive terms and matching official creator listings/visual previews. No independent creator-download digest comparison was obtained."
     },
     {
       "path": "public/models/village-dojo.glb",

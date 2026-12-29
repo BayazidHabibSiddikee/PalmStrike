@@ -1,23 +1,35 @@
-import { HUMAN_FIGHTERS } from '../src/humanFighterCatalog.ts';
+import { PREFERRED_FIGHTERS } from '../src/preferredFighterCatalog.ts';
 import { ORIGINAL_FIGHTERS } from '../src/originalFighterCatalog.ts';
 // A separate local-only review-free rehearsal. Never relax the normal release gate.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditAssets, renderCredits } from './check-assets.mjs';
+import { auditAssets, renderCredits, readVrmMeta, validateVrmMeta } from './check-assets.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root,'scripts/asset-manifest.json'),'utf8'));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export function reviewedPublicAssets(entries) {
   return entries.filter(e => e.status === 'documented' && e.path.startsWith('public/') && !e.path.endsWith('.vrm'));
 }
-const licenseName='MICROSOFT-ROCKETBOX-LICENSE.txt';
-const humanFolder=join(root,'assets/human-fighters');
-const humanNotice=()=>readFileSync(join(humanFolder,licenseName),'utf8');
-const escapeText=text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const rehearsalCredits=(entries,originals,staticBeta=false)=>renderCredits(entries.filter(e=>e.status==='documented'&&!e.path.endsWith('.vrm')))
-  .replace('</main>', staticBeta?'<h2>Human fighters: Atlas and Nyra</h2><p>Adapted from the Microsoft Rocketbox avatar library, <a href="https://github.com/microsoft/Microsoft-Rocketbox/tree/0943055db6ec570bcef9f2c8b41c9e5467c808f9">pinned source</a>. MIT license notice:</p><pre style="white-space:pre-wrap">'+escapeText(humanNotice())+'</pre></main>':originals.length?'<p>Original armored fighters Ronin Zero and Arcane Shade: PalmStrike Studio, generated from project source. No third-party character models included.</p></main>':'</main>');
+
+/** Only the two explicitly selected and documented VRoid downloads may join
+ * the static beta. Other source VRMs never enter either rehearsal output. */
+export function preferredStaticEntries(entries=manifest.assets) {
+  return PREFERRED_FIGHTERS.map(model=>{
+    const entry=entries.find(e=>e.path==='public/vrm/'+model.fileName);
+    if(!entry || entry.status!=='documented' || entry.sha256!==model.sha256 ||
+        entry.creator!==model.creator || typeof entry.provenance!=='string' || !entry.provenance.trim() ||
+        !entry.sources.includes(model.sourceUrl)) {
+      throw Error('Preferred fighter source evidence or pin missing: '+model.fileName);
+    }
+    return {model,entry};
+  });
+}
+const rehearsalCredits=(entries,originals,staticBeta=false)=>renderCredits([
+  ...entries.filter(e=>e.status==='documented'&&!e.path.endsWith('.vrm')),
+  ...(staticBeta?preferredStaticEntries(entries).map(({entry})=>entry):[]),
+]).replace('</main>', staticBeta?'<p>The two preferred VRoid Hub fighters retain their original embedded licensing information. See the creator links above.</p></main>':originals.length?'<p>Original armored fighters Ronin Zero and Arcane Shade: PalmStrike Studio, generated from project source. No third-party character models included.</p></main>':'</main>');
 export function rehearsalAssetsPlugin({staticBeta=false}={}) {
   return {
     name:'palmstrike-review-free-rehearsal',
@@ -35,21 +47,31 @@ export function rehearsalAssetsPlugin({staticBeta=false}={}) {
       for (const e of reviewedPublicAssets(manifest.assets)) {
         this.emitFile({type:'asset',fileName:e.path.slice(7),source:readFileSync(join(root,e.path))});
       }
-      for(const m of staticBeta?HUMAN_FIGHTERS:ORIGINAL_FIGHTERS){
-        const bytes=readFileSync(join(staticBeta?humanFolder:join(root,'.original-fighters-cache'),m.fileName));
-        if(digest(bytes)!==m.sha256) throw Error('Pinned fighter hash mismatch: '+m.fileName);
-        this.emitFile({type:'asset',fileName:m.url.slice(1),source:bytes});
+      if(staticBeta){
+        for(const {model,entry} of preferredStaticEntries()){
+          const bytes=readFileSync(join(root,entry.path));
+          if(bytes.length!==model.bytes||digest(bytes)!==model.sha256||
+              !validateVrmMeta(readVrmMeta(bytes),entry)||bytes.length>25*1024*1024) {
+            throw Error('Preferred fighter bytes, permissions or size changed: '+model.fileName);
+          }
+          this.emitFile({type:'asset',fileName:model.url.slice(1),source:bytes});
+        }
+      } else {
+        for(const m of ORIGINAL_FIGHTERS){
+          const bytes=readFileSync(join(root,'.original-fighters-cache',m.fileName));
+          if(digest(bytes)!==m.sha256) throw Error('Pinned fighter hash mismatch: '+m.fileName);
+          this.emitFile({type:'asset',fileName:m.url.slice(1),source:bytes});
+        }
       }
-      if(staticBeta)this.emitFile({type:'asset',fileName:'human-fighters/'+licenseName,source:humanNotice()});
       this.emitFile({type:'asset',fileName:'asset-credits.html',source:rehearsalCredits(manifest.assets,ORIGINAL_FIGHTERS,staticBeta)});
-      this.emitFile({type:'asset',fileName:'REHEARSAL.txt',source:'Local rehearsal only. Third-party VRM files under review are excluded. Not the final visual release.\n'});
+      this.emitFile({type:'asset',fileName:'REHEARSAL.txt',source:staticBeta?'Solo camera beta. Only the two documented preferred source VRMs included. Other VRMs under review excluded.\n':'Local rehearsal only. Third-party VRM files under review are excluded. Not the final visual release.\n'});
     }
   };
 }
 export function checkRehearsal(base, entries=manifest.assets, originals=entries===manifest.assets?ORIGINAL_FIGHTERS:[],staticBeta=base===join(root,'dist-static-beta')) {
   const expected = new Map(reviewedPublicAssets(entries).map(e=>[e.path.slice(7),e.sha256]));
-  for(const m of staticBeta?HUMAN_FIGHTERS:originals) expected.set(m.url.slice(1),m.sha256);
-  if(staticBeta)expected.set('human-fighters/'+licenseName,'17474e386e0b9e1a700cc3d06b2b0882a2c376d9c6b49c7f8274409b8f8d2352');
+  for(const m of staticBeta?preferredStaticEntries(entries).map(({model})=>model):originals) expected.set(m.url.slice(1),m.sha256);
+  const sourceAvatarDigests = new Set(entries.filter(e=>e.path.endsWith('.vrm')).map(e=>e.sha256));
   const blocked = new Set(entries.filter(e=>e.status==='review').map(e=>e.sha256));
   const seen = new Set();
   function walk(dir) {
@@ -59,10 +81,13 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
       if(st.isDirectory()) {walk(path);continue;}
       if(!st.isFile()) throw Error('Unexpected entry: '+rel);
       const bytes=readFileSync(path), hash=digest(bytes);
-      if(blocked.has(hash)||(/\.vrm$/i.test(rel)&&!expected.has(rel))||rel.startsWith('vrm/')) throw Error('Held avatar present: '+rel);
+      if(blocked.has(hash)||rel.startsWith('vrm/')) throw Error('Held avatar present: '+rel);
       if(expected.has(rel)) {
         if(hash!==expected.get(rel)) throw Error('Asset bytes changed: '+rel);
+        if(/\.vrm$/i.test(rel)&&bytes.length>25*1024*1024)throw Error('Avatar exceeds static asset size limit: '+rel);
         seen.add(rel);
+      } else if(sourceAvatarDigests.has(hash)||/\.vrm$/i.test(rel)||rel.startsWith('preferred-fighters/')) {
+        throw Error('Held avatar present: '+rel);
       } else if(!/^(?:assets\/[^/]+|hand-ai\/[^/]+\/(?:wasm\/)?[^/]+|index\.html|asset-credits\.html|REHEARSAL\.txt)$/.test(rel)) {
         throw Error('Unexpected public file: '+rel);
       }

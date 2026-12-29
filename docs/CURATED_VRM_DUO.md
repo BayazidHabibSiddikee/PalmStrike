@@ -5,7 +5,7 @@
 - P2: Space Suit (39,724 triangles; original file 20,625,940 bytes).
 - Total: 79,819 triangles / 43,287,260 source bytes (about 41.3 MiB), not installed size or GPU memory.
 - Long Hair and Retro 26 remain available in Character Studio but are no longer automatically selected by arena. Their original assets have not been altered or removed. The featured duo has about 31.5% fewer triangles than the other pair (116,499).
-- The four existing license/provenance review holds still apply. This does not grant commercial release clearance.
+- The earlier four provenance holds described the pre-confirmation state. As of 2026-12-29 only the two preferred originals are documented for the static beta; Long Hair and Retro 26 still block the full release. See [preferred cast evidence](PREFERRED_VRM_CAMERA_BETA.md).
 
 ## Runtime behavior
 - Check existing saved selections first; both default toggles independently support lightweight procedural fallback. Initial loads run serially after startup and preserve a responsive app, rather than blocking the menu on large downloads.

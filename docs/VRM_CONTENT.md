@@ -26,7 +26,7 @@ The original creator's matching title pages for Dress Style, Long Hair and
 Space Suit were checked on 2026-12-28 and agree with the embedded permissions.
 This is supporting evidence, not proof that the exact local bytes came from
 those downloads. Retro 26's matching creator listing has not been located.
-Do not mark any of the four as completely provenance-cleared yet. The legacy favicon of unknown origin was replaced with a conventional ICO
+Update (2026-12-29): the user confirmed that the supplied original VRM files came from the creator's VRoid Hub pages. Dress Style and Space Suit are now individually documented for the static camera beta (not independently downloaded/digest-matched); Long Hair and Retro 26 remain on review hold. See [preferred pair evidence](PREFERRED_VRM_CAMERA_BETA.md). The legacy favicon of unknown origin was replaced with a conventional ICO
 rendered from the existing original inline hand logo (editable SVG retained).
 
 The machine-readable inventory lives in `scripts/asset-manifest.json`.
@@ -34,8 +34,7 @@ The machine-readable inventory lives in `scripts/asset-manifest.json`.
 SHA-256, checks the actual VRM license fields, rejects unexpected public files,
 and verifies the generated credits page. Ordinary development builds run
 the integrity check automatically. `bun run check:release-assets` adds a
-strict refusal for any remaining provenance-review entry. It currently fails
-intentionally. It is a mandatory manual gate before a commercial release,
+strict refusal for any remaining provenance-review entry. It currently fails intentionally on Long Hair and Retro 26. It is a mandatory manual gate before a commercial release,
 not a claim of legal clearance or an automatic deployment workflow.
 Run `node scripts/check-assets.mjs --write-credits` after a reviewed manifest
 change; do not refresh hashes just to silence an unexpected alteration.
@@ -49,7 +48,7 @@ integrity record before packaging it. Real device/gameplay and camera tests
 remain separate release requirements.
 
 Use `bun run build:release` for a distributable candidate; it refuses to build
-while the strict asset gate remains unresolved. Normal development builds
+while the two remaining strict asset holds are unresolved. Normal development builds
 continue so the game can be improved and tested without claiming commercial
 clearance. In the 2026-12-28 check, all 11 public binary assets copied into
 `dist` matched their source hashes and the generated credits page matched

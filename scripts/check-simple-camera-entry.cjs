@@ -16,11 +16,11 @@ async function check(){
  try{
   const page=await browser.newPage({viewport:{width:390,height:740},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(90000);
-  const errors=[],assets=[],blocked=[],workers=[],humans=[],arenaModels=[];
+  const errors=[],assets=[],blocked=[],workers=[],fighters=[],arenaModels=[];
   page.on('worker',w=>{if(w.url().includes('handTracking.worker')){const record={url:w.url(),closed:false};record.closedSignal=new Promise(resolve=>w.on('close',()=>{record.closed=true;resolve();}));workers.push(record);}});
   page.on('pageerror',e=>{errors.push(e.message);console.error('page error',e.message);});
   page.on('console',m=>{if(m.text().includes('Hand worker recovering'))console.log(m.text());if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
-  page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});if(new URL(r.url()).pathname.startsWith('/models/'))arenaModels.push(r.url());if(r.url().includes('/human-fighters/')&&r.url().endsWith('.vrm'))humans.push({url:r.url(),status:r.status()});});
+  page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});if(new URL(r.url()).pathname.startsWith('/models/'))arenaModels.push(r.url());if(r.url().endsWith('.vrm'))fighters.push({url:r.url(),status:r.status()});});
   let releaseImport;
   const componentGate=new Promise(resolve=>{releaseImport=resolve;});
   await page.route('**/*',async r=>{
@@ -127,7 +127,7 @@ async function check(){
   await assertSimple();
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),0);
   assert.equal(assets.length,0);
-  assert.equal(humans.length,0,'Public human models must not load before Enter');
+  assert.equal(fighters.length,0,'Preferred models must not load before Enter');
   assert.equal(arenaModels.length,0,'Public title must not download a discarded arena');
   await enter.tap();
   await page.locator('#ps-landscape-gate').waitFor();
@@ -167,10 +167,10 @@ async function check(){
   assert.ok(arena&&!arena.includes('TRAINING VILLAGE'),'Training map selected for a fight');
   assert.equal(await page.getByRole('button',{name:'Roster',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'VRM',exact:true}).count(),0);
-  assert.deepEqual(humans.map(h=>[new URL(h.url).pathname,h.status]).sort(),[['/human-fighters/atlas.vrm',200],['/human-fighters/nyra.vrm',200]]);
-  assert.match((await page.locator('#ps-p-name').textContent()).trim().toUpperCase(),/^ATLAS(?:\s*·|$)/);
-  assert.match((await page.locator('#ps-e-name').textContent()).trim().toUpperCase(),/^NYRA(?:\s*·|$)/);
-  console.log('Enter Arena loaded both pinned human fighters into a random combat map:',arena);
+  assert.deepEqual(fighters.map(h=>[new URL(h.url).pathname,h.status]).sort(),[['/preferred-fighters/dress-style.vrm',200],['/preferred-fighters/space-suit.vrm',200]]);
+  assert.match((await page.locator('#ps-p-name').textContent()).trim().toUpperCase(),/^DRESS STYLE(?:\s*·|$)/);
+  assert.match((await page.locator('#ps-e-name').textContent()).trim().toUpperCase(),/^SPACE SUIT(?:\s*·|$)/);
+  console.log('Enter Arena loaded both pinned preferred fighters into a random combat map:',arena);
   await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:30000});
   await page.waitForFunction(count=>window.cameraFixture.draws>count+20,preflightDraws,{timeout:60000});
   await page.evaluate(()=>{window.cameraFixture.pair=true;});
