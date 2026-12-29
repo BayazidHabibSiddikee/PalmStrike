@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { canLocalStrikeConnect } from '../src/game/localStrikeCheck.ts';
+import * as THREE from 'three';
+import { canLocalStrikeConnect, yawFromForward } from '../src/game/localStrikeCheck.ts';
 
 describe('local strike contact gate', () => {
   test('requires range and a forward facing attack like authoritative rooms', () => {
@@ -16,4 +17,17 @@ describe('local strike contact gate', () => {
     expect(canLocalStrikeConnect(0, 0, 0, 1, 0, -1)).toBe(false);
     expect(canLocalStrikeConnect(0, 0, Number.NaN, 0, 1, 2)).toBe(false);
   });
+});
+
+
+test('rendered Three.js fight orientation really hits the opposing fighter in every direction',()=>{
+  const rig=new THREE.Group(),origin=new THREE.Vector3(0,0,1.35);
+  rig.position.copy(origin);
+  for(const target of [new THREE.Vector3(0,0,-1.05),new THREE.Vector3(0,0,3.75),new THREE.Vector3(2.4,0,1.35),new THREE.Vector3(-2.4,0,1.35)]){
+    rig.lookAt(target);
+    const yaw=yawFromForward(rig.getWorldDirection(new THREE.Vector3()));
+    expect(canLocalStrikeConnect(origin.x,origin.z,yaw,target.x,target.z,2.75)).toBeTrue();
+    const behind=origin.clone().multiplyScalar(2).sub(target);
+    expect(canLocalStrikeConnect(origin.x,origin.z,yaw,behind.x,behind.z,2.75)).toBeFalse();
+  }
 });

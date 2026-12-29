@@ -201,14 +201,14 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     move: MoveType.HEAVY_STRIKE,
     short: 'Kick',
     title: 'Guard Break Kick',
-    instruction: 'Keep your feet still. Hold both closed fists apart in the lower part of the camera view for a moment. Release them before repeating.',
+    instruction: 'Keep your feet still. Raise the index and middle fingers of either hand, curl the other two fingers, and hold for 0.15 seconds. Release the V-sign to repeat.',
     iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#f7dc9b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="10" r="5"/><path d="M27 16l-3 16 10 5 18-9M24 32l-6 23M25 20L13 28M28 21l12 3"/><path d="M47 17l7-5M51 38l8 2" stroke="#ff7a48"/></svg>`,
   },
   {
     move: MoveType.SPECIAL,
     short: 'Special',
     title: 'Palmstorm Special',
-    instruction: 'Raise both fists high and hold them still briefly to unleash your special wave. Release the pose before repeating.',
+    instruction: 'At full Chi, raise both closed fists and hold them still for 0.3 seconds to cast. Release the pose before repeating.',
     iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#fff0b3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="30" r="18" fill="rgba(247,220,155,0.14)" stroke="#f7dc9b"/><path d="M32 6v6M32 48v6M8 30h6M50 30h6M15 13l4 4M45 43l4 4M49 13l-4 4M19 43l-4 4"/><rect x="19" y="25" width="11" height="11" rx="3" fill="rgba(95,184,255,0.35)" stroke="#5fb8ff"/><rect x="34" y="25" width="11" height="11" rx="3" fill="rgba(255,122,72,0.35)" stroke="#ff7a48"/></svg>`,
   },
 ];
@@ -583,7 +583,7 @@ export class GameHUD {
       </main>
 
       <footer class="ps-title-footer">
-        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; LOW FISTS APART · KICK &nbsp; BOTH FISTS RAISED · SPECIAL</p>
+        <p class="ps-control-hint">BOTH OPEN PALMS · MOVE &nbsp; FIST THRUST · PUNCH &nbsp; ONE OPEN PALM · BLOCK &nbsp; HANDS TOGETHER · GUARD &nbsp; TWO-FINGER V · KICK &nbsp; FULL CHI + BOTH FISTS HIGH · MAGIC</p>
         <span class="ps-footer-note">HAND GESTURES ONLY</span>
       </footer>
     `;
@@ -823,8 +823,8 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="rightPunch"><span>Right fist · Cross</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
-        <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
-        <div class="ps-training-row" data-drill="kick"><span id="ps-spell-heavy-hint">Two low fists apart · Kick</span><span>&#9675;</span></div>
+        <div class="ps-training-row" data-drill="special"><span>Full Chi · Both fists high 0.3s</span><span>&#9675;</span></div>
+        <div class="ps-training-row" data-drill="kick"><span id="ps-spell-heavy-hint">Hold index + middle up · Kick</span><span>&#9675;</span></div>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -2195,7 +2195,7 @@ export class GameHUD {
     } else if (step.move === MoveType.HEAVY_STRIKE) {
       this.tutCoachEl.textContent = snap.handsDetected < 2
         ? 'Show both hands first.'
-        : 'Hold two closed fists apart in the lower part of the preview, then release.';
+        : 'Hold index + middle up for 0.15s, with the other two fingers curled. Release to repeat.';
     } else if (step.move === MoveType.SPECIAL) {
       if (snap.handsDetected < 2) {
         this.tutCoachEl.textContent = 'Raise BOTH hands high into the upper half of the camera frame together.';
@@ -2793,9 +2793,9 @@ export class GameHUD {
       if(perf.textContent!==line)perf.textContent=line;
       const magic=snap.gamePack==='sorcery_clash';
       this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.textContent = magic
-        ? 'Hold two low fists apart · Rune Shatter'
-        : snap.gamePack==='hand_combat' ? 'Hold two low fists apart · Kick' : 'Hold two low fists apart · Heavy';
-      for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Both fists raised · Astral Nova':'Both fists raised · Special']]){
+        ? 'Hold V-sign 0.15s · Rune Shatter'
+        : snap.gamePack==='hand_combat' ? 'Hold V-sign 0.15s · Kick' : 'Hold V-sign 0.15s · Heavy';
+      for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Full Chi · Both fists high 0.3s':'Full Chi · Both fists high 0.3s']]){
         const item=this.trainingCardEl.querySelector<HTMLElement>('[data-drill="'+drill+'"] span');
         if(item&&item.textContent!==label)item.textContent=label;
       }

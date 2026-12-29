@@ -234,4 +234,5 @@ test('public camera practice is a separate optional entry with the actual camera
   expect(practice).toContain("this.p2AnimState");
   expect(practice).not.toContain('this.ai.update(');
   expect(practice).not.toContain('this.resolveEnemyAttack(');
+  expect(source).toContain('if(!(STATIC_BETA && this.phase===GamePhase.TRAINING && !this.manualPractice))this.enemyPos.addScaledVector(pushDir, pushDist)');
 });

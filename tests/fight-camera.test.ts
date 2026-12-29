@@ -134,10 +134,9 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
     arena:{cameraClearance:{blocked:(_:THREE.Vector3,points:readonly FighterCameraPoint[])=>{
       expect(points).toEqual([local,remote]);clearanceQueries++;return false;
     }},finish:{update:()=>{callOrder.push('finish');visible(camera,[local,remote]);}}},
-    handTrails:{update:()=>{callOrder.push('trails');visible(camera,[local,remote]);}},
   });
   game.updateCamera(1/60);
-  expect(callOrder).toEqual(['trails','finish']);
+  expect(callOrder).toEqual(['finish']);
   expect(clearanceQueries).toBe(2);
   expect(game.cameraPoints).toEqual([local,remote]);
   expect(local.toArray()).toEqual([3.5,0,0]);

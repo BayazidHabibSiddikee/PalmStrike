@@ -605,6 +605,24 @@ test('close guard no longer masks either fist strike through the real gesture/pr
   hub.dispose();
 });
 
+test('forward closed-fist expansion produces a punch edge even without lateral movement',async()=>{
+  engine.dispose();let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);const hub=new InputHub();hub.register(provider);
+  await engine.start(fakeStream().stream);
+  const frame=(scale:number,dt=60)=>{const sample=trackedFist(.40,0,'Right');const lm=sample.landmarks[0];
+    for(const point of lm)point.y=.65+(point.y-.65)*scale;
+    clock+=dt;(engine as any).applyReading(sample,clock);return hub.poll(0,clock);};
+  clock+=1000;
+  expect(frame(1).actions).toEqual([]);
+  expect(frame(1).actions).toEqual([]);
+  const thrust=frame(1.10);
+  expect(engine.getSnapshot().leftPose).toBe('fist');
+  expect(thrust.actions.filter(a=>a.pressed).map(a=>a.action)).toEqual([MoveType.LEFT_PUNCH]);
+  expect(hub.poll(0,clock).actions).toEqual([]);
+  hub.dispose();
+});
+
 test('high fists still allow a jab; deliberate special hold triggers once per pose',async()=>{
   engine.dispose();
   let provider:WebcamHandProvider;
@@ -713,50 +731,58 @@ test('separating guarded hands immediately restores steering instead of retainin
   hub.dispose();
 });
 
-test('low separated fists trigger exactly one kick, even at a slower cadence, with explicit release to repeat',async()=>{
+function vSign(x:number,label='Right') {
+  const sample = trackedFist(x,0,label);
+  for(const i of [8,12]) sample.landmarks[0][i].y=.46;
+  return sample;
+}
+
+test('one-hand V-sign emits one kick edge through the provider and hub, then rearms on release',async()=>{
   engine.dispose();let provider:WebcamHandProvider;
   engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
   provider=new WebcamHandProvider(engine);const hub=new InputHub();hub.register(provider);
   await engine.start(fakeStream().stream);
-  const low=()=>{
-    const pair=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
-    pair.landmarks.forEach(lm=>lm.forEach(p=>p.y+=.11));return pair;
-  };
-  const frame=(reading:any,step=100)=>{clock+=step;(engine as any).applyReading(reading,clock);return hub.poll(0,clock);};
+  const frame=(reading:any,step=50)=>{clock+=step;(engine as any).applyReading(reading,clock);return hub.poll(0,clock);};
   clock+=1000;
   const edges:MoveType[]=[];
-  for(let i=0;i<18;i++){
-    const f=frame(low(),130);
+  for(let i=0;i<4;i++) edges.push(...frame(vSign(.3)).actions.filter(a=>a.pressed).map(a=>a.action));
+  expect(edges).toEqual([]);
+  for(let i=0;i<15;i++){
+    const f=frame(vSign(.3));
     edges.push(...f.actions.filter(a=>a.pressed).map(a=>a.action));
-    if(i>0){expect(f.moveZ).toBe(0);expect(f.moveX).toBe(0);}
-    expect(f.strongGuardHeld).toBeFalse();
+    expect(f.moveX).toBe(0);expect(f.moveZ).toBe(0);
+    expect(f.strongGuardHeld).toBeFalse();expect(f.guardHeld).toBeFalse();
   }
   expect(edges).toEqual([MoveType.HEAVY_STRIKE]);
-  // An in-flight expiry is not a release/re-arm: no repeated heavy edge.
+  expect(hub.poll(0,clock).actions).toEqual([]);
+  // Expiry while a new capture is in flight cannot itself rearm the action.
   clock+=250;(engine as any).waitForFreshData(clock,true);
   expect(hub.poll(0,clock).actions).toEqual([]);
-  for(let i=0;i<8;i++)edges.push(...frame(low(),100).actions.filter(a=>a.pressed).map(a=>a.action));
+  for(let i=0;i<8;i++)edges.push(...frame(vSign(.3),100).actions.filter(a=>a.pressed).map(a=>a.action));
   expect(edges).toEqual([MoveType.HEAVY_STRIKE]);
-  frame(joinHands(openHand(.30,'Right'),openHand(.70,'Left')));
+  // A genuinely stale frame cannot release the latch either.
+  clock+=500;(engine as any).applyReading(vSign(.3),clock-450);
+  for(let i=0;i<8;i++)edges.push(...frame(vSign(.3),100).actions.filter(a=>a.pressed).map(a=>a.action));
+  expect(edges).toEqual([MoveType.HEAVY_STRIKE]);
+  frame(openHand(.3,'Right'));
   const repeat:MoveType[]=[];
-  for(let i=0;i<12;i++)repeat.push(...frame(low(),120).actions.filter(a=>a.pressed).map(a=>a.action));
+  for(let i=0;i<12;i++)repeat.push(...frame(vSign(.3),100).actions.filter(a=>a.pressed).map(a=>a.action));
   expect(repeat.filter(m=>m===MoveType.HEAVY_STRIKE)).toEqual([MoveType.HEAVY_STRIKE]);
   hub.dispose();
 });
 
-test('no kick on a single low fist, high fists, brief low hold or stale detection',async()=>{
+test('low fists and a brief or stale V-sign do not kick; either anatomical side can hold the sign',async()=>{
   await engine.start(fakeStream().stream);const e=engine as any;
   const low=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
   low.landmarks.forEach(lm=>lm.forEach(p=>p.y+=.11));
-  const single={landmarks:[low.landmarks[0]],handedness:[low.handedness[0]]};
   clock+=1000;
-  for(let i=0;i<20;i++){clock+=100;e.applyReading(single,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
-  for(let i=0;i<2;i++){clock+=100;e.applyReading(low,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
-  clock+=500;e.applyReading(low,clock-450);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
-  clock+=100;e.applyReading(low,clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
-  const high=joinHands(trackedFist(.30,0,'Right'),trackedFist(.70,0,'Left'));
-  high.landmarks.forEach(lm=>lm.forEach(p=>p.y-=.25));
-  for(let i=0;i<20;i++){clock+=100;e.applyReading(high,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+  for(let i=0;i<20;i++){clock+=100;e.applyReading(low,clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+  for(let i=0;i<2;i++){clock+=50;e.applyReading(vSign(.7,'Left'),clock);expect(engine.getSnapshot().move).not.toBe(MoveType.HEAVY_STRIKE);}
+  clock+=500;e.applyReading(vSign(.7,'Left'),clock-450);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  clock+=50;e.applyReading(vSign(.7,'Left'),clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  const moves:MoveType[]=[];
+  for(let i=0;i<12;i++){clock+=50;e.applyReading(vSign(.7,'Left'),clock);moves.push(engine.getSnapshot().move);}
+  expect(moves.filter(m=>m===MoveType.HEAVY_STRIKE)).toEqual([MoveType.HEAVY_STRIKE]);
 });
 
 test('recent local timing distinguishes actual detections from usable timely hand input',async()=>{

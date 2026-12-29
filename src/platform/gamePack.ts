@@ -34,7 +34,7 @@ export const GAME_PACKS: Record<GamePackId, GamePackDef> = {
     name: 'Hand Combat',
     badge: 'MARTIAL',
     tagline: 'Precision martial arts with jab-cross finishers, guard-break kicks, and parries.',
-    weaponLabel: 'Glowing Chi Hand Wraps',
+    weaponLabel: 'Chi-Charged Fingertips',
     signatureMechanic: 'Crisp close-range chain finishers & parry windows',
     projectileMode: false,
     slamShockwave: false,

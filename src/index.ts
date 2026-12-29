@@ -34,7 +34,6 @@ import {
 import { FighterAnimState, FighterRig } from './fighterRig.ts';
 import type { GestureEngine } from './gestureEngine.ts';
 import { RoomVoiceChat } from './voiceChat.ts';
-import { HandFingertipTrails } from './handTrails.ts';
 import { GameHUD } from './hud.ts';
 import { CombatParticles } from './particles.ts';
 import type { ImpactEvent } from './game/cinematicImpact.ts';
@@ -90,7 +89,7 @@ import {
   grantDailyTrialRewards,
 } from './dailyTrial.ts';
 import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
-import { canLocalStrikeConnect } from './game/localStrikeCheck.ts';
+import { canLocalStrikeConnect, yawFromForward } from './game/localStrikeCheck.ts';
 import { InputHub, type AggregatedInputState } from './input/inputHub.ts';
 import { LandscapeGate } from './game/landscapeGate.ts';
 import { PendingCameraCapture, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
@@ -178,7 +177,6 @@ class PalmStrikeScript extends xb.Script {
   private gestureCanvas: HTMLCanvasElement | null = null;
   private particles!: CombatParticles;
   private packVfx!: PackVfxEngine;
-  private handTrails!: HandFingertipTrails;
   private ai = new CombatAI();
 
   private arena: BuiltArena | null = null;
@@ -528,13 +526,11 @@ class PalmStrikeScript extends xb.Script {
     this.rimLight.position.set(-7, 6, -9);
     this.add(this.rimLight);
 
-    // Pooled particle effects & camera-space fingertip ribbons
+    // Pooled particle effects; charged magic follows avatar finger joints.
     this.particles = new CombatParticles();
     this.add(this.particles.group);
     this.packVfx = new PackVfxEngine();
     this.add(this.packVfx.group);
-    this.handTrails = new HandFingertipTrails();
-    this.add(this.handTrails.group);
 
     // Player articulated rig
     const style = STYLES[this.styleId];
@@ -1183,7 +1179,6 @@ class PalmStrikeScript extends xb.Script {
             if (status !== 'active' || waitingForData) {
               this.cameraReadiness.reset();
               this.cameraHadHands = false;
-              this.handTrails?.clear();
               this.webcamProvider?.clear();
             }
             if (status === 'active') {
@@ -1206,18 +1201,7 @@ class PalmStrikeScript extends xb.Script {
             this.pauseForCameraStatus(status, label);
             this.pushHud();
           },
-          (left, right, move) => {
-            const boostColor =
-              move === MoveType.SPECIAL
-                ? 0xfff0b3
-                : move === MoveType.STRONG_GUARD
-                  ? 0xf7dc9b
-                  : null;
-            this.handTrails?.setTrackedFrame(
-              { left, right, boostColor },
-              xb.core.camera,
-            );
-          },
+          undefined, // no screen-space camera ribbons: avatar fingertips are rendered directly
           (gSnap) => {
             if (this.cameraDisposed) return;
             this.gestureLabel = gSnap.label;
@@ -2247,6 +2231,7 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private executePlayerMove(move: MoveType): void {
+    if(move===MoveType.SPECIAL&&this.playerChi<MAX_CHI){this.triggerCallout('CHARGE CHI FIRST');return;}
     if (this.mode === 'online' && this.net.role === 'host' && this.net.isConnected) {
       this.net.sendAction(move, this.playerPos, this.playerRig.root.rotation.y, true);
     }
@@ -2301,6 +2286,10 @@ class PalmStrikeScript extends xb.Script {
 
     if (move === MoveType.SPECIAL) {
       this.playerChi = 0;
+      this.playerRig.setChiAura(0); // remove charge the instant casting consumes it
+      for(const side of ['left','right'] as const){
+        this.particles.spawnBurst(this.playerRig.getGloveWorldPosition(side,new THREE.Vector3()),0xb8ecff,18,3.1,.66);
+      }
       this.markTraining('special');
       this.sound.playSpecial();
       this.camZoomBoost = Math.max(this.camZoomBoost, 7.5);
@@ -2568,10 +2557,13 @@ class PalmStrikeScript extends xb.Script {
     const pack = GAME_PACKS[this.gamePack];
 
     if (!canLocalStrikeConnect(
-      this.playerPos.x, this.playerPos.z, this.playerRig.root.rotation.y,
+      this.playerPos.x, this.playerPos.z, yawFromForward(this.playerRig.root.getWorldDirection(this._scratchB)),
       this.enemyPos.x, this.enemyPos.z, data.range * pack.rangeMult + 0.35,
       move === MoveType.SPECIAL,
-    )) return;
+    )) {
+      if(this.phase===GamePhase.TRAINING) this.triggerCallout('OUT OF RANGE · MOVE CLOSER');
+      return;
+    }
 
     if (pack.projectileMode && isSpellMove(move)) {
       const handSide = move === MoveType.LEFT_PUNCH ? 'left' : 'right';
@@ -2958,7 +2950,9 @@ class PalmStrikeScript extends xb.Script {
       : strikeMove === MoveType.SPECIAL
         ? 0.55
         : 0.22;
-    this.enemyPos.addScaledVector(pushDir, pushDist);
+    // A stationary camera-practice dummy must not permanently drift out of
+    // punch range after one cast or kick. Live matches retain real knockback.
+    if(!(STATIC_BETA && this.phase===GamePhase.TRAINING && !this.manualPractice))this.enemyPos.addScaledVector(pushDir, pushDist);
 
     if (this.phase === GamePhase.PLAYING && this.mode !== 'daily' && this.enemyHp <= 0) {
       this.finishRound('p1');
@@ -3992,7 +3986,6 @@ class PalmStrikeScript extends xb.Script {
       // Release held keys, gesture edges and authoritative movement immediately.
       this.releaseNetworkInput();
       this.cameraReadiness.reset();
-      this.handTrails?.clear();
       this.arena?.finish?.reset();
     }
     return blocked;
@@ -5331,7 +5324,6 @@ class PalmStrikeScript extends xb.Script {
     } else {
       this.fightCamera.shot(cam, this._camTarget, this._camLook, dt, this.baseCamFov, effects, shotKind);
     }
-    this.handTrails?.update(dt, cam);
     if (this.arena?.finish) {
       const renderer=xb.core.renderer;
       const pixels=renderer instanceof THREE.WebGLRenderer&&this.save.graphicsProfile==='cinematic'
@@ -5563,7 +5555,6 @@ class PalmStrikeScript extends xb.Script {
     this.clearRemoteRigs();
     this.gesture?.dispose();
     this.net?.dispose();
-    this.handTrails?.dispose();
     this.hud?.dispose();
     this.arenaSky?.clear();
     this.arenaSky = null;

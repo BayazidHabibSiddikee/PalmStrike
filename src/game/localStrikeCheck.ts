@@ -1,3 +1,9 @@
+/** World-space horizontal facing, not Euler Y (a 180° Three.js lookAt
+ * may encode the same orientation as X/Z flips with Euler Y equal to 0). */
+export function yawFromForward(forward: {x:number;z:number}):number{
+  return Math.atan2(forward.x,forward.z);
+}
+
 /** Local melee contact gate, aligned with the authoritative room hit cone. */
 export function canLocalStrikeConnect(
   attackerX: number,

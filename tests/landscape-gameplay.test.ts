@@ -17,19 +17,19 @@ test('actual game orientation sync releases controls once and uses neutral input
  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
  const start=source.indexOf('  private syncLandscape('),end=source.indexOf('  update() {',start);
  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class Fixture { '+source.slice(start,end)+' }');
- let now=100,portrait=true,spectating=false,releases=0,resets=0,trailClears=0,finishResets=0;
+ let now=100,portrait=true,spectating=false,releases=0,resets=0,finishResets=0;
  const calls:Array<[boolean,boolean,boolean]>=[];
  const Fixture=new Function('GamePhase','performance',js+';return Fixture;')(GamePhase,{now:()=>now});
  const game=Object.assign(new Fixture(),{
    phase:GamePhase.PLAYING,mode:'server_arena',roundTimer:41,cameraPausePhase:null,pendingCameraAction:null,orientationSuspended:false,orientationResumeUntil:0,
    landscapeGate:{sync:(active:boolean,online:boolean,preparing:boolean)=>{calls.push([active,online,preparing]);return active&&portrait;}},
    authClient:{getSnapshot:()=>({selfTeam:spectating?'spectator':'red'})},
-   releaseNetworkInput:()=>releases++,cameraReadiness:{reset:()=>resets++},handTrails:{clear:()=>trailClears++},
+   releaseNetworkInput:()=>releases++,cameraReadiness:{reset:()=>resets++},
    arena:{finish:{reset:()=>finishResets++}},
  });
  expect(game.syncLandscape()).toBe(true);
  expect(game.syncLandscape()).toBe(true);
- expect([releases,resets,trailClears,finishResets]).toEqual([1,1,1,1]);
+ expect([releases,resets,finishResets]).toEqual([1,1,1]);
  const action={action:MoveType.LEFT_PUNCH,pressed:true};
  const raw={moveX:1,moveZ:-1,aimYaw:2,guardHeld:true,strongGuardHeld:true,leftIntensity:1,rightIntensity:1,actions:[action],activeSources:[]};
  const neutral=game.neutraliseRotatedInput(raw);
@@ -37,7 +37,7 @@ test('actual game orientation sync releases controls once and uses neutral input
  expect(neutral.guardHeld).toBe(false);expect(neutral.strongGuardHeld).toBe(false);
  expect(raw.actions).toEqual([action]);expect(game.phase).toBe(GamePhase.PLAYING);expect(game.roundTimer).toBe(41);
  portrait=false;expect(game.syncLandscape()).toBe(false);
- expect([releases,resets,trailClears,finishResets]).toEqual([2,2,2,2]);
+ expect([releases,resets,finishResets]).toEqual([2,2,2]);
  expect(game.neutraliseRotatedInput(raw).actions).toEqual([]);
  now+=301;expect(game.neutraliseRotatedInput(raw)).toBe(raw);
  spectating=true;portrait=true;expect(game.syncLandscape()).toBe(false);

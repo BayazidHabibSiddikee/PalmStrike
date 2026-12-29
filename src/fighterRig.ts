@@ -1,6 +1,7 @@
 import { LICENSED_MOTION_BETA, LicensedLegMotion } from './game/locomotion.ts';
 import { FootworkTracker, STATIONARY_FOOTWORK, type Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
+import {ChiFingertips} from './game/chiFingertips.ts';
 import type { GamePackId } from './platform/gamePack.ts';
 import { FighterPalette, MoveType } from './types.ts';
 import { sampleKickPose, usesKickPresentation } from './game/kickPose.ts';
@@ -79,6 +80,9 @@ export class FighterRig {
   private isBoss = false;
   private vrmAvatar: VrmAvatarController | null = null;
   private firstPersonView=false;
+  private readonly chiFingertips=new ChiFingertips();
+  private readonly tipPoint=new THREE.Vector3();
+  private readonly tipPrevious=new THREE.Vector3();
   private packId: GamePackId = 'hand_combat';
   private readonly packPropGroups: Record<GamePackId, THREE.Group[]> = {
     hand_combat: [],
@@ -665,13 +669,14 @@ export class FighterRig {
       trackProp(g, idx === 0 ? this.leftElbow : this.rightElbow, idx === 0 ? 'left' : 'right'),
     );
 
+    this.root.add(this.chiFingertips.points);
     this.setGamePack(this.packId);
   }
 
   public setGamePack(pack: GamePackId): void {
     this.packId = pack;
     (Object.keys(this.packPropGroups) as GamePackId[]).forEach((id) => {
-      const visible = id === pack && !(this.firstPersonView && id==='hand_combat');
+      const visible = id === pack && id!=='hand_combat'; // charge now appears at the fingertips, not oversized wrist rings
       for (const grp of this.packPropGroups[id]) {
         grp.visible = visible;
       }
@@ -723,6 +728,7 @@ export class FighterRig {
   }
 
   public setChiAura(ratio: number): void {
+    this.chiFingertips.setCharge(ratio);
     const clamped = Math.max(0, Math.min(1, ratio));
     if (clamped >= 0.99) {
       this.auraRing.material.opacity = 0.55 + Math.sin(this.time * 8) * 0.2;
@@ -838,6 +844,22 @@ export class FighterRig {
     this.head.visible=!active;
     this.setGamePack(this.packId); // wrist rings obscure the opponent at eye level
     this.vrmAvatar?.setFirstPersonView(active);
+  }
+
+  private updateChiFingertips():void{
+    if(!this.chiFingertips.active)return;
+    this.root.updateWorldMatrix(true,false);
+    this.chiFingertips.begin();
+    for(const side of ['left','right'] as const){
+      let mapped=0;
+      for(const finger of ['Thumb','Index','Middle','Ring','Little'] as const){
+        if(this.vrmAvatar?.getFingertipWorldPosition(side,finger,this.tipPoint,this.tipPrevious)){
+          this.root.worldToLocal(this.tipPoint);this.chiFingertips.add(this.tipPoint);mapped++;
+        }
+      }
+      if(!mapped){this.getGloveWorldPosition(side,this.tipPoint);this.root.worldToLocal(this.tipPoint);this.chiFingertips.add(this.tipPoint);}
+    }
+    this.chiFingertips.end();
   }
 
   public getHeadWorldPosition(out: THREE.Vector3): THREE.Vector3 {
@@ -1244,6 +1266,7 @@ export class FighterRig {
         this.hitFlash = Math.max(0, this.hitFlash - dt * 5.2);
       }
       this.vrmAvatar.setHitFlash(this.hitFlash);
+      this.updateChiFingertips();
       void this._lookVec;
       return;
     }
@@ -1318,6 +1341,7 @@ export class FighterRig {
         this.flashMats[i].emissive.copy(this.baseEmissives[i]);
       }
     }
+    this.updateChiFingertips();
   }
 
   public mapMoveToAnim(move: MoveType): FighterAnimState {
@@ -1345,6 +1369,7 @@ export class FighterRig {
 
   public dispose(): void {
     this.detachVrm(true);
+    this.chiFingertips.dispose();
     for (const g of this.ownedGeometries) g.dispose();
     for (const m of this.ownedMaterials) m.dispose();
   }

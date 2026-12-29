@@ -320,6 +320,17 @@ export class VrmAvatarController {
     });
   }
 
+  /** Locate the actual rendered distal joint plus a short extension toward
+   * the end of the finger. No inference coordinates leak into the 3D world. */
+  public getFingertipWorldPosition(side:'left'|'right',finger:'Thumb'|'Index'|'Middle'|'Ring'|'Little',out:THREE.Vector3,previous:THREE.Vector3):boolean {
+    const distal=this.vrm.humanoid.getRawBoneNode((side+finger+'Distal') as VRMHumanBoneName);
+    const prev=this.vrm.humanoid.getRawBoneNode((side+finger+(finger==='Thumb'?'Proximal':'Intermediate')) as VRMHumanBoneName);
+    if(!distal)return false;
+    distal.getWorldPosition(out);
+    if(prev){prev.getWorldPosition(previous);previous.subVectors(out,previous);out.addScaledVector(previous,.70);}
+    return true;
+  }
+
   public getHeadWorldPosition(out: THREE.Vector3): THREE.Vector3 {
     const head = this.retargeter.getBoneNode('head');
     if (head) {

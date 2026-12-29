@@ -43,16 +43,21 @@ for(const model of BUNDLED_VRM_MODELS){
   const knee=retargeter.getBoneNode('rightLowerLeg')!;
   for(let n=0;n<60;n++)retargeter.update(1/60,'idle',0,0);
   const rest=thigh.quaternion.clone(),kneeRest=knee.quaternion.clone();
-  let maximum=0,kneeMaximum=0;
+  const foot=vrm.humanoid.getRawBoneNode('rightFoot')!,hips=vrm.humanoid.getRawBoneNode('hips')!;
+  const forward=()=>{vrm.scene.updateMatrixWorld(true);return foot.getWorldPosition(new THREE.Vector3()).z-hips.getWorldPosition(new THREE.Vector3()).z;};
+  const idleForward=forward();
+  let maximum=0,kneeMaximum=0,maxForward=idleForward;
   for(let frame=0;frame<=48;frame++){
    retargeter.update(1/60,'heavy_kick',frame/48,0);
    expect(thigh.quaternion.toArray().every(Number.isFinite)).toBe(true);
    expect(knee.quaternion.toArray().every(Number.isFinite)).toBe(true);
    maximum=Math.max(maximum,rest.angleTo(thigh.quaternion));
    kneeMaximum=Math.max(kneeMaximum,kneeRest.angleTo(knee.quaternion));
+   maxForward=Math.max(maxForward,forward());
   }
   expect(maximum).toBeGreaterThan(.6);
   expect(kneeMaximum).toBeGreaterThan(.3);
+  expect(maxForward-idleForward).toBeGreaterThan(.25);
   for(let n=0;n<60;n++)retargeter.update(1/60,'idle',0,0);
   expect(rest.angleTo(thigh.quaternion)).toBeLessThan(.03);
   expect(kneeRest.angleTo(knee.quaternion)).toBeLessThan(.03);

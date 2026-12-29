@@ -82,6 +82,8 @@ export class GestureEngine {
   private lastPunchTime = 0;
   private kickPoseSince: number | null = null;
   private kickPoseLatched = false;
+  private kickHeldSide: 'Left' | 'Right' | null = null;
+  private kickLatchedSide: 'Left' | 'Right' | null = null;
   private specialPoseSince: number | null = null;
   private specialPoseLatched = false;
   private holdLabel = '';
@@ -458,11 +460,17 @@ export class GestureEngine {
     if (first) this.dataRecoverySince = now;
     const priorTime = this.lastVideoTime;
     const priorPunchTime = this.lastPunchTime;
+    const priorKickLatch = this.kickPoseLatched, priorKickSide = this.kickLatchedSide;
+    const priorSpecialLatch = this.specialPoseLatched;
     // Old held controls expire immediately. If a new capture is genuinely
     // in flight, keep only the previous motion sample for timestamp-checked
     // comparison. A late/empty result or a >400ms sample gap cannot strike.
     this.resetTracking('Waiting for camera frames', inFlight);
     this.lastPunchTime = priorPunchTime;
+    // Losing camera samples is not an observed pose release. Reset timing
+    // and identity as needed, but do not repeat an already latched action.
+    this.kickPoseLatched = priorKickLatch; this.kickLatchedSide = priorKickSide;
+    this.specialPoseLatched = priorSpecialLatch;
     this.lastVideoTime = priorTime;
     // Set recovery state before telemetry/status callbacks, so even training
     // (which normally allows no hands) cannot consume an old ready action.
@@ -500,6 +508,7 @@ export class GestureEngine {
     if (!preserveMotion) {
       this.kickPoseSince = null;
       this.kickPoseLatched = false;
+      this.kickHeldSide = this.kickLatchedSide = null;
       this.specialPoseSince = null;
       this.specialPoseLatched = false;
     }
@@ -535,7 +544,7 @@ export class GestureEngine {
   /**
    * Tilt-invariant 3D finger-curl pose classification driven by user calibration thresholds.
    */
-  private classifyPose(lm: NormalizedLandmark[]): { pose: HandPose; curlRatio: number } {
+  private classifyPose(lm: NormalizedLandmark[]): { pose: HandPose; curlRatio: number; kick?: boolean } {
     const wrist = lm[0];
     const tips = [8, 12, 16, 20];
     const pips = [6, 10, 14, 18];
@@ -550,23 +559,37 @@ export class GestureEngine {
 
     let curled = 0;
     let extended = 0;
+    const fingers: Array<'curl' | 'extend' | 'unknown'> = [];
     const ratios: number[] = [];
     for (let i = 0; i < 4; i++) {
       const tipDist = dist3(lm[tips[i]], wrist);
       const pipDist = Math.max(0.01, dist3(lm[pips[i]], wrist));
       const mcpDist = Math.max(0.01, dist3(lm[mcps[i]], wrist));
       ratios.push(tipDist / pipDist);
-      if (tipDist < pipDist * fistThr || tipDist < mcpDist * fistMcpThr) {
-        curled++;
-      } else if (tipDist > pipDist * palmThr && tipDist > mcpDist * palmMcpThr) {
-        extended++;
-      }
+      // Joint directions provide a second view when a fist points into
+      // the camera and wrist-to-tip distances become foreshortened.
+      const m = lm[mcps[i]], p = lm[pips[i]], t = lm[tips[i]];
+      const a = [p.x - m.x, p.y - m.y, (p.z - m.z) * 0.65];
+      const b = [t.x - p.x, t.y - p.y, (t.z - p.z) * 0.65];
+      const denom = Math.hypot(...a) * Math.hypot(...b);
+      const cosine = denom > 0.0001 ? a.reduce((sum, v, j) => sum + v * b[j], 0) / denom : null;
+      const radiallyCurled = tipDist < pipDist * fistThr || tipDist < mcpDist * fistMcpThr;
+      const radiallyExtended = tipDist > pipDist * palmThr && tipDist > mcpDist * palmMcpThr;
+      if (radiallyCurled || (cosine !== null && cosine < 0.05 && !radiallyExtended)) {
+        curled++; fingers.push('curl');
+      } else if (radiallyExtended || (cosine !== null && cosine > 0.75 && tipDist >= pipDist * palmThr)) {
+        extended++; fingers.push('extend');
+      } else fingers.push('unknown');
     }
 
     ratios.sort((a, b) => a - b);
     // Average of the two middle fingers gives a stable curl reading for calibration UI
     const curlRatio = (ratios[1] + ratios[2]) * 0.5;
 
+    // V-sign: index and middle extended, ring and little finger curled.
+    // Thumb position is irrelevant. Never classify the V as a fist.
+    if (fingers[0] === 'extend' && fingers[1] === 'extend' && fingers[2] === 'curl' && fingers[3] === 'curl')
+      return { pose: 'neutral', curlRatio, kick: true };
     if (curled >= 3) return { pose: 'fist', curlRatio };
     if (extended >= 3) return { pose: 'palm', curlRatio };
     // Fallback for straight-on foreshortened fists: tips tucked close to palm center
@@ -575,7 +598,7 @@ export class GestureEngine {
     for (let i = 0; i < 4; i++) {
       if (dist3(lm[tips[i]], lm[9]) < palmSize * (0.85 * (fistThr / 1.07))) nearPalm++;
     }
-    if (nearPalm >= 3) return { pose: 'fist', curlRatio };
+    if (nearPalm >= 3 || (curled >= 2 && extended === 0 && nearPalm >= 2)) return { pose: 'fist', curlRatio };
     return { pose: 'neutral', curlRatio };
   }
 
@@ -722,6 +745,8 @@ export class GestureEngine {
     let rightLm: NormalizedLandmark[] | null = null;
     let leftPose: HandPose = 'none';
     let rightPose: HandPose = 'none';
+    let leftKick = false;
+    let rightKick = false;
     let leftCurlRatio = 0;
     let rightCurlRatio = 0;
     let handScaleSum = 0;
@@ -773,13 +798,14 @@ export class GestureEngine {
         time: now,
       });
 
-      const { pose, curlRatio } = this.classifyPose(lm);
+      const { pose, curlRatio, kick } = this.classifyPose(lm);
       if (side === 'Left') {
         leftLm = lm;
         leftSpeed = spd;
         leftRelScaleVel = relScVel;
         leftZVel = zVel;
         leftPose = pose;
+        leftKick = kick === true;
         leftCurlRatio = curlRatio;
       } else {
         rightLm = lm;
@@ -787,6 +813,7 @@ export class GestureEngine {
         rightRelScaleVel = relScVel;
         rightZVel = zVel;
         rightPose = pose;
+        rightKick = kick === true;
         rightCurlRatio = curlRatio;
       }
     }
@@ -877,48 +904,49 @@ export class GestureEngine {
     let moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     const leftCanPunch =
-      !!leftLm && ((leftFist && leftPower >= 1.0) || (leftPose === 'neutral' && leftPower >= 1.45));
+      !!leftLm && !leftKick && leftFist && leftPower >= 0.85;
     const rightCanPunch =
-      !!rightLm && ((rightFist && rightPower >= 1.0) || (rightPose === 'neutral' && rightPower >= 1.45));
+      !!rightLm && !rightKick && rightFist && rightPower >= 0.85;
 
     // An ordinary jab can pass through the close-hands zone. Guard and
     // special used to win before punch detection, so a visible fist could
     // never reach combat. A special is a deliberate, stationary two-fist
     // pose held briefly and fires once until the pose is released.
-    const specialPose = bothHigh && leftFist && rightFist &&
-      assigned.every(hand => hand.continuous) && handDist < 0.42;
-    const specialStill = specialPose && leftPower < 0.65 && rightPower < 0.65;
+    const specialPose = bothHigh && leftFist && rightFist;
+    const specialStill = specialPose && assigned.every(hand => hand.continuous) &&
+      leftPower < 0.65 && rightPower < 0.65;
     if (!specialPose) {
       this.specialPoseSince = null;
-      this.specialPoseLatched = false;
+      if ((leftLm && (!leftFist || leftLm[9].y >= 0.5)) ||
+          (rightLm && (!rightFist || rightLm[9].y >= 0.5))) this.specialPoseLatched = false;
     } else if (!specialStill) {
       this.specialPoseSince = null;
     } else {
       this.specialPoseSince ??= now;
     }
 
-    // HandLandmarker does not see feet. A distinct, low two-fist hold
-    // intentionally requests the avatar's kick/heavy move, without requiring
-    // both fists to cross a velocity threshold in the very same sample.
-    const kickPose = !!leftLm && !!rightLm && leftFist && rightFist &&
-      leftLm[9].y >= .70 && rightLm[9].y >= .70 &&
-      leftLm[9].y < .90 && rightLm[9].y < .90 &&
-      Math.abs(leftLm[9].x - rightLm[9].x) >= .23 && !handsClose;
-    const kickStill = kickPose && assigned.every(hand => hand.continuous) &&
-      leftPower < .65 && rightPower < .65;
-    if (!kickPose) {
-      this.kickPoseSince = null;
-      this.kickPoseLatched = false;
-    } else if (!kickStill) {
-      this.kickPoseSince = null;
+    // One hand can request a kick with an unmistakable V-sign. No
+    // requirement on height or the presence of a second hand. Hold for
+    // 150ms of consecutive observations; a verified release rearms.
+    const kickPose = leftKick || rightKick;
+    const kickHand = leftKick ? 'Left' : 'Right';
+    const kickContinuous = assigned.some(hand => hand.side === kickHand && hand.continuous);
+    const kickStill = kickPose && kickContinuous;
+    if ((this.kickLatchedSide === 'Left' && leftLm && !leftKick) ||
+        (this.kickLatchedSide === 'Right' && rightLm && !rightKick)) {
+      this.kickPoseLatched = false; this.kickLatchedSide = null;
+    }
+    if (!kickStill) {
+      this.kickPoseSince = null; this.kickHeldSide = null;
     } else {
+      if (this.kickHeldSide !== kickHand) this.kickPoseSince = null;
+      this.kickHeldSide = kickHand;
       this.kickPoseSince ??= now;
-      // A deliberate hold is not a backwards movement request.
       moveX = moveZ = 0;
-      label = this.kickPoseLatched ? 'Release fists to repeat' : 'Hold low fists · Kick';
+      label = this.kickPoseLatched ? 'Release V-sign to repeat' : 'Hold V-sign · Kick';
     }
     const kickReady = kickStill && !this.kickPoseLatched &&
-      this.kickPoseSince !== null && now - this.kickPoseSince >= 280;
+      this.kickPoseSince !== null && now - this.kickPoseSince >= 150;
 
     // Moving both fists together to get into a pose is common. Do not
     // convert it into a heavy attack, or into an arbitrary left/right jab.
@@ -927,7 +955,7 @@ export class GestureEngine {
     if (cooldownOk && kickReady) {
       move = MoveType.HEAVY_STRIKE;
       label = 'Kick / Heavy';
-      if (kickPose) this.kickPoseLatched = true;
+      this.kickPoseLatched = true; this.kickLatchedSide = kickHand;
       isEdge = true;
       this.lastPunchTime = now;
       this.holdLabel = 'KICK / HEAVY!';
@@ -955,16 +983,17 @@ export class GestureEngine {
       this.specialPoseLatched = true;
       this.holdLabel = 'SPECIAL!';
       this.holdLabelUntil = now + 520;
-    } else if (kickStill) {
-      // Keep the hold/release coaching label, with no guard or movement.
+    } else if (kickPose || specialStill) {
+      moveX = moveZ = 0;
+      if (specialStill) label = this.specialPoseLatched ? 'Release fists to repeat' : 'Hold both fists high · Spell';
     } else if (handsClose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';
-    } else if (bothPalms || (bothHandsTracked && !handsClose && Math.hypot(moveX, moveZ) > 0.12)) {
+    } else if (bothPalms || (bothHandsTracked && !handsClose && Math.hypot(moveX, moveZ) > 0.10)) {
       // Let intentional two-hand steering win over a single open palm or
       // uncertain pose. Otherwise that incidental guard slows the player
       // from 2.9 to 0.6 units/sec even while trying to move.
-      label = Math.hypot(moveX, moveZ) > 0.12 ? 'Move' : 'Open Palms';
+      label = Math.hypot(moveX, moveZ) > 0.10 ? 'Move' : 'Open Palms';
     } else if (
       (leftOpen && !!leftLm && leftLm[9].y < 0.86) ||
       (rightOpen && !!rightLm && rightLm[9].y < 0.86)

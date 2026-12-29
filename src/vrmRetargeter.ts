@@ -519,8 +519,11 @@ export class VrmSkeletalRetargeter {
         spec.spineRot = [-0.18 * lift, 0.16 * accent, 0];
         spec.chestRot = [-0.1 * lift, 0.1 * accent, 0];
         spec.headRot = [0.04 * lift, -0.12 * accent, 0];
-        spec.rightLegRot = [0.22 - 1.46 * lift - 0.24 * accent, -0.06, -0.06];
-        spec.rightKneeBend = 0.24 + 1.06 * lift * (1 - accent);
+        // VRM0 scene roots turn 180° into the game’s +Z facing convention.
+        // The authored forward leg swing must be transformed correspondingly.
+        const forwardSign = this.vrm.meta.metaVersion === '0' ? -1 : 1;
+        spec.rightLegRot = [(0.22 - 1.46 * lift - 0.24 * accent)*forwardSign, -0.06, -0.06];
+        spec.rightKneeBend = (0.24 + 1.06 * lift * (1 - accent))*forwardSign;
         spec.leftLegRot = [-0.2 + 0.1 * lift, 0.06, 0.06];
         spec.leftKneeBend = 0.32 + 0.16 * lift;
         spec.exprAngry = 0.12 + 0.7 * accent;
