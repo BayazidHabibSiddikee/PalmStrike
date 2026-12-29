@@ -40,6 +40,7 @@ import type { ImpactEvent } from './game/cinematicImpact.ts';
 import { ReplayCaptureMode } from './game/replayCapture.ts';
 import { PackVfxEngine } from './packVfx.ts';
 import { usesSpellProjectile, spellColor, SPELL_APPEARANCE } from './game/spellArt.ts';
+import {TrackedFingertipFeedback} from './game/trackedFingertips.ts';
 import { configureOptimizedRenderer, configureOptimizedShadowLight, configureArenaShadowFrustum, applyGraphicsBudget } from './game/renderer.ts';
 import { graphicsBudget, normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { loadRenderQualityGovernor, type RenderQualityGovernor } from './game/renderQualityGovernor.ts';
@@ -129,6 +130,7 @@ class PalmStrikeScript extends xb.Script {
   private readonly cameraRenderPacer = new CameraRenderPacer();
   private readonly cameraFightBudget = new CameraFightBudget();
   private forceNextCombatDraw=false;
+  private trackedTips:TrackedFingertipFeedback|null=null;
   private restorePreflightRender: (() => void) | null = null;
 
   private cameraPreflightIdle(): boolean {
@@ -149,7 +151,7 @@ class PalmStrikeScript extends xb.Script {
       document.body.classList.toggle('ps-camera-preflight', idle);
       const pace = !idle && this.save.graphicsProfile !== 'cinematic' && renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting &&
         (this.cameraStatus === 'active' || this.cameraStatus === 'loading' && this.gestureLabel === 'Recovering hand tracking') &&
-        this.gesture?.isWorkerTracking() === true &&
+        this.gesture !== null &&
         !(this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator') &&
         (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
          this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
@@ -1182,6 +1184,7 @@ class PalmStrikeScript extends xb.Script {
               this.cameraReadiness.reset();
               this.cameraHadHands = false;
               this.webcamProvider?.clear();
+              this.trackedTips?.clear();
             }
             if (status === 'active') {
               if (document.hidden) { this.cancelCamera(); return; }
@@ -1203,7 +1206,14 @@ class PalmStrikeScript extends xb.Script {
             this.pauseForCameraStatus(status, label);
             this.pushHud();
           },
-          undefined, // no screen-space camera ribbons: avatar fingertips are rendered directly
+          (left,right)=>{
+            const visible=!document.hidden&&!this.settingsOpen&&!this.manualPractice&&
+              (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.orientationInputBlocked();
+            if(!visible){this.trackedTips?.clear();return;}
+            this.trackedTips??=new TrackedFingertipFeedback();
+            this.trackedTips.setCharge(this.playerChi>=MAX_CHI);
+            this.trackedTips.update(left,right);
+          },
           (gSnap) => {
             if (this.cameraDisposed) return;
             this.gestureLabel = gSnap.label;
@@ -1231,6 +1241,8 @@ class PalmStrikeScript extends xb.Script {
             if (changed || this.tutorialOpen || this.settingsOpen) this.pushHud();
           },
           this.handTrackingCpuFirst,
+          // Explicit diagnostic switch allows A/B without a second UI.
+          new URLSearchParams(window.location.search).get('tracking')!=='worker',
         );
 
         engine.setSpecialAvailability(()=>this.phase===GamePhase.TITLE&&this.tutorialOpen ||
@@ -1772,7 +1784,10 @@ class PalmStrikeScript extends xb.Script {
         special: false,
       };
       this.replayRecorder.stop();
-      if (this.manualPractice || STATIC_BETA) this.playerChi = MAX_CHI;
+      // Camera practice starts at 65 so successful hits visibly charge Chi;
+      // manual sandbox keeps full Chi for direct spell testing.
+      if (this.manualPractice) this.playerChi = MAX_CHI;
+      else if(STATIC_BETA)this.playerChi=65;
       this.triggerCallout(this.manualPractice ? 'LOCAL PRACTICE · NO CAMERA' : STATIC_BETA ? 'CAMERA PRACTICE' : 'TRAINING DOJO');
     } else {
       this.sound.setAmbianceIntensity('combat');
@@ -2294,6 +2309,7 @@ class PalmStrikeScript extends xb.Script {
     if (move === MoveType.SPECIAL) {
       this.playerChi = 0;
       this.playerRig.setChiAura(0); // remove charge the instant casting consumes it
+      this.trackedTips?.setCharge(false);
       for(const side of ['left','right'] as const){
         this.particles.spawnBurst(this.playerRig.getGloveWorldPosition(side,new THREE.Vector3()),0xb8ecff,18,3.1,.66);
       }
@@ -2843,11 +2859,16 @@ class PalmStrikeScript extends xb.Script {
     this.comboCount++;
     this.comboTimer = COMBO_WINDOW_SEC;
     this.score += Math.round(roundDmg * (10 + this.comboCount * 4));
+    const chiBeforeHit=this.playerChi;
     this.playerChi = Math.min(
       MAX_CHI,
       this.playerChi + data.chiGain * style.chiGainMult * statBoost.chiMult * pack.chiGainMult,
     );
 
+    this.trackedTips?.setCharge(this.playerChi>=MAX_CHI);
+    if(this.phase===GamePhase.TRAINING&&this.playerChi>chiBeforeHit){
+      this.triggerCallout(this.playerChi>=MAX_CHI?'CHI FULL · MAGIC READY':`HIT · +${Math.round(this.playerChi-chiBeforeHit)} CHI`);
+    }
     this.hitstopTimer = isFinisher ? 0.075 : data.hitstop;
     this.shakeIntensity = Math.max(
       this.shakeIntensity,
@@ -4030,6 +4051,7 @@ class PalmStrikeScript extends xb.Script {
   update() {
     this.applySelectedGraphicsProfile();
     const nowMs = performance.now();
+    if(this.trackedTips&&(document.hidden||this.settingsOpen||this.manualPractice||!(this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)))this.trackedTips.clear();
     const rawDt = this.lastFrameMs > 0 ? (nowMs - this.lastFrameMs) / 1000 : 1 / 60;
     this.lastFrameMs = nowMs;
     this.cameraFrameDt = rawDt;
@@ -5566,6 +5588,7 @@ class PalmStrikeScript extends xb.Script {
     this.authClient?.dispose();
     this.clearRemoteRigs();
     this.gesture?.dispose();
+    this.trackedTips?.dispose();this.trackedTips=null;
     this.net?.dispose();
     this.hud?.dispose();
     this.arenaSky?.clear();

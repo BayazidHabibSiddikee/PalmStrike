@@ -95,7 +95,7 @@ async function check(){
    }
   },{defaultGraphics:process.env.PALMSTRIKE_DEFAULT_GRAPHICS==='1',diagnostics});
 
-  await page.goto(base,{waitUntil:'domcontentloaded'});
+  await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
   const title=page.locator('.ps-simple-title'), enter=page.locator('#ps-start-duel');
   const readiness=page.locator('#ps-camera-ready'), preview=page.locator('#ps-title-preview #ps-pip-card');

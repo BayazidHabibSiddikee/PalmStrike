@@ -74,7 +74,7 @@ async function check(){
     return stream;
    };
   },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1'?(process.env.PALMSTRIKE_ACTIVE_ARENA||'training_village'):null);
-  await page.goto(base,{waitUntil:'domcontentloaded'});
+  await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
   await page.evaluate(()=>{
     window.cameraFixture.sceneCanvas=[...document.querySelectorAll('canvas')].find(c=>!c.closest('#ps-ui-root')&&c.width>=500);

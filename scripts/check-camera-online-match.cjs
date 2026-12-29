@@ -83,7 +83,7 @@ async function check(){
     return stream;
    };
   });
-  await page.goto(base,{waitUntil:'domcontentloaded'});await page.locator('#ps-boot').waitFor({state:'detached'});console.log('Title ready');
+  await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});await page.locator('#ps-boot').waitFor({state:'detached'});console.log('Title ready');
   if(rehearsal){
    assert.equal(await page.locator('.ps-vrm-preset-btn').count(),4);
    await page.locator('#ps-tab-loadout').tap();

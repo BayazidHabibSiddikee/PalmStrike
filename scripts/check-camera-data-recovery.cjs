@@ -71,7 +71,7 @@ async function check(){
         return stream;
       };
     });
-    await page.goto(base,{waitUntil:'domcontentloaded'});
+    await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});
     await page.locator('#ps-boot').waitFor({state:'detached'});
     const title=page.locator('.ps-simple-title'),modal=page.locator('.ps-modal-backdrop');
     await title.waitFor();

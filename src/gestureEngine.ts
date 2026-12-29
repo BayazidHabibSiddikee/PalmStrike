@@ -131,6 +131,7 @@ export class GestureEngine {
     ) => void,
     onTelemetry?: (snap: GestureSnapshot) => void,
     private readonly cpuFirst = false,
+    private readonly preferDirect = false,
   ) {
     this.onGesture = onGesture;
     this.onStatusChange = onStatusChange;
@@ -283,6 +284,13 @@ export class GestureEngine {
       if (gen !== this.startGeneration) return;
       if (!await waitForFirstCameraFrame(this.video, () => gen === this.startGeneration)) return;
 
+      // The early working PalmStrike detector read HTMLVideoElement directly.
+      // On hardware GL this avoids an ImageBitmap resize/transfer round trip.
+      // Keep the worker as an alternative on explicit request or init failure.
+      if(this.preferDirect&&!this.landmarker){
+        try{await startupDeadline(this.initMainDetector(gen),'detector');}
+        catch(error){if(gen!==this.startGeneration)return;if(error instanceof CameraStartupTimeout)throw error;}
+      }
       if (!this.landmarker && canUseHandWorker()) {
         this.setStatus('loading', 'Loading Hand AI...');
         try {
@@ -423,7 +431,7 @@ export class GestureEngine {
   private startPolling(): void {
     this.stopPolling();
     // Poll at camera cadence; a worker still owns at most one outstanding frame.
-    this.pollTimer = window.setInterval(() => this.processFrame(), 33);
+    this.pollTimer = window.setInterval(() => this.processFrame(), this.handWorker?33:45);
   }
 
   private stopPolling(): void {
@@ -811,6 +819,7 @@ export class GestureEngine {
         // measurement. Use it only as supporting evidence of growing scale.
         zVel = relScVel > 0.15 ? Math.max(0, prev.rawZ - cz - 0.004) / dt : 0;
       }
+      const { pose, curlRatio, kick } = this.classifyPose(lm);
       this.prevHands.set(side, {
         rawX: cx,
         rawY: cy,
@@ -823,7 +832,6 @@ export class GestureEngine {
         time: now,
       });
 
-      const { pose, curlRatio, kick } = this.classifyPose(lm);
       if (side === 'Left') {
         leftLm = lm;
         leftSpeed = spd;
@@ -922,11 +930,12 @@ export class GestureEngine {
         ? 0
         : Math.sign(offset) * Math.min(1, (magnitude - deadzone) / 0.28);
     };
-    // Use tracked hand positions for movement even when pose classification is
-    // uncertain. This prevents small lighting/angle differences from disabling
-    // movement while the player is holding both hands in view.
-    let moveX = bothHandsTracked && !handsClose ? toMovementAxis(palmCenterX - 0.5) : 0;
-    let moveZ = bothHandsTracked && !handsClose ? toMovementAxis(0.56 - palmCenterY) : 0;
+    // A punch stance or V-sign must not also steer the entire fighter away
+    // from the target. Keep open/neutral two-hand steering tolerant, as in
+    // the earlier palm-driven control scheme.
+    const canSteer=bothHandsTracked&&!handsClose&&!leftFist&&!rightFist&&!leftKick&&!rightKick;
+    let moveX = canSteer ? toMovementAxis(palmCenterX - 0.5) : 0;
+    let moveZ = canSteer ? toMovementAxis(0.56 - palmCenterY) : 0;
 
     const leftCanPunch =
       !!leftLm && !leftKick && leftFist && leftPower >= 0.85;

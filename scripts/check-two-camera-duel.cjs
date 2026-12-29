@@ -83,7 +83,7 @@ async function run(){
        return stream;
      };
    },label);
-   await page.goto(base,{waitUntil:'domcontentloaded'});
+   await page.goto((()=>{const url=new URL(base);url.searchParams.set('tracking','worker');return url.href;})(),{waitUntil:'domcontentloaded'});
    await page.locator('#ps-boot').waitFor({state:'detached',timeout:90000});
    assert.equal(await page.evaluate(()=>document.visibilityState),'visible');
    // Verify the actual avatars loaded, not simply fallback bodies.

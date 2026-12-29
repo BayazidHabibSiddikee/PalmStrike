@@ -849,3 +849,41 @@ test('a genuine 12 percent apparent fist growth can register at a sparse 300ms c
  clock+=300;e.applyReading(fist(1.12),clock);expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
  clock+=300;e.applyReading(fist(1.12),clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
 });
+
+test('direct video mode retains old no-bitmap capture, camera freshness, and true fingertip feedback',async()=>{
+ engine.dispose();
+ const tipFrames:any[]=[];
+ engine=new GestureEngine(()=>{},()=>{},(left,right)=>tipFrames.push([left,right]),undefined,false,true);
+ const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');const originalCreate=HandWorkerClient.create;
+ const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas'),bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+ Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+ Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:()=>{throw Error('direct capture must not resize/transfer bitmap');}});
+ let workers=0;HandWorkerClient.create=()=>{workers++;throw Error('direct route should not create worker');};
+ try{
+   await engine.start(fakeStream().stream);expect(engine.getStatus()).toBe('active');expect(workers).toBe(0);
+   const sample=trackedFist(.4,0,'Right');
+   detector.detectForVideo=(input:any)=>{expect(input).toBe(video);return sample;};
+   clock+=500;video.currentTime=1;(engine as any).processFrame();
+   expect(tipFrames.at(-1)[0]).toHaveLength(5);
+   expect(tipFrames.at(-1)[0][0].x).toBeCloseTo(1-sample.landmarks[0][4].x);
+   engine.stop();expect(tipFrames.at(-1)).toEqual([null,null]);
+ }finally{
+   HandWorkerClient.create=originalCreate;
+   if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+   if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+ }
+});
+
+test('two closed fists or a V-sign never steer the fighter out of hit range, open palms still steer',async()=>{
+ await engine.start(fakeStream().stream);
+ const e=engine as any;
+ clock+=1000;
+ for(let i=0;i<5;i++){
+  clock+=50;e.applyReading(joinHands(trackedFist(.55,0,'Right'),trackedFist(.86,0,'Left')),clock);
+ }
+ expect(engine.getSnapshot().moveX).toBe(0);expect(engine.getSnapshot().moveZ).toBe(0);
+ clock+=50;e.applyReading(joinHands(vSign(.55,'Right'),openHand(.86,'Left')),clock);
+ expect(engine.getSnapshot().moveX).toBe(0);expect(engine.getSnapshot().moveZ).toBe(0);
+ for(let i=0;i<5;i++){clock+=50;e.applyReading(joinHands(openHand(.55,'Right'),openHand(.86,'Left')),clock);}
+ expect(engine.getSnapshot().moveX).toBeGreaterThan(.1);
+});

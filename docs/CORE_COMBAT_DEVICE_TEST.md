@@ -62,3 +62,26 @@ orbs and reduced HP by 30. This isolated game rendering/CPU contention as a
 failure mechanism. Real-render results vary across hardware; comparisons
 should use the same map and viewport, and actual player webcam tests remain
 mandatory before release.
+
+## Recover the early working fingertip route
+The early main-branch tracker (video-input implementation) called
+HandLandmarker.detectForVideo on the HTMLVideoElement itself, without an
+intermediate ImageBitmap worker transfer. Restore that direct route by default
+with the existing local GPU/CPU delegate selection, freshness checks, camera
+stream ownership, and worker fallback. An explicit `?tracking=worker` URL is
+retained for diagnostic comparison; the real-camera report uses direct by
+default. The game still processes no camera imagery remotely.
+
+Always show the raw local tracking fingertips as tiny neutral markers (a
+lightweight DOM layer, not the old costly 3D ribbons). Gold charged markers
+and avatar magic appear only at full Chi; consuming Chi clears charged
+feedback. Camera practice starts at 65 Chi, so actual landed attacks visibly
+increase the meter; manual practice still starts full. Closed fists and
+V-signs do not steer the fighter away from its target.
+
+A real MediaPipe photo-fed stream in an actually rendered 3D arena, direct
+route selected, produced 78 fresh hand observations out of 92, median age
+202ms; punches reduced HP and charged Chi from 65 to 100. The two-fist phase
+produced 24 fresh observations out of 25, median 233ms, two scene orbs, 30
+damage and Chi 0. Subsequent punches recharged Chi to 54. This is a real-model
+and real-render test with synthetic photo motion, not a physical webcam test.
