@@ -99,7 +99,7 @@ test('anonymous lobby sends the chosen nickname, renders it as text and remains 
 });
 
 
-test('runtime camera recovery pauses an active solo round and only fresh readiness resumes it',async()=>{
+test('runtime detector restart never pauses combat; only terminal offline failure pauses',async()=>{
   const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
   const body=source.slice(source.indexOf('  private pauseForCameraStatus('),source.indexOf('  private cancelCamera('));
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
@@ -114,32 +114,29 @@ test('runtime camera recovery pauses an active solo round and only fresh readine
   s.pauseForCameraStatus('loading','Loading Hand AI...');
   expect(s.phase).toBe(GamePhase.TITLE);expect(releases).toBe(0);
   s.phase=GamePhase.PLAYING;
-  s.pauseForCameraStatus('loading','Loading Hand AI...');
-  expect(s.phase).toBe(GamePhase.PLAYING);expect(releases).toBe(0);
   s.pauseForCameraStatus('loading','Recovering hand tracking');
-  expect(s.phase).toBe(GamePhase.PAUSED);expect(s.cameraPausePhase).toBe(GamePhase.PLAYING);expect(releases).toBe(1);
-  expect(callouts).toEqual(['RECOVERING HAND TRACKING']);
-  s.pauseForCameraStatus('loading','Recovering hand tracking');expect(releases).toBe(1);
-  s.cameraStatus='active';s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);
-  for(now of [100,145]){s.cameraReadiness.observe(2,now);s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);}
-  now=190;s.cameraReadiness.observe(1,now);s.runCameraReadyAction();
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(releases).toBe(1);
+  expect(callouts).toEqual([]);
+  s.cameraStatus='error';s.pauseForCameraStatus('error','Camera disconnected');
+  expect(s.phase).toBe(GamePhase.PAUSED);expect(s.cameraPausePhase).toBe(GamePhase.PLAYING);expect(releases).toBe(2);
+  s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);
+  // A successfully restarted camera resumes an existing offline round even
+  // with zero hands. The first new match is still gated separately.
+  s.cameraStatus='active';s.cameraReadiness.observe(0,now);s.runCameraReadyAction();
   expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(clears).toBe(1);
-  // Automatic retry cannot steal a manually paused round or reopen the title.
   for(const phase of [GamePhase.PAUSED,GamePhase.TITLE]){
     s.phase=phase;s.pauseForCameraStatus('loading','Recovering hand tracking');s.runCameraReadyAction();
     expect(s.phase).toBe(phase);expect(s.cameraPausePhase).toBeNull();
   }
-  // Remote simulation keeps its own authoritative clock.
   for(const mode of ['online','server_arena']){
     s.mode=mode;s.phase=GamePhase.PLAYING;s.pauseForCameraStatus('loading','Recovering hand tracking');
     expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();
+    s.pauseForCameraStatus('error','Camera disconnected');expect(s.phase).toBe(GamePhase.PLAYING);
   }
-  expect(releases).toBe(1);
-  expect(cameraReadinessMessage({cameraStatus:'loading',cameraReady:false,cameraWaiting:true,handsDetected:0,gestureLabel:'Recovering hand tracking'})).toContain('Recovering');
+  expect(releases).toBe(6);
 });
 
-
-test('active waiting-for-data status pauses solo rounds, gates even no-hands training and preserves manual/online phases',async()=>{
+test('slow tracking stays in the arena, gates new entry, and preserves manual/online phases',async()=>{
   const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
   const body=source.slice(source.indexOf('  private pauseForCameraStatus('),source.indexOf('  private cancelCamera('));
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GateMethods {\n'+body+'\n}');
@@ -152,12 +149,12 @@ test('active waiting-for-data status pauses solo rounds, gates even no-hands tra
     webcamProvider:{clear:()=>clears++},releaseNetworkInput:()=>releases++,pushHud:()=>{},
     triggerCallout:(c:string)=>callouts.push(c),sound:{setAmbianceIntensity:()=>{}}});
   s.pauseForCameraStatus('active','Waiting for camera frames');
-  expect(s.phase).toBe(GamePhase.PAUSED);expect(releases).toBe(1);expect(s.cameraPausePhase).toBe(GamePhase.PLAYING);
-  expect(callouts).toEqual(['WAITING FOR FRESH CAMERA FRAMES']);
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(releases).toBe(1);expect(s.cameraPausePhase).toBeNull();
+  expect(callouts).toEqual([]);
   expect(s.cameraUsable(true)).toBeFalse();
-  for(now of [100,145]){s.cameraReadiness.observe(1,now);s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PAUSED);}
-  now=190;recovering=false;s.cameraReadiness.observe(1,now);s.runCameraReadyAction();
-  expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(clears).toBe(1);
+  for(now of [100,145]){s.cameraReadiness.observe(0,now);s.runCameraReadyAction();expect(s.phase).toBe(GamePhase.PLAYING);}
+  now=190;recovering=false;s.cameraReadiness.observe(0,now);s.runCameraReadyAction();
+  expect(s.phase).toBe(GamePhase.PLAYING);expect(s.cameraPausePhase).toBeNull();expect(clears).toBe(0);
   // A second recovery must not reopen a user-paused round or initial title.
   recovering=true;s.cameraReadiness.reset();
   for(const phase of [GamePhase.PAUSED,GamePhase.TITLE]){
@@ -177,4 +174,42 @@ test('active waiting-for-data status pauses solo rounds, gates even no-hands tra
   expect(callback).toContain('if (!waitingForData) this.runCameraReadyAction()');
   const label=cameraReadinessMessage({cameraStatus:'error',cameraReady:false,cameraWaiting:true,handsDetected:0,gestureLabel:'No fresh camera frames — retry'});
   expect(label).toBe('No fresh camera frames · retry');expect(label).not.toContain('permission');
+});
+
+test('existing round telemetry clears buffered actions on hand loss without changing phase',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const start=source.indexOf('          (gSnap) => {');
+  const end=source.indexOf('          this.handTrackingCpuFirst,',start);
+  const callback=source.slice(start,end).trim().replace(/,$/,'');
+  const make=new Function('return function(){ return '+callback+'; }')();
+  let clears=0, updates=0;
+  const readiness=new CameraReadiness();
+  const game:any={cameraStatus:'active',cameraDisposed:false,cameraReadiness:readiness,cameraHadHands:true,
+    cameraHandCount:2,phase:GamePhase.PLAYING,cameraPausePhase:null,cameraUsable:()=>false,
+    releaseNetworkInput:()=>clears++,pushHud:()=>updates++};
+  const observe=make.call(game);
+  observe({label:'Show Hands',handsDetected:0,timestamp:100});
+  observe({label:'Show Hands',handsDetected:0,timestamp:200});
+  expect(game.phase).toBe(GamePhase.PLAYING);expect(clears).toBe(1);expect(updates).toBe(1);
+});
+
+test('manual pause and Escape share an existing-round resume that does not require visible hands',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const body=source.slice(source.indexOf('  private toggleRoundPause('),source.indexOf('  private releaseNetworkInput('));
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync('class PauseMethods {\n'+body+'\n}');
+  const PauseMethods=new Function('GamePhase','ArenaId',js+';return PauseMethods')(GamePhase,{DARK_ARENA:'dark_arena'});
+  const state:any=new PauseMethods();let requested=0,cleared=0;
+  Object.assign(state,{phase:GamePhase.TRAINING,mode:'solo',cameraStatus:'active',manualPausePhase:null,
+    cameraPausePhase:null,resumeManualPractice:()=>false,releaseNetworkInput:()=>{},sound:{setAmbianceIntensity:()=>{}},
+    pushHud:()=>{},webcamProvider:{clear:()=>cleared++},requestCameraThen:()=>requested++});
+  state.toggleRoundPause();expect(state.phase).toBe(GamePhase.PAUSED);
+  expect(state.manualPausePhase).toBe(GamePhase.TRAINING);
+  state.resumeExistingRound();expect(state.phase).toBe(GamePhase.TRAINING);
+  expect(state.manualPausePhase).toBeNull();expect(requested).toBe(0);expect(cleared).toBe(1);
+  // Both UI routes use the same logic. No active camera still requires retry.
+  state.toggleRoundPause();state.cameraStatus='error';state.toggleRoundPause();
+  expect(state.phase).toBe(GamePhase.PAUSED);expect(requested).toBe(1);
+  expect(source).toContain("onTogglePause: () => this.toggleRoundPause()");
+  expect(source).toContain("onResume: () => this.resumeExistingRound()");
+  expect(source).toContain("if (code !== 'Escape') return;\n    this.toggleRoundPause();");
 });

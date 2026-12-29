@@ -471,7 +471,7 @@ test('sustained fresh two-hand input steers each direction, with guard, loss and
 });
 
 
-test('successful 650ms worker replies reduce resolution, pause via status without a restart, and require 3 timely frames',async()=>{
+test('successful 650ms worker replies reduce resolution, stay neutral without restart, and require 3 timely frames',async()=>{
   const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
   const originalCreate=HandWorkerClient.create;
   const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
@@ -518,12 +518,15 @@ test('successful 650ms worker replies reduce resolution, pause via status withou
     expect(status.at(-1)).toBe('active:Ready');
     await frame();expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
     expect(actions).toEqual([]);expect(creates).toBe(1);expect(capture.video.stopped).toBe(0);
-    // Persistent successful but stale results cannot endlessly keep the camera active.
+    // Repeated successful late inferences are slow, not a dead camera.
     latency=650;
-    for(let i=0;i<30&&engine.getStatus()==='active';i++)await frame();
-    expect(engine.getStatus()).toBe('error');expect(engine.getSnapshot().label).toBe('No fresh camera frames — retry');
+    for(let i=0;i<30;i++)await frame();
+    expect(engine.getStatus()).toBe('active');expect(engine.isDataRecovering()).toBeTrue();
     expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().moveX).toBe(0);expect(actions).toEqual([]);
-    expect(creates).toBe(1);expect(closes).toBe(1);expect(capture.video.stopped).toBe(1);expect(intervals.size).toBe(0);
+    expect(creates).toBe(1);expect(closes).toBe(0);expect(capture.video.stopped).toBe(0);expect(intervals.size).toBe(1);
+    latency=30; for(let i=0;i<3;i++)await frame();
+    expect(engine.isDataRecovering()).toBeFalse();
+    await frame();expect(engine.getSnapshot().moveX).toBeGreaterThan(.2);
   } finally {
     HandWorkerClient.create=originalCreate;
     if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
@@ -531,7 +534,7 @@ test('successful 650ms worker replies reduce resolution, pause via status withou
   }
 });
 
-test('frozen video pauses with no fabricated frames and ends at a bounded manual retry',async()=>{
+test('frozen video emits no fabricated frames and ends at a bounded manual retry',async()=>{
   engine.dispose();const statuses:string[]=[];
   engine=new GestureEngine(()=>{},(state,label)=>statuses.push(state+':'+label));
   const capture=fakeStream();await engine.start(capture.stream);
@@ -629,4 +632,21 @@ test('high fists still allow a jab; deliberate special hold triggers once per po
   for(let i=0;i<15;i++) repeat.push(...frame(high(.35,.65)));
   expect(repeat.filter(m=>m===MoveType.SPECIAL)).toEqual([MoveType.SPECIAL]);
   hub.dispose();
+});
+
+test('one minute of timely empty camera frames is ordinary loss, never stalled tracking',async()=>{
+  const capture=fakeStream();await engine.start(capture.stream);
+  detector.detectForVideo=()=>({landmarks:[],handedness:[]});
+  const e=engine as any;
+  for(let i=0;i<600;i++){clock+=100;video.currentTime=i+1;e.processFrame();
+    expect(engine.getStatus()).toBe('active');expect(engine.isDataRecovering()).toBeFalse();
+    expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  }
+  detector.detectForVideo=()=>trackedFist(.30);
+  clock+=100;video.currentTime=601;e.processFrame();
+  expect(engine.getSnapshot().handsDetected).toBe(1);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+  detector.detectForVideo=()=>trackedFist(.40);
+  clock+=100;video.currentTime=602;e.processFrame();
+  expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
+  expect(capture.video.stopped).toBe(0);
 });

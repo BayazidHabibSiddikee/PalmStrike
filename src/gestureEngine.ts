@@ -65,6 +65,7 @@ export class GestureEngine {
   private startGeneration = 0;
   private streamEnded: (() => void) | null = null;
   private lastGoodFrameMs = 0;
+  private lastResultArrivalMs = 0;
   private dataRecoverySince: number | null = null;
   private consecutiveFreshData = 0;
   private lastFreshDataTimestamp = -Infinity;
@@ -238,7 +239,7 @@ export class GestureEngine {
       }
       if (!this.handWorker) await startupDeadline(this.initMainDetector(gen), 'detector');
       if (gen !== this.startGeneration) return;
-      this.lastGoodFrameMs = performance.now();
+      this.lastGoodFrameMs = this.lastResultArrivalMs = performance.now();
       this.setStatus('active', 'Ready');
       if (gen === this.startGeneration) this.startPolling();
     } catch (err) {
@@ -315,7 +316,7 @@ export class GestureEngine {
     try {
       if (!this.handWorker) await startupDeadline(this.initMainDetector(gen, 'Recovering hand tracking'), 'detector');
       if (gen !== this.startGeneration) return;
-      this.lastGoodFrameMs = performance.now();
+      this.lastGoodFrameMs = this.lastResultArrivalMs = performance.now();
       this.setStatus('active', 'Ready');
       if (gen === this.startGeneration) this.startPolling();
     } catch {
@@ -402,8 +403,8 @@ export class GestureEngine {
     this.lastFreshDataTimestamp = -Infinity;
   }
 
-  /** Keep polling local capture while pausing the game. Slow successful
-   * results and a frozen video must not silently leave a player undefended. */
+  /** Keep polling local capture while neutralizing stale controls.
+   * Successful slow/empty results are not disconnected cameras. */
   private waitForFreshData(now: number): void {
     const first = this.dataRecoverySince === null;
     if (first) this.dataRecoverySince = now;
@@ -433,7 +434,8 @@ export class GestureEngine {
   }
 
   private checkDataRecoveryDeadline(now: number): boolean {
-    if (this.dataRecoverySince === null || now - this.dataRecoverySince < CAMERA_DATA_RECOVERY_LIMIT_MS) return false;
+    if (this.dataRecoverySince === null ||
+        now - Math.max(this.dataRecoverySince, this.lastResultArrivalMs) < CAMERA_DATA_RECOVERY_LIMIT_MS) return false;
     this.failCamera('error', 'No fresh camera frames — retry');
     return true;
   }
@@ -617,7 +619,9 @@ export class GestureEngine {
     // Both worker and synchronous inference may stall on a slow device. Never emit an attack
     // or readiness observation from a result that is already stale.
     const arrived = performance.now();
-    if (this.checkDataRecoveryDeadline(arrived)) return;
+    // A completed inference (even an empty or late one) proves liveness.
+    // It never extends the independent permission to use stale landmarks.
+    this.lastResultArrivalMs = arrived;
     if (arrived - now > CAMERA_FRAME_MAX_AGE_MS) {
       this.waitForFreshData(arrived);
       return;

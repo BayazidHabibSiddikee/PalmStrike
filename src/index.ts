@@ -273,6 +273,7 @@ class PalmStrikeScript extends xb.Script {
   private cameraHadHands = false;
   private cameraHandCount = 0;
   private cameraPausePhase: GamePhase | null = null;
+  private manualPausePhase: GamePhase | null = null;
   private cameraRequestGeneration = 0;
   private cameraCapture: PendingCameraCapture | null = null;
   private cameraDisposed = false;
@@ -732,45 +733,8 @@ class PalmStrikeScript extends xb.Script {
         persistSave(this.save);
         this.pushHud();
       },
-      onTogglePause: () => {
-        if (
-          this.phase === GamePhase.PLAYING ||
-          this.phase === GamePhase.TRAINING ||
-          this.phase === GamePhase.EXPLORE
-        ) {
-          this.releaseNetworkInput();
-          this.phase = GamePhase.PAUSED;
-          this.sound.setAmbianceIntensity('calm');
-          this.pushHud();
-        } else if (this.phase === GamePhase.PAUSED) {
-          if (this.resumeManualPractice()) return;
-          if (this.mode === 'server_arena' && this.authClient.getSnapshot().selfTeam === 'spectator') {
-            this.phase = GamePhase.PLAYING; this.pushHud(); return;
-          }
-          this.requestCameraThen(() => {
-            this.phase = GamePhase.PLAYING;
-            this.sound.setAmbianceIntensity(
-              this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-            );
-            this.pushHud();
-          });
-        }
-      },
-      onResume: () => {
-        if (this.phase === GamePhase.PAUSED) {
-          if (this.resumeManualPractice()) return;
-          if (this.mode === 'server_arena' && this.authClient.getSnapshot().selfTeam === 'spectator') {
-            this.phase = GamePhase.PLAYING; this.pushHud(); return;
-          }
-          this.requestCameraThen(() => {
-            this.phase = GamePhase.PLAYING;
-            this.sound.setAmbianceIntensity(
-              this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-            );
-            this.pushHud();
-          });
-        }
-      },
+      onTogglePause: () => this.toggleRoundPause(),
+      onResume: () => this.resumeExistingRound(),
       onReturnTitle: () => this.returnToTitle(),
       onRematch: () => {
         this.sound.unlock();
@@ -1237,9 +1201,12 @@ class PalmStrikeScript extends xb.Script {
             if (this.cameraStatus === 'active') this.cameraReadiness.observe(gSnap.handsDetected, gSnap.timestamp);
             const ready = this.cameraUsable(false);
             const changed = ready !== this.cameraHadHands || gSnap.handsDetected !== this.cameraHandCount;
+            // Empty but timely results are ordinary hand loss. Drop any
+            // queued strike/held controls without stopping the round.
+            if (!gSnap.handsDetected && this.cameraHandCount > 0) this.releaseNetworkInput();
             this.cameraHadHands = ready;
             this.cameraHandCount = gSnap.handsDetected;
-            if (ready || this.pendingCameraAction && !this.pendingCameraNeedsHands) this.runCameraReadyAction();
+            if (ready || this.pendingCameraAction && !this.pendingCameraNeedsHands || this.cameraPausePhase !== null) this.runCameraReadyAction();
             if (changed || this.tutorialOpen || this.settingsOpen) this.pushHud();
           },
           this.handTrackingCpuFirst,
@@ -1265,22 +1232,22 @@ class PalmStrikeScript extends xb.Script {
   }
 
   private pauseForCameraStatus(status: CameraStatus, label: string): void {
-    // Runtime recovery can take time. Freeze a solo round rather than let the
-    // opponent attack while the player has no control. Do not pause an initial
-    // camera setup or a remote server/peer round whose clock is authoritative.
-    const waitingForData = status === 'active' && label === 'Waiting for camera frames';
-    const recovering = (status === 'loading' && label === 'Recovering hand tracking' || waitingForData) &&
-      this.mode !== 'online' && this.mode !== 'server_arena';
+    // No-hand observations, slow frames and detector recovery are normal
+    // gameplay interruptions: neutral input, not a blocking pause screen.
+    // Only a genuinely stopped/failed camera may pause an offline round.
+    const transient = (status === 'active' && label === 'Waiting for camera frames') ||
+      (status === 'loading' && label === 'Recovering hand tracking');
     const lostCamera = status !== 'active' && status !== 'loading';
-    const watchingServerRoom =
-      this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator';
-    if ((recovering || lostCamera) && !watchingServerRoom && !this.manualPractice &&
+    const remote = this.mode === 'online' || this.mode === 'server_arena';
+    const watchingServerRoom = this.mode === 'server_arena' && this.authClient?.getSnapshot().selfTeam === 'spectator';
+    if ((transient || lostCamera) && !watchingServerRoom && !this.manualPractice &&
         (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE)) {
       this.releaseNetworkInput();
+      if (transient || remote) return; // clock and arena stay live
       this.cameraPausePhase = this.phase;
       this.phase = GamePhase.PAUSED;
       this.sound.setAmbianceIntensity('calm');
-      this.triggerCallout(recovering ? (waitingForData ? 'WAITING FOR FRESH CAMERA FRAMES' : 'RECOVERING HAND TRACKING') : 'CAMERA REQUIRED TO PLAY');
+      this.triggerCallout('CAMERA REQUIRED TO PLAY');
     }
   }
 
@@ -1305,7 +1272,7 @@ class PalmStrikeScript extends xb.Script {
       this.webcamProvider?.clear(); // preflight gestures never become match actions
       action();
     } else if (!this.pendingCameraAction && this.cameraPausePhase !== null &&
-        this.cameraUsable(this.cameraPausePhase === GamePhase.TRAINING)) {
+        this.cameraUsable(this.mode !== 'online' && this.mode !== 'server_arena')) {
       this.phase = this.cameraPausePhase;
       this.cameraPausePhase = null;
       this.webcamProvider?.clear();
@@ -1751,6 +1718,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerRig.root.visible = true;
     }
     this.phase = targetPhase;
+    this.manualPausePhase = null;
     this.callout = ''; // Never carry a camera preflight instruction into the match.
     this.roundNumber = 1;
     this.playerRounds = 0;
@@ -1954,25 +1922,46 @@ class PalmStrikeScript extends xb.Script {
     }
 
     if (code !== 'Escape') return;
-    if (
-      this.phase === GamePhase.PLAYING ||
-      this.phase === GamePhase.TRAINING ||
-      this.phase === GamePhase.EXPLORE
-    ) {
+    this.toggleRoundPause();
+  }
+
+  private toggleRoundPause(): void {
+    if (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING || this.phase === GamePhase.EXPLORE) {
+      this.manualPausePhase = this.phase;
       this.releaseNetworkInput();
       this.phase = GamePhase.PAUSED;
       this.sound.setAmbianceIntensity('calm');
       this.pushHud();
     } else if (this.phase === GamePhase.PAUSED) {
-      if (this.resumeManualPractice()) return;
-      this.requestCameraThen(() => {
-        this.phase = GamePhase.PLAYING;
-        this.sound.setAmbianceIntensity(
-          this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat',
-        );
-        this.pushHud();
-      });
+      this.resumeExistingRound();
     }
+  }
+
+  /** All pause UI, including Escape, uses the same existing-round policy. */
+  private resumeExistingRound(): void {
+    if (this.phase !== GamePhase.PAUSED) return;
+    if (this.resumeManualPractice()) { this.manualPausePhase = null; return; }
+    if (this.mode === 'server_arena' && this.authClient.getSnapshot().selfTeam === 'spectator') {
+      this.phase = GamePhase.PLAYING;
+      this.manualPausePhase = null;
+      this.pushHud();
+      return;
+    }
+    const resumePhase = this.cameraPausePhase ?? this.manualPausePhase ?? GamePhase.PLAYING;
+    const resume = () => {
+      this.phase = resumePhase;
+      this.cameraPausePhase = null;
+      this.manualPausePhase = null;
+      this.sound.setAmbianceIntensity(resumePhase === GamePhase.PLAYING
+        ? (this.arenaId === ArenaId.DARK_ARENA && this.ai.getPhase() === 2 ? 'boss' : 'combat') : 'calm');
+      this.pushHud();
+    };
+    const offline = this.mode !== 'online' && this.mode !== 'server_arena';
+    if (offline && this.cameraStatus === 'active' && !this.landscapeGate?.needsLandscape && !this.landscapeGate?.visible) {
+      this.pendingCameraAction = null;
+      this.webcamProvider?.clear();
+      resume();
+    } else this.requestCameraThen(resume, offline);
   }
 
   private releaseNetworkInput(): void {
@@ -3911,6 +3900,7 @@ class PalmStrikeScript extends xb.Script {
     this.landscapeGate?.cancelPending();
     this.pendingCameraAction = null;
     this.cameraPausePhase = null;
+    this.manualPausePhase = null;
     this.manualPractice = false;
     this.practiceInput.clear();
     if (this.net?.bout.id && this.net.bout.phase !== 'ended') this.cancelPeerBout(true);

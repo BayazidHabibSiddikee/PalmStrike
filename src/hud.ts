@@ -2293,7 +2293,7 @@ export class GameHUD {
     this.hudLayerEl.classList.toggle('ps-capture-view', cleanView);
     this.hudLayerEl.querySelector('#ps-rep-return')!.classList.toggle('hidden', !cleanView);
     if (this.pipVisible) {
-      this.pipStatusEl.textContent = snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
+      this.pipStatusEl.textContent = snap.gestureLabel === 'Waiting for camera frames' ? 'TRACKING SLOW' : snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
       this.pipHandsEl.textContent = `${snap.handsDetected} ${snap.handsDetected === 1 ? 'HAND' : 'HANDS'}`;
       this.pipGestureEl.textContent = snap.gestureLabel || 'IDLE';
     }
@@ -2870,7 +2870,7 @@ export class GameHUD {
     };
 
     if (snap.phase === GamePhase.PAUSED) {
-      addBtn(snap.manualPractice || snap.cameraReady || (isServer && srv?.selfTeam === 'spectator') ? 'Resume' : cameraReadinessMessage(snap), true, () => this.callbacks.onResume());
+      addBtn(snap.manualPractice || snap.cameraReady || (!isServer && snap.mode !== 'online' && snap.cameraStatus === 'active') || (isServer && srv?.selfTeam === 'spectator') ? 'Resume' : cameraReadinessMessage(snap), true, () => this.callbacks.onResume());
       if (!STATIC_BETA) {
         addBtn('Roster', false, () => this.rosterModal.show(snap));
         addBtn('VRM Studio', false, () => { this.vrmModal.show(); this.vrmModal.render(snap); });

@@ -9,7 +9,7 @@ const path=require('node:path');
 async function check(){
   const base=process.env.PALMSTRIKE_BROWSER_URL||'http://127.0.0.1:4173/';
   const origin=new URL(base).origin;
-  const args=process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
+  const args=[...(process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader']),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'];
   const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
   try{
     const page=await browser.newPage({viewport:{width:480,height:270},deviceScaleFactor:1,isMobile:true,hasTouch:true});
@@ -25,8 +25,8 @@ async function check(){
     });
     await page.addInitScript(()=>{
       localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true}));
-      const fixture=window.cameraRecoveryFixture={requests:0,workers:0,terminated:0,tracks:[],slow:false,
-        sizes:[],fastReplies:0,slowReplies:0,resumeStart:null,resumeCounts:[],lateReplies:0};
+      const fixture=window.cameraRecoveryFixture={requests:0,workers:0,terminated:0,tracks:[],slow:false,empty:false,
+        sizes:[],fastReplies:0,slowReplies:0,lateReplies:0};
       const NativeWorker=window.Worker;
       const nativeBitmap=window.createImageBitmap.bind(window);
       window.createImageBitmap=(video,...args)=>{
@@ -57,31 +57,19 @@ async function check(){
           const deliver=()=>{
             if(this.closed){fixture.lateReplies++;return;}
             if(slow)fixture.slowReplies++;else fixture.fastReplies++;
-            this.onmessage?.({data:{kind:'result',id:data.id,landmarks:pair.map(h=>h.lm),handedness:pair.map(h=>h.cat)}});
+            this.onmessage?.({data:{kind:'result',id:data.id,landmarks:fixture.empty?[]:pair.map(h=>h.lm),handedness:fixture.empty?[]:pair.map(h=>h.cat)}});
           };
           if(slow)setTimeout(deliver,650);else queueMicrotask(deliver);
         }
         terminate(){if(!this.closed){this.closed=true;fixture.terminated++;}}
       };
+      const nativeGum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia=async options=>{
         if(options.audio!==false)throw Error('Unexpected microphone request');
         fixture.requests++;
-        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
-        const ctx=canvas.getContext('2d');let frame=0;
-        const draw=()=>{ctx.fillStyle=frame++%2?'#777':'#666';ctx.fillRect(0,0,640,480);};
-        draw();const stream=canvas.captureStream(30),track=stream.getVideoTracks()[0];fixture.tracks.push(track);
-        const timer=setInterval(()=>{if(track.readyState==='ended')clearInterval(timer);else draw();},33);
+        const stream=await nativeGum(options);fixture.tracks.push(...stream.getVideoTracks());
         return stream;
       };
-      // Record the actual modal visibility transition after the test switches
-      // back to fast replies, without polling a game-internal object.
-      const observer=new MutationObserver(()=>{
-        const modal=document.querySelector('.ps-modal-backdrop');
-        if(modal&&fixture.resumeStart!==null&&modal.classList.contains('hidden')){
-          fixture.resumeCounts.push(fixture.fastReplies-fixture.resumeStart);fixture.resumeStart=null;
-        }
-      });
-      observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
     });
     await page.goto(base,{waitUntil:'domcontentloaded'});
     await page.locator('#ps-boot').waitFor({state:'detached'});
@@ -105,33 +93,41 @@ async function check(){
       fs.mkdirSync(process.env.PALMSTRIKE_CAPTURE_DIR,{recursive:true});
       await page.screenshot({path:path.join(process.env.PALMSTRIKE_CAPTURE_DIR,'preferred-camera-arena.png')});
     }
-    await page.evaluate(()=>{window.cameraRecoveryFixture.slow=true;});
+    // Empty timely results must not stop the game. Wait for the countdown
+    // and prove the visible game clock advances with both hands out of view.
+    await page.evaluate(()=>{window.cameraRecoveryFixture.empty=true;});
+    await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='0 HANDS');
+    const initial=Number(await page.locator('#ps-timer-val').textContent());
+    await page.waitForFunction(initial=>Number(document.querySelector('#ps-timer-val')?.textContent)<initial,initial);
+    assert.ok(await modal.isHidden());
+    console.log('EMPTY HANDS: 0 hands, arena stays active, timer advanced.');
+    await page.keyboard.press('Escape');
     await modal.waitFor({state:'visible'});
-    assert.match(await page.locator('#ps-modal-title').textContent(),/PAUSED/i);
-    await page.getByRole('button',{name:/Waiting for fresh camera frames/}).waitFor();
+    await page.getByRole('button',{name:'Resume',exact:true}).click();
+    await modal.waitFor({state:'hidden'});
+    console.log('MANUAL PAUSE: resume works with zero hands.');
+    // Late successful empty observations must not close the camera or open
+    // a pause modal after the old 12-second recovery deadline.
+    await page.evaluate(()=>{window.cameraRecoveryFixture.slow=true;});
     await page.waitForFunction(()=>window.cameraRecoveryFixture.slowReplies>=3);
-    assert.equal(await page.locator('#ps-pip-hands').textContent(),'0 HANDS');
+    await page.waitForTimeout(14000);
+    assert.ok(await modal.isHidden());
+    const timer=Number(await page.locator('#ps-timer-val').textContent());
+    await page.waitForFunction(timer=>Number(document.querySelector('#ps-timer-val')?.textContent)<timer,timer);
     const before=await page.evaluate(()=>({requests:window.cameraRecoveryFixture.requests,workers:window.cameraRecoveryFixture.workers,terminated:window.cameraRecoveryFixture.terminated}));
     assert.deepEqual(before,{requests:1,workers:1,terminated:0});
-    console.log('Successful late replies paused solo play with neutral hands; no permission or worker restart.');
-    await page.evaluate(()=>{const f=window.cameraRecoveryFixture;f.resumeStart=f.fastReplies;f.slow=false;});
-    await modal.waitFor({state:'hidden'});
-    await page.waitForFunction(()=>window.cameraRecoveryFixture.resumeCounts.length>0);
-    const after=await page.evaluate(()=>({resumeCounts:window.cameraRecoveryFixture.resumeCounts,requests:window.cameraRecoveryFixture.requests,workers:window.cameraRecoveryFixture.workers}));
-    assert.ok(after.resumeCounts[0]>=3,'Solo resumed before three fresh results');
-    assert.equal(after.requests,1);assert.equal(after.workers,1);
-    console.log('Fresh recovery resumed through the actual modal only after at least three replies.');
-    await page.evaluate(()=>{window.cameraRecoveryFixture.slow=true;});
+    console.log('SLOW EMPTY FRAMES: active after 14 seconds, clock advanced, no worker or camera restart.');
+    await page.evaluate(()=>{const f=window.cameraRecoveryFixture;f.slow=false;f.empty=false;});
+    await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='2 HANDS');
+    assert.ok(await modal.isHidden());
+    console.log('RETURNING HANDS: recovered within running round, no title or pause screen.');
+    await page.keyboard.press('Escape');
     await modal.waitFor({state:'visible'});
-    await page.getByRole('button',{name:'Title',exact:true}).tap();
+    await page.getByRole('button',{name:'Title',exact:true}).click();
     await title.waitFor();
     await page.waitForFunction(()=>window.cameraRecoveryFixture.tracks.every(t=>t.readyState==='ended'));
-    await page.waitForTimeout(800);
-    assert.ok(await title.isVisible());
-    const stopped=await page.evaluate(()=>({requests:window.cameraRecoveryFixture.requests,workers:window.cameraRecoveryFixture.workers,terminated:window.cameraRecoveryFixture.terminated}));
-    assert.deepEqual(stopped,{requests:1,workers:1,terminated:1});
+    console.log('TITLE: all capture tracks stopped.');
     assert.deepEqual(blocked,[]);assert.deepEqual(modelFetches,[]);assert.deepEqual(errors,[]);
-    console.log('Title cancelled recovery and ended the stream; no late reopen, remote requests or real detector fetch.');
   }finally{await browser.close();}
 }
 check().catch(error=>{console.error(error);process.exitCode=1;});
