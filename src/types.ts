@@ -247,6 +247,8 @@ export interface SaveData {
 export interface TrainingChecklist {
   leftPunch: boolean;
   rightPunch: boolean;
+  kick: boolean;
+  move: boolean;
   block: boolean;
   strongGuard: boolean;
   special: boolean;

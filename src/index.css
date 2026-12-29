@@ -5415,7 +5415,7 @@ body.ps-camera-preflight .ps-title-screen {
 }
 .ps-simple-title .ps-logo-lockup { width: min(360px, 74vw); margin: 0; }
 .ps-simple-title .ps-hero-cta-row {
-  width: min(400px,100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  width: min(400px,100%); display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px;
 }
 .ps-simple-title .ps-hero-play { grid-column: 1/-1; width: 100%; min-width: 0; min-height: 54px; }
 .ps-simple-title .ps-hero-cta-row .ps-btn-secondary { min-height: 44px; }
@@ -5446,7 +5446,7 @@ body.ps-camera-preflight .ps-title-screen {
   .ps-simple-title .ps-camera-setup .ps-hero-camera { min-height: 36px; padding: 5px 12px; }
 }
 
-/* Only three primary actions in the public game. Map choice is automatic. */
+/* One main action and compact secondary actions. Map choice is automatic. */
 .ps-simple-title .ps-title-menu[hidden] { display: none !important; }
 .ps-simple-title .ps-simple-mode { font-size: 12px; margin: 0; color: #d4c6aa; }
 @media (orientation: landscape) and (max-height: 540px) {
@@ -5475,4 +5475,23 @@ body.ps-camera-preflight .ps-title-screen {
   .ps-simple-fight .ps-pip-header, .ps-simple-fight .ps-pip-footer { font-size: 8px; padding: 3px 4px; }
   .ps-simple-fight .ps-dock-anchor { max-width: calc(100vw - 120px); }
   .ps-simple-fight .ps-dock-btn { padding: 4px 6px; min-height: 36px; }
+}
+
+/* Optional camera practice: the checklist stays visible on a landscape phone
+   without placing a full diagnostics dashboard over the fighters. */
+.ps-simple-fight .ps-training-card:not(.hidden) {
+  display: block;
+  border-radius: 8px;
+  background: #100e11dc;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .ps-simple-fight .ps-training-card:not(.hidden) {
+    left: 8px; right: auto; top: auto; bottom: 48px;
+    width: min(220px, 37vw);
+    max-height: 43vh; overflow-y: auto;
+    padding: 5px 8px;
+  }
+  .ps-simple-fight .ps-training-title { font-size: 9px; letter-spacing: .04em; margin-bottom: 4px; }
+  .ps-simple-fight .ps-training-row { font-size: 10px; padding: 2px 0; gap: 5px; }
+  .ps-simple-fight .ps-training-card .ps-sens-wrap { display: none; }
 }

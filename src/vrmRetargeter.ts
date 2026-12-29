@@ -352,8 +352,10 @@ export class VrmSkeletalRetargeter {
     this.slerpLeg(4, spec.rightKneeBend, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
     this.slerpLeg(5, -(spec.rightLegRot[0] + spec.rightKneeBend) * .68, 0, 0, blend, motionTime, directionAware?footwork!.strength:moveSpeed, replaySample, directionAware?footwork:undefined);
 
-    // Update matrices so shoulder world positions match the new spine pose before solving arm IK
-    this.vrm.scene.updateMatrixWorld(true);
+    // Update the normalized humanoid hierarchy for IK without traversing
+    // all skinned meshes and accessories. VRM's raw-bone transfer, spring
+    // manager and renderer still update their own required transforms.
+    this.vrm.humanoid.normalizedHumanBonesRoot.updateWorldMatrix(true, true);
 
     // 3. Analytical 2-Bone Arm IK in VRM Normalized Space
     this._leftTarget.set(...spec.leftTarget);

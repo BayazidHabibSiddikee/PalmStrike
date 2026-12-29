@@ -181,10 +181,10 @@ test('existing round telemetry clears buffered actions on hand loss without chan
   const start=source.indexOf('          (gSnap) => {');
   const end=source.indexOf('          this.handTrackingCpuFirst,',start);
   const callback=source.slice(start,end).trim().replace(/,$/,'');
-  const make=new Function('return function(){ return '+callback+'; }')();
+  const make=new Function('document','GamePhase','return function(){ return '+callback+'; }')({hidden:false},GamePhase);
   let clears=0, updates=0;
   const readiness=new CameraReadiness();
-  const game:any={cameraStatus:'active',cameraDisposed:false,cameraReadiness:readiness,cameraHadHands:true,
+  const game:any={cameraStatus:'active',cameraDisposed:false,settingsOpen:false,orientationInputBlocked:()=>false,localRoundCountdown:0,lastFightTrackingAt:performance.now(),cameraReadiness:readiness,cameraHadHands:true,
     cameraHandCount:2,phase:GamePhase.PLAYING,cameraPausePhase:null,cameraUsable:()=>false,
     releaseNetworkInput:()=>clears++,pushHud:()=>updates++};
   const observe=make.call(game);
@@ -212,4 +212,24 @@ test('manual pause and Escape share an existing-round resume that does not requi
   expect(source).toContain("onTogglePause: () => this.toggleRoundPause()");
   expect(source).toContain("onResume: () => this.resumeExistingRound()");
   expect(source).toContain("if (code !== 'Escape') return;\n    this.toggleRoundPause();");
+});
+
+test('public camera practice is a separate optional entry with the actual camera and pinned cast gates',async()=>{
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const hud=await Bun.file(new URL('../src/hud.ts',import.meta.url)).text();
+  const start=source.indexOf('      onStartTraining: () => {');
+  const end=source.indexOf('      onStartDailyTrial:',start);
+  const block=source.slice(start,end);
+  expect(block).toContain('this.requestCameraThen');
+  expect(block).toContain('this.loadArena(ArenaId.TRAINING_VILLAGE)');
+  expect(block).toContain('this.startMatch(GamePhase.TRAINING)');
+  expect(block).not.toContain('this.startMatch(GamePhase.TRAINING, true)');
+  expect(hud).toContain('id="ps-camera-practice"');
+  expect(hud).toContain('this.callbacks.onStartTraining()');
+  expect(hud).toContain("['kick', 'kick']");
+  expect(hud).toContain("['move', 'move']");
+  const practice=source.slice(source.indexOf('    } else if (STATIC_BETA && this.phase === GamePhase.TRAINING && !this.manualPractice)'),source.indexOf('      const diffCfg = DIFFICULTIES[this.difficulty]'));
+  expect(practice).toContain("this.p2AnimState");
+  expect(practice).not.toContain('this.ai.update(');
+  expect(practice).not.toContain('this.resolveEnemyAttack(');
 });

@@ -102,6 +102,7 @@ import { WebcamHandProvider } from './input/providers.ts';
 import { MAX_ROOM_PLAYERS, MultiplayerManager, NetMessage } from './multiplayer.ts';
 import { GAME_PACKS, GamePackId } from './platform/gamePack.ts';
 import { DIRECT_P2P_BETA, type BoutPhase } from './game/peerBout.ts';
+import { combatFrameTiming, consumeImpactPause } from './game/combatFrameTiming.ts';
 import { ROUND_COUNTDOWN_SECONDS, advanceRoundCountdown, countdownLabel } from './game/roundCountdown.ts';
 import { downloadReplayAsset, ReplayAssetError } from './game/replayAssetDownload.ts';
 import { BUNDLED_REPLAY_CAST, resolveReplayAvatar, avatarDigest, type ReplaySlot, type ReplayCast } from './game/replayCast.ts';
@@ -257,6 +258,7 @@ class PalmStrikeScript extends xb.Script {
   private readonly practiceInput = new LocalPracticeInput();
   private onKeyUpBound = (e: KeyboardEvent) => this.practiceInput.release('key:'+e.code);
   private onVisibilityBound = () => {
+    this.lastFrameMs = 0; // never catch up an interval spent hidden
     if (!document.hidden) return;
     this.landscapeGate?.cancelPending();
     this.releaseNetworkInput();
@@ -412,6 +414,8 @@ class PalmStrikeScript extends xb.Script {
   private training: TrainingChecklist = {
     leftPunch: false,
     rightPunch: false,
+    kick: false,
+    move: false,
     block: false,
     strongGuard: false,
     special: false,
@@ -629,6 +633,15 @@ class PalmStrikeScript extends xb.Script {
       onStartTraining: () => {
         this.sound.unlock();
         this.mode = 'solo';
+        if (STATIC_BETA) {
+          // A deliberate, low-pressure camera practice range, not keyboard
+          // practice or a replacement for random anonymous matches.
+          this.requestCameraThen(() => {
+            this.loadArena(ArenaId.TRAINING_VILLAGE);
+            this.startMatch(GamePhase.TRAINING);
+          }, true);
+          return;
+        }
         this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
         this.startMatch(GamePhase.TRAINING);
       },
@@ -1206,13 +1219,13 @@ class PalmStrikeScript extends xb.Script {
             // Freeze the last actual combat measurements before Settings
             // enables the expensive diagnostic preview. No camera data leaves this device.
             if (!this.settingsOpen && !document.hidden && !this.orientationInputBlocked() &&
-                this.phase === GamePhase.PLAYING && this.localRoundCountdown <= 0 && !this.manualPractice &&
+                (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING) && this.localRoundCountdown <= 0 && !this.manualPractice &&
                 performance.now() - this.lastFightTrackingAt >= 500) {
               this.lastFightTrackingAt = performance.now();
               const timing = this.gesture?.getRecentReadingTiming();
               if (timing && timing.samples >= 2) {
                 const draw = this.cameraRenderPacer.getTiming(performance.now());
-                this.lastFightTracking = `Last fight (2s): ${timing.accepted}/${timing.samples} results with fresh hands · ${timing.raw} saw hands · median ${Math.round(timing.medianAgeMs??0)}ms · ${draw.drawsPerSecond===null?'—':Math.round(draw.drawsPerSecond)} draws/s`;
+                this.lastFightTracking = `Last ${this.phase === GamePhase.TRAINING ? 'practice' : 'fight'} (2s): ${timing.accepted}/${timing.samples} results with fresh hands · ${timing.raw} saw hands · median ${Math.round(timing.medianAgeMs??0)}ms · ${draw.drawsPerSecond===null?'—':Math.round(draw.drawsPerSecond)} draws/s`;
               }
             }
             if (this.cameraStatus === 'active') this.cameraReadiness.observe(gSnap.handsDetected, gSnap.timestamp);
@@ -1735,6 +1748,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerRig.root.visible = true;
     }
     this.phase = targetPhase;
+    this.lastFrameMs = 0; // arena/cast preparation is never fight time
     this.manualPausePhase = null;
     this.callout = ''; // Never carry a camera preflight instruction into the match.
     this.roundNumber = 1;
@@ -1755,13 +1769,15 @@ class PalmStrikeScript extends xb.Script {
       this.training = {
         leftPunch: false,
         rightPunch: false,
+        kick: false,
+        move: false,
         block: false,
         strongGuard: false,
         special: false,
       };
       this.replayRecorder.stop();
-      if (this.manualPractice) this.playerChi = MAX_CHI;
-      this.triggerCallout(this.manualPractice ? 'LOCAL PRACTICE · NO CAMERA' : 'TRAINING DOJO');
+      if (this.manualPractice || STATIC_BETA) this.playerChi = MAX_CHI;
+      this.triggerCallout(this.manualPractice ? 'LOCAL PRACTICE · NO CAMERA' : STATIC_BETA ? 'CAMERA PRACTICE' : 'TRAINING DOJO');
     } else {
       this.sound.setAmbianceIntensity('combat');
       if (this.mode !== 'daily' && this.mode !== 'server_arena') {
@@ -2249,7 +2265,10 @@ class PalmStrikeScript extends xb.Script {
 
     if (move === MoveType.LEFT_PUNCH) this.markTraining('leftPunch');
     if (move === MoveType.RIGHT_PUNCH) this.markTraining('rightPunch');
-    if (move === MoveType.HEAVY_STRIKE && this.gamePack === 'hand_combat') this.triggerCallout('KICK!');
+    if (move === MoveType.HEAVY_STRIKE) {
+      this.markTraining('kick');
+      if (this.gamePack === 'hand_combat') this.triggerCallout('KICK!');
+    }
 
     if (
       this.p1FinisherReady &&
@@ -4015,7 +4034,12 @@ class PalmStrikeScript extends xb.Script {
       xb.core.renderer instanceof THREE.WebGLRenderer &&
       !xb.core.renderer.xr.isPresenting;
     this.renderQualityGovernor?.sample(rawDt * 1000, qualityActive);
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    const localActive = this.mode !== 'server_arena' && this.mode !== 'online' &&
+      (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING);
+    const visible = !document.hidden && (!orientationBlocked || this.mode === 'online' || this.mode === 'server_arena');
+    const timing = combatFrameTiming(rawDt, localActive, visible);
+    let dt = timing.step;
+    if (dt <= 0) return;
     this.simTime += dt;
 
     // Always animate arena environment (drifting petals/embers, portals, banners)
@@ -4036,9 +4060,13 @@ class PalmStrikeScript extends xb.Script {
 
     // Hitstop freeze frame for crunchy fighting-game feel
     if (this.hitstopTimer > 0) {
-      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
-      this.updateCamera(dt);
-      return;
+      const impact = consumeImpactPause(this.hitstopTimer, localActive ? timing.activeClock : dt, dt);
+      this.hitstopTimer = impact.remaining;
+      if (impact.step <= 0) {
+        this.updateCamera(dt);
+        return;
+      }
+      dt = impact.step;
     }
 
     if (this.phase === GamePhase.TITLE) {
@@ -4166,7 +4194,7 @@ class PalmStrikeScript extends xb.Script {
     if (this.phase === GamePhase.PLAYING && this.localRoundCountdown > 0) {
       this.inputHub.poll(dt, nowMs); // Drop countdown gestures, never buffer an attack.
       const before = countdownLabel(this.localRoundCountdown);
-      this.localRoundCountdown = advanceRoundCountdown(this.localRoundCountdown, document.hidden ? 0 : dt);
+      this.localRoundCountdown = advanceRoundCountdown(this.localRoundCountdown, localActive ? timing.activeClock : dt);
       this.p1AnimState = this.p2AnimState = 'idle';
       this.p1AnimP = this.p2AnimP = this.p1MoveSpd = this.p2MoveSpd = 0;
       this.playerRig.setMoveState('idle', 0, 0);
@@ -4205,7 +4233,7 @@ class PalmStrikeScript extends xb.Script {
         if (this.dailyMistakeTimer > 0) {
           this.dailyMistakeTimer = Math.max(0, this.dailyMistakeTimer - dt);
         }
-        this.dailyTimeLeft = Math.max(0, this.dailyTimeLeft - dt);
+        this.dailyTimeLeft = Math.max(0, this.dailyTimeLeft - (localActive ? timing.activeClock : dt));
         this.roundTimer = this.dailyTimeLeft;
         if (this.dailyTimeLeft <= 0) {
           this.triggerCallout('TIME UP!');
@@ -4213,7 +4241,7 @@ class PalmStrikeScript extends xb.Script {
           return;
         }
       } else {
-        this.roundTimer = Math.max(0, this.roundTimer - dt);
+        this.roundTimer = Math.max(0, this.roundTimer - (localActive ? timing.activeClock : dt));
         if (this.roundTimer <= 0) {
           this.finishRound(this.playerHp >= this.enemyHp ? 'p1' : 'p2');
           return;
@@ -4341,6 +4369,7 @@ class PalmStrikeScript extends xb.Script {
     toEnemy.divideScalar(dist);
     const rightVec = this._scratchB.set(-toEnemy.z, 0, toEnemy.x);
 
+    if (Math.hypot(moveForward, moveStrafe) > .2 && !this.playerHeldBlock && !this.playerHeldStrongGuard && this.playerMove === MoveType.NONE) this.markTraining('move');
     const playerMoveSpeed = this.playerMove !== MoveType.NONE || this.playerHeldBlock || this.playerHeldStrongGuard ? 0.6 : 2.9;
     this.playerPos.addScaledVector(toEnemy, moveForward * playerMoveSpeed * dt);
     this.playerPos.addScaledVector(rightVec, moveStrafe * playerMoveSpeed * 0.85 * dt);
@@ -4451,6 +4480,14 @@ class PalmStrikeScript extends xb.Script {
       }
       this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, this.p2MoveSpd);
       this.enemyRig.setChiAura(this.enemyChi / MAX_CHI);
+    } else if (STATIC_BETA && this.phase === GamePhase.TRAINING && !this.manualPractice) {
+      this.enemyTelegraphKind = 'none';
+      this.lastEnemyAiState = AIState.IDLE;
+      this.enemyHitstunTimer = Math.max(0, this.enemyHitstunTimer - dt);
+      this.p2AnimState = this.enemyHitstunTimer > 0 ? 'hit' : 'idle';
+      this.p2AnimP = this.enemyHitstunTimer > 0 ? 1 - Math.min(1, this.enemyHitstunTimer / .35) : 0;
+      this.enemyRig.setMoveState(this.p2AnimState, this.p2AnimP, 0);
+      this.enemyRig.setChiAura(0);
     } else {
       const diffCfg = DIFFICULTIES[this.difficulty];
       const decision = this.ai.update(

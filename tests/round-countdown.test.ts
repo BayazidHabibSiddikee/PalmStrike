@@ -112,3 +112,31 @@ test('actual game snapshot handler clears effects and snaps spawns only at new r
   game.handleServerRoomSnapshot({...fresh,connected:false,matchId:'fifth'});
   expect(game.phase).toBe(GamePhase.TITLE);expect(lobbyOpens).toBe(2);
 });
+
+import { combatFrameTiming, consumeImpactPause } from '../src/game/combatFrameTiming.ts';
+test('visible local countdown remains three seconds at low FPS without simulating giant jumps',()=>{
+  for(const hz of [5,10,15,20,30,60]){
+    let remaining=3, motion=0;
+    for(let frame=0;frame<hz*3;frame++){
+      const timing=combatFrameTiming(1/hz,true,true);
+      expect(timing.step).toBeLessThanOrEqual(.1);
+      remaining=advanceRoundCountdown(remaining,timing.activeClock);
+      motion+=timing.step;
+      if(frame<hz*3-1)expect(remaining).toBeGreaterThan(0);
+    }
+    expect(remaining).toBe(0);
+    if(hz>=10)expect(motion).toBeCloseTo(3,6);
+    else expect(motion).toBeCloseTo(1.5,6);
+  }
+  expect(combatFrameTiming(20,true,false)).toEqual({step:0,activeClock:0});
+  expect(combatFrameTiming(20,true,true)).toEqual({step:.1,activeClock:.25});
+  expect(combatFrameTiming(.1,false,true).step).toBe(.05);
+  expect(combatFrameTiming(NaN,true,true)).toEqual({step:0,activeClock:0});
+});
+test('impact freeze consumes actual elapsed time rather than an additional entire frame',()=>{
+  expect(consumeImpactPause(.068,.1,.1).remaining).toBe(0);
+  expect(consumeImpactPause(.068,.1,.1).step).toBeCloseTo(.032,8);
+  expect(consumeImpactPause(.068,.03,.03).step).toBe(0);
+  expect(consumeImpactPause(.038,.05,.05).step).toBeCloseTo(.012,8);
+  expect(consumeImpactPause(.068,.2,.1).step).toBe(.1);
+});

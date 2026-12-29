@@ -229,3 +229,38 @@ for(const model of BUNDLED_VRM_MODELS.filter(m=>m.id==='dress-style'||m.id==='sp
     r.dispose();
   });
 }
+
+for(const model of BUNDLED_VRM_MODELS.filter(m=>m.fileName==='dress-style.vrm'||m.fileName==='space-suit.vrm')){
+  test(model.name+' skips the redundant full traversal, preserving exact posed joints against former path',()=>{
+    const vrm=loadBoneHierarchy(model.fileName), legacyVrm=loadBoneHierarchy(model.fileName);
+    const retargeter=new VrmSkeletalRetargeter(vrm), legacy=new VrmSkeletalRetargeter(legacyVrm);
+    (retargeter as any).time=(legacy as any).time=0;
+    const solve=(legacy as any).solveArmIK.bind(legacy);
+    (legacy as any).solveArmIK=(side:string,...args:any[])=>{
+      // Recreate the old pre-IK whole-scene traversal at the same point.
+      if(side==='left')legacyVrm.scene.updateMatrixWorld(true);
+      return solve(side,...args);
+    };
+    const full=vrm.scene.updateMatrixWorld.bind(vrm.scene);
+    let forced=0;
+    vrm.scene.updateMatrixWorld=(f?:boolean)=>{if(f)forced++;return full(f);};
+    const joints=['hips','leftHand','rightHand','rightLowerLeg','rightFoot','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','head'] as const;
+    const p=new THREE.Vector3(),q=new THREE.Vector3();
+    for(const pose of ['idle','left_punch','right_punch','heavy_kick','block'] as const){
+      for(let i=0;i<30;i++){
+        // A/B uses identical translated and rotated parent transforms.
+        vrm.scene.position.set(.2*i/30,0,.1); legacyVrm.scene.position.copy(vrm.scene.position);
+        retargeter.update(1/30,pose,i/30,0);legacy.update(1/30,pose,i/30,0);
+        for(const bone of joints){
+          const next=retargeter.getBoneNode(bone)!,old=legacy.getBoneNode(bone)!;
+          expect(next.getWorldPosition(p).distanceTo(old.getWorldPosition(q)),pose+' '+i+' '+bone).toBeLessThan(1e-6);
+          expect(next.quaternion.angleTo(old.quaternion)).toBeLessThan(1e-6);
+          // Raw skinned skeleton receives the same retargeted transforms.
+          const raw=vrm.humanoid.getRawBoneNode(bone)!,rawOld=legacyVrm.humanoid.getRawBoneNode(bone)!;
+          expect(raw.getWorldPosition(p).distanceTo(rawOld.getWorldPosition(q))).toBeLessThan(1e-6);
+        }
+      }
+    }
+    expect(forced).toBe(0);
+  });
+}

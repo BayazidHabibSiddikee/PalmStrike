@@ -438,6 +438,7 @@ export class GameHUD {
   private calAmbSlider!: HTMLInputElement;
   private calAmbValEl!: HTMLSpanElement;
   private settingsOpen = false;
+  private staticEntryPractice = false;
   private calWizardPhase: CalWizardPhase = 'idle';
   private calWizardStartMs = 0;
   private calFistSamples: number[] = [];
@@ -489,7 +490,7 @@ export class GameHUD {
               <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
               <span id="ps-enter-label">Enter Arena</span>
             </button>
-            ${STATIC_BETA ? '<button class="ps-btn-secondary" id="ps-open-tutorial" type="button">How to play</button><button class="ps-btn-secondary" id="ps-open-settings" type="button">Settings</button>' : '<button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>'}
+            ${STATIC_BETA ? '<button class="ps-btn-secondary" id="ps-camera-practice" type="button">Practice</button><button class="ps-btn-secondary" id="ps-open-tutorial" type="button">How to play</button><button class="ps-btn-secondary" id="ps-open-settings" type="button">Settings</button>' : '<button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>'}
           </div>
 
           <div class="ps-camera-setup" id="ps-camera-setup"${STATIC_BETA ? ' hidden' : ''}>
@@ -651,7 +652,7 @@ export class GameHUD {
     }
 
     this.titleEl.querySelector('#ps-start-duel')!.addEventListener('click', () => {
-      if (STATIC_BETA) this.switchTitleTab(null);
+      if (STATIC_BETA) { this.switchTitleTab(null); this.staticEntryPractice = false; }
       this.callbacks.onStartDuel(this.currentSelectedArena());
     });
     this.titleEl.querySelector('#ps-open-roster')?.addEventListener('click', () => {
@@ -682,6 +683,10 @@ export class GameHUD {
       this.openTutorial();
     });
     this.titleEl.querySelector('#ps-start-practice')!.addEventListener('click', () => this.callbacks.onStartManualPractice());
+    this.titleEl.querySelector('#ps-camera-practice')?.addEventListener('click', () => {
+      this.staticEntryPractice = true;
+      this.callbacks.onStartTraining();
+    });
     this.titleEl.querySelector('#ps-start-training')!.addEventListener('click', () => {
       this.callbacks.onStartTraining();
     });
@@ -690,7 +695,8 @@ export class GameHUD {
     });
     this.titleCamBtn.addEventListener('click', () => {
       if (STATIC_BETA && this.lastSnapCache && !['loading', 'active'].includes(this.lastSnapCache.cameraStatus)) {
-        this.callbacks.onStartDuel(this.currentSelectedArena());
+        if (this.staticEntryPractice) this.callbacks.onStartTraining();
+        else this.callbacks.onStartDuel(this.currentSelectedArena());
       } else this.callbacks.onToggleCamera();
     });
 
@@ -801,13 +807,15 @@ export class GameHUD {
       </div>
 
       <div class="ps-training-card hidden" id="ps-training-card">
-        <div class="ps-training-title">Gesture Drills</div>
+        <div class="ps-training-title">Camera Practice · registered moves</div>
+        <div class="ps-vrm-meta" id="ps-training-timing" aria-live="off"></div>
+        <div class="ps-training-row" data-drill="move"><span>Move · both palms apart</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="leftPunch"><span>Left fist · Jab</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="rightPunch"><span>Right fist · Cross</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="special"><span>Both fists raised · Special</span><span>&#9675;</span></div>
-        <div class="ps-vrm-meta" id="ps-spell-heavy-hint">Hold two low fists apart · Kick / Heavy</div>
+        <div class="ps-training-row" data-drill="kick"><span id="ps-spell-heavy-hint">Two low fists apart · Kick</span><span>&#9675;</span></div>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
           <input type="range" id="ps-sens-slider" min="0.5" max="2.0" step="0.1" value="1.0" />
@@ -2225,11 +2233,16 @@ export class GameHUD {
       const label = this.titleEl.querySelector<HTMLElement>('#ps-enter-label')!;
       const waiting = snap.cameraWaiting && (camActive || snap.cameraStatus === 'loading');
       play.disabled = waiting;
+      const practice = this.titleEl.querySelector<HTMLButtonElement>('#ps-camera-practice')!;
+      practice.disabled = waiting;
+      practice.textContent = waiting && this.staticEntryPractice ? 'Preparing…' : 'Practice';
       label.textContent = waiting ? (camActive ? 'Waiting for hands…' : 'Starting camera…') : 'Enter Arena';
       if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
       if (waiting && snap.publicFighterStatus === 'loading') label.textContent = 'Loading fighters…';
+      if (waiting && this.staticEntryPractice) label.textContent = 'Enter Arena';
       if (snap.publicFighterStatus === 'failed') {
-        label.textContent = 'Retry Enter Arena';
+        if (this.staticEntryPractice) practice.textContent = 'Retry Practice';
+        else label.textContent = 'Retry Enter Arena';
         this.titleCamBtn.textContent = 'Retry setup';
       }
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
@@ -2694,6 +2707,11 @@ export class GameHUD {
     // Training checklist
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING || !!snap.manualPractice);
     if(snap.phase===GamePhase.TRAINING){
+      const perf=this.trainingCardEl.querySelector<HTMLElement>('#ps-training-timing')!;
+      const line=snap.cameraTiming?.processingMs
+        ? `${Math.round(snap.cameraTiming.processingMs)}ms tracking · ${snap.renderTiming?.drawsPerSecond == null ? '—' : Math.round(snap.renderTiming.drawsPerSecond)} draws/s`
+        : 'Show your hands';
+      if(perf.textContent!==line)perf.textContent=line;
       const magic=snap.gamePack==='sorcery_clash';
       this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.textContent = magic
         ? 'Hold two low fists apart · Rune Shatter'
@@ -2705,6 +2723,8 @@ export class GameHUD {
     }
     if (snap.phase === GamePhase.TRAINING) {
       const checks: Array<[keyof typeof snap.training, string]> = [
+        ['move', 'move'],
+        ['kick', 'kick'],
         ['leftPunch', 'leftPunch'],
         ['rightPunch', 'rightPunch'],
         ['block', 'block'],
