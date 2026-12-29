@@ -1,4 +1,3 @@
-import {projectPlayerMarker} from './game/playerMarker.ts';
 import { STATIC_BETA } from './game/releaseProfile.ts';
 import { loadPublicHumanCast } from './game/publicHumanEntry.ts';
 import { chooseRandomFightArena } from './game/randomArena.ts';
@@ -626,7 +625,7 @@ class PalmStrikeScript extends xb.Script {
         this.cameraPausePhase = null;
         this.cancelCamera();
         this.mode = 'solo';
-        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
+        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : chooseRandomFightArena(this.arenaId));
         this.startMatch(GamePhase.TRAINING, true);
       },
       onPracticeControl: (owner, action, down) => {
@@ -640,12 +639,12 @@ class PalmStrikeScript extends xb.Script {
           // A deliberate, low-pressure camera practice range, not keyboard
           // practice or a replacement for random anonymous matches.
           this.requestCameraThen(() => {
-            this.loadArena(ArenaId.TRAINING_VILLAGE);
+            this.loadArena(chooseRandomFightArena(this.arenaId));
             this.startMatch(GamePhase.TRAINING);
           }, true);
           return;
         }
-        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : ArenaId.TRAINING_VILLAGE);
+        this.loadArena(hasArenaFinish(this.arenaId) ? this.arenaId : chooseRandomFightArena(this.arenaId));
         this.startMatch(GamePhase.TRAINING);
       },
       onStartDailyTrial: () => {
@@ -5366,13 +5365,7 @@ class PalmStrikeScript extends xb.Script {
       ? (this.mode === 'server_arena' ? this.authClient.getSnapshot().roundCountdown :
         this.mode === 'online' && this.net.role === 'guest' ? this.net.bout.countdown : this.localRoundCountdown)
       : 0;
-    const markerCam=xb.core.camera;
-    const markerAnchor=this.playerRig?.getHeadWorldPosition(this._scratchA);
-    if(markerAnchor)markerAnchor.y+=.22;
-    const playerMarker=!isRep&&(this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&this.playerHp>0&&this.playerRig?.root.visible&&markerAnchor&&markerCam instanceof THREE.Camera
-      ? projectPlayerMarker(markerAnchor,markerCam):null;
     const snapshot: CombatSnapshot = {
-      playerMarker,
       duelChat:DIRECT_P2P_BETA&&this.mode==='online'&&!isRep?this.net.getDuelChatSnapshot():undefined,
       phase: this.phase,
       mode: isRep && this.activeReplay ? this.activeReplay.mode : this.mode,

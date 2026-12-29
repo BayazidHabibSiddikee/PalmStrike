@@ -186,7 +186,7 @@ async function run(){
      if(process.env.PALMSTRIKE_REHEARSAL==='1')assert.deepEqual(c.requests,[]);
    }
    assert.equal(host.state.phase,'fighting');assert.equal(guest.state.phase,'fighting');
-   await host.page.keyboard.press('Escape');await host.page.getByRole('button',{name:'Title',exact:true}).tap();
+   await host.page.keyboard.press('Escape');await host.page.getByRole('button',{name:'Exit to menu',exact:true}).tap();
    await host.page.locator('.ps-title-screen').waitFor();
    await waitFor(()=>guest.state.phase==='lobby'&&guest.state.fighters.length===1,'peer exits without false win');
    assert.equal(guest.state.winnerText,'');

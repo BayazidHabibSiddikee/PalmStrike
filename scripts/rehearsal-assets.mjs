@@ -63,6 +63,7 @@ export function rehearsalAssetsPlugin({staticBeta=false}={}) {
           this.emitFile({type:'asset',fileName:m.url.slice(1),source:bytes});
         }
       }
+      this.emitFile({type:'asset',fileName:'privacy-policy.html',source:readFileSync(join(root,'public/privacy-policy.html'))});
       this.emitFile({type:'asset',fileName:'asset-credits.html',source:rehearsalCredits(manifest.assets,ORIGINAL_FIGHTERS,staticBeta)});
       this.emitFile({type:'asset',fileName:'REHEARSAL.txt',source:staticBeta?'Solo camera beta. Only the two documented preferred source VRMs included. Other VRMs under review excluded.\n':'Local rehearsal only. Third-party VRM files under review are excluded. Not the final visual release.\n'});
     }
@@ -88,7 +89,7 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
         seen.add(rel);
       } else if(sourceAvatarDigests.has(hash)||/\.vrm$/i.test(rel)||rel.startsWith('preferred-fighters/')) {
         throw Error('Held avatar present: '+rel);
-      } else if(!/^(?:assets\/[^/]+|hand-ai\/[^/]+\/(?:wasm\/)?[^/]+|index\.html|asset-credits\.html|REHEARSAL\.txt)$/.test(rel)) {
+      } else if(!/^(?:assets\/[^/]+|hand-ai\/[^/]+\/(?:wasm\/)?[^/]+|index\.html|asset-credits\.html|privacy-policy\.html|REHEARSAL\.txt)$/.test(rel)) {
         throw Error('Unexpected public file: '+rel);
       }
     }
@@ -101,6 +102,7 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
   if(seen.size!==expected.size) throw Error('Documented public assets missing');
   const credits=rehearsalCredits(entries,originals,staticBeta);
   if(readFileSync(join(base,'asset-credits.html'),'utf8')!==credits) throw Error('Rehearsal credits stale');
+  if(readFileSync(join(base,'privacy-policy.html'),'utf8')!==readFileSync(join(root,'public/privacy-policy.html'),'utf8')) throw Error('Privacy policy missing or stale');
   if(!lstatSync(join(base,'REHEARSAL.txt')).isFile()) throw Error('Missing rehearsal marker');
   return seen.size;
 }

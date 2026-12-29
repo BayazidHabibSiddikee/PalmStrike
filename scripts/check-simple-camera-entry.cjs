@@ -200,10 +200,10 @@ async function check(){
   assert.ok(workers.length>=1&&workers.length<=2,'Camera session exceeded its bounded worker restart');
   const firstSessionWorkers=workers.length;
   console.log('Actual detector asset downloads verified; no external requests or JavaScript errors.');
-  // The public Title action must stop the camera without a second tap.
+  // The public Exit to menu action must stop the camera without a second tap.
   // Pause alone keeps the stream so resume/restart don't reopen permission.
   const pause=page.getByRole('button',{name:'Pause',exact:true});
-  const leave=page.getByRole('button',{name:'Title',exact:true});
+  const leave=page.getByRole('button',{name:'Exit to menu',exact:true});
   await pause.tap();
   await leave.waitFor();
   assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.filter(t=>t.readyState==='live').length),1);
@@ -216,7 +216,7 @@ async function check(){
   const framesAfterExit=await page.evaluate(()=>window.cameraFixture.framesSent);
   await page.waitForTimeout(700);
   assert.equal(await page.evaluate(()=>window.cameraFixture.framesSent),framesAfterExit);
-  console.log('Pause retained the stream; Title alone ended tracks and worker inference.');
+  console.log('Pause retained the stream; Exit to menu ended tracks and worker inference.');
 
   // Rotate out while a new permission grant is held; the landscape Cancel
   // setup action uses returnToTitle, and a late native grant must be closed.

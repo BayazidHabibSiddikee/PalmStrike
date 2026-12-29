@@ -287,7 +287,6 @@ export interface ReplayHudState {
 }
 
 export interface CombatSnapshot {
-  playerMarker?: {x:number;y:number}|null;
   duelChat?: import('./game/duelChat.ts').DuelChatSnapshot;
   phase: GamePhase;
   mode: MatchMode;

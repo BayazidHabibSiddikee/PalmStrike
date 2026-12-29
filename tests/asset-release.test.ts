@@ -86,6 +86,7 @@ test('rehearsal verifier rejects renamed held bytes, missing assets and accident
     writeFileSync(join(dir,'models/original.glb'),reviewed);
     writeFileSync(join(dir,'asset-credits.html'),renderCredits(entries.slice(0,1)));
     writeFileSync(join(dir,'REHEARSAL.txt'),'Local rehearsal only');
+    writeFileSync(join(dir,'privacy-policy.html'),readFileSync(join(root,'public/privacy-policy.html'),'utf8'));
     expect(checkRehearsal(dir,entries)).toBe(1);
     const suspect=join(dir,'assets/renamed.bin');
     writeFileSync(suspect,held);

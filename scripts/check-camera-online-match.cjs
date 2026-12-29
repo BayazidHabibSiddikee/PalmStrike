@@ -171,7 +171,7 @@ async function check(){
   console.log('Camera removal neutralizes input; match stays connected.',stats);
   assert.equal(guestState.phase,'fighting');
   await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:'Title',exact:true}).tap();
+  await page.getByRole('button',{name:'Exit to menu',exact:true}).tap();
   await page.locator('.ps-title-screen').waitFor();
   await waitFor(()=>guestState.phase==='lobby'&&guestState.fighters.length===1,'camera player leaves match without false victory',15000);
   assert.equal(guestState.winnerText,'');

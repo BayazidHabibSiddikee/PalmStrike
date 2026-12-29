@@ -140,7 +140,7 @@ async function check(){
       await page.locator('#ps-graphics-profile').selectOption('smooth');
       await page.locator('#ps-cal-close').tap();
     }
-    await page.getByRole('button',{name:'Title',exact:true}).tap();
+    await page.getByRole('button',{name:'Exit to menu',exact:true}).tap();
     await page.locator('.ps-title-screen').waitFor();
     await page.waitForFunction(()=>document.body.classList.contains('ps-camera-preflight'));
   }

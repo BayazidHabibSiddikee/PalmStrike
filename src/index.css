@@ -5527,7 +5527,7 @@ body.ps-camera-preflight .ps-title-screen {
 .ps-simple-fight:has(.ps-pip-card:not(.hidden)) .ps-dock-anchor { bottom:calc(max(8px,env(safe-area-inset-bottom)) + var(--ps-compact-pip-width)*.6 + 50px); }
 .ps-simple-fight .ps-dock-bar { background:transparent; border:0; padding:0; gap:4px; flex-wrap:nowrap; }
 .ps-simple-fight .ps-dock-bar > .ps-dock-btn[hidden] { display:none !important; }
-.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary { display:flex; align-items:center; justify-content:center; pointer-events:auto; background:#14151de8; border:1px solid #c2a57190; color:#f6efdd; border-radius:8px; min-height:34px; min-width:34px; padding:5px 7px; cursor:pointer; }
+.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary { display:flex; align-items:center; justify-content:center; pointer-events:auto; background:#14151de8; border:1px solid #c2a57190; color:#f6efdd; border-radius:6px; min-height:28px; min-width:28px; padding:3px 5px; font-size:9px; cursor:pointer; }
 .ps-simple-fight .ps-compact-view-summary { list-style:none; gap:4px; }
 .ps-simple-fight .ps-compact-view-summary::-webkit-details-marker { display:none; }
 .ps-simple-fight .ps-compact-view-menu { position:relative; pointer-events:auto; }
@@ -5539,11 +5539,8 @@ body.ps-camera-preflight .ps-title-screen {
 .ps-compact-practice-guide[hidden] { display:none; }
 .ps-compact-practice-guide summary { color:var(--ps-gold); cursor:pointer; font-size:12px; font-weight:700; }
 .ps-compact-practice-guide .ps-training-card { position:static; display:block; width:100%; max-height:none; overflow:visible; border:0; padding:9px 0 0; background:transparent; }
-@media(pointer:coarse){.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:40px;min-width:40px;}}
-@media(max-height:330px){.ps-simple-fight{--ps-compact-pip-width:110px}.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:34px;min-width:34px}.ps-simple-fight .ps-compact-view-options .ps-dock-btn{min-height:26px}}
-.ps-player-marker { position:absolute; transform:translate(-50%,-100%); pointer-events:none; display:flex; flex-direction:column; align-items:center; gap:2px; z-index:2; }
-.ps-player-marker b { color:#ecfff9; background:#123d36d9; border:1px solid #8ee9c0; border-radius:5px; font:700 9px var(--font-mono); padding:2px 5px; text-shadow:0 1px 3px #000; }
-.ps-player-marker span { width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid #8ee9c0;filter:drop-shadow(0 1px 2px #000); }
+@media(pointer:coarse){.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:32px;min-width:32px;}}
+@media(max-height:330px){.ps-simple-fight{--ps-compact-pip-width:110px}.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:30px;min-width:30px}.ps-simple-fight .ps-compact-view-options .ps-dock-btn{min-height:26px}}
 .ps-duel-chat { position:absolute; left:10px; bottom:10px; max-width:min(210px,38vw); z-index:6; pointer-events:auto; background:#151820e8; color:#f5efdf; border:1px solid #c2a57190; border-radius:8px; padding:5px 7px; font-size:11px; }
 .ps-duel-chat summary { cursor:pointer; font-weight:700; padding:3px;color:#ded2ac; }
 #ps-duel-chat-lines { max-height:80px; overflow:auto; overflow-wrap:anywhere; }
@@ -5554,3 +5551,18 @@ body.ps-camera-preflight .ps-title-screen {
 #ps-duel-chat-input { min-width:0; flex:1; background:#20242c; color:#fff; border:1px solid #c2a57170; padding:5px; border-radius:5px; }
 #ps-duel-chat-form button { border:1px solid #c2a57190; background:#303b36; color:#fff; border-radius:5px; font-size:10px; padding:5px; }
 #ps-duel-chat-status { font-size:10px;color:#f1cf91; }
+
+/* Keep ordinary settings short; diagnostic detail stays behind Advanced. */
+.ps-settings-card { gap:12px; }
+.ps-settings-card .ps-setting-section { gap:9px; padding:12px; }
+.ps-settings-card .ps-setting-row { padding:6px 0; }
+.ps-settings-card .ps-setting-section-head { align-items:center; }
+.ps-settings-diagnostics { display:grid; gap:5px; overflow-wrap:anywhere; }
+.ps-settings-legal { flex:1 0 100%; display:flex; justify-content:center; flex-wrap:wrap; gap:8px 16px; padding-top:7px; border-top:1px solid var(--ps-border-subtle); font-size:11px; }
+.ps-settings-legal a { color:var(--ps-muted); text-decoration:underline; text-underline-offset:3px; padding:4px 0; }
+.ps-settings-legal a:hover,.ps-settings-legal a:focus-visible { color:var(--ps-gold-bright); }
+@media (orientation:landscape) and (min-width:620px) and (max-height:540px) {
+  .ps-settings-card { width:min(660px,96vw); padding:13px; gap:10px; }
+  .ps-settings-basic { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .ps-settings-basic > .ps-settings-advanced,.ps-settings-basic > .ps-compact-practice-guide { grid-column:1/-1; }
+}

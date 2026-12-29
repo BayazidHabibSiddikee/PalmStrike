@@ -778,7 +778,6 @@ export class GameHUD {
         </div>
       </div>
 
-      <div id="ps-player-marker" class="ps-player-marker hidden" aria-hidden="true"><b>YOU</b><span></span></div>
       <details id="ps-duel-chat" class="ps-duel-chat hidden"><summary>Chat</summary><div id="ps-duel-chat-lines" role="log" aria-live="polite"></div><form id="ps-duel-chat-form"><input id="ps-duel-chat-input" type="text" maxlength="160" autocomplete="off" aria-label="Message to opponent" placeholder="Message opponent"><button type="submit" aria-label="Send message">Send</button></form><small id="ps-duel-chat-status" role="status"></small></details>
       <div class="ps-danger-indicator" id="ps-danger">STRIKE INCOMING</div>
       <div id="ps-voice-control" class="ps-voice-control hidden" role="group" aria-label="Room voice chat">
@@ -1138,9 +1137,9 @@ export class GameHUD {
     const pauseBtn=makeBtn('Pause', () => {if(this.compactViewMenu)this.compactViewMenu.open=false;this.callbacks.onTogglePause();});
     if(STATIC_BETA){
       settingsBtn.id='ps-compact-settings';settingsBtn.title='Settings';settingsBtn.setAttribute('aria-label','Settings');settingsBtn.classList.add('ps-compact-icon');
-      settingsBtn.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4l.65 3.1 2 .95 2.8-1.2 2 3.45-2.25 2.05v2.2l2.25 2.05-2 3.45-2.8-1.2-2 .95L14 22h-4l-.65-3.1-2-.95-2.8 1.2-2-3.45 2.25-2.05v-2.2L2.55 9.4l2-3.45 2.8 1.2 2-.95L10 3Z"/><circle cx="12" cy="12" r="3.1"/></svg>';
+      settingsBtn.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4l.65 3.1 2 .95 2.8-1.2 2 3.45-2.25 2.05v2.2l2.25 2.05-2 3.45-2.8-1.2-2 .95L14 22h-4l-.65-3.1-2-.95-2.8 1.2-2-3.45 2.25-2.05v-2.2L2.55 9.4l2-3.45 2.8 1.2 2-.95L10 3Z"/><circle cx="12" cy="12" r="3.1"/></svg>';
       pauseBtn.id='ps-compact-pause';pauseBtn.title='Pause';pauseBtn.setAttribute('aria-label','Pause');pauseBtn.classList.add('ps-compact-icon');
-      pauseBtn.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+      pauseBtn.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
     }
 
     this.rosterModal = new FighterRosterModal(this.root, {
@@ -1389,9 +1388,7 @@ export class GameHUD {
       <div class="ps-settings-card" role="dialog" aria-label="Game Settings" aria-modal="true">
         <div class="ps-tut-header">
           <div class="ps-tut-title-wrap">
-            <span class="ps-tut-eyebrow">MAKE IT YOURS</span>
             <h2 class="ps-tut-heading">Settings</h2>
-            <p class="ps-settings-intro">A few simple options before your next fight.</p>
           </div>
           <button class="ps-tut-close" id="ps-cal-close" type="button">Close</button>
         </div>
@@ -1400,16 +1397,14 @@ export class GameHUD {
           <section class="ps-setting-section" aria-labelledby="ps-setting-camera-title">
             <div class="ps-setting-section-head">
               <div>
-                <span class="ps-setting-eyebrow">CONTROLS</span>
-                <h3 id="ps-setting-camera-title">Camera &amp; hand tracking</h3>
-                <p>Hand tracking runs locally. The live match preview shows only hand landmarks; raw video is visible only in calibration.</p>
+                <h3 id="ps-setting-camera-title">Camera</h3>
               </div>
-              <span class="ps-setting-status" id="ps-settings-camera-status">Camera off</span><span class="ps-vrm-meta" id="ps-last-fight-tracking"></span>
+              <span class="ps-setting-status" id="ps-settings-camera-status">Off</span>
             </div>
             <div class="ps-setting-row">
               <div class="ps-setting-copy">
                 <strong>Hand tracking</strong>
-                <span>Enable or disable the camera gesture controls. Microphone is not requested.</span>
+
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-cam-toggle" type="button">Enable Camera</button>
             </div>
@@ -1417,7 +1412,7 @@ export class GameHUD {
               <span class="ps-setting-slider-head">
                 <span>
                   <strong>Hand sensitivity</strong>
-                  <small>Increase this if punches are not registering easily.</small>
+
                 </span>
                 <b id="ps-settings-sensitivity-value">1.0x</b>
               </span>
@@ -1429,23 +1424,21 @@ export class GameHUD {
           <section class="ps-setting-section" aria-labelledby="ps-setting-graphics-title">
             <div class="ps-setting-section-head">
               <div>
-                <span class="ps-setting-eyebrow">VISUALS</span>
                 <h3 id="ps-setting-graphics-title">Graphics</h3>
-                <p>Rendered entirely on this device. Choose what feels smooth to play.</p>
               </div>
             </div>
             <label class="ps-setting-slider">
-              <span class="ps-setting-copy"><strong>Graphics quality</strong><span>Does not change combat or camera controls.</span></span>
+              <span class="ps-setting-copy"><strong>Graphics quality</strong></span>
               <select class="ps-graphics-select" id="ps-graphics-profile">
-                <option value="auto">Auto — adaptive resolution</option>
-                <option value="smooth">Smooth — lower resolution &amp; shadows</option>
-                <option value="cinematic">Cinematic — sharper graphics, color grading &amp; punch blur</option>
+                <option value="auto">Auto</option>
+                <option value="smooth">Smooth</option>
+                <option value="cinematic">Cinematic</option>
               </select>
             </label>
             <label class="ps-setting-slider">
-              <span class="ps-setting-copy"><strong>Fight viewpoint</strong><span>Camera angle only. Tap View in a fight or press V to change.</span></span>
+              <span class="ps-setting-copy"><strong>Fight viewpoint</strong></span>
               <select class="ps-graphics-select" id="ps-settings-fight-viewpoint">
-                ${FIGHT_VIEWPOINTS.map(view=>`<option value="${view.id}">${view.description}</option>`).join('')}
+                ${FIGHT_VIEWPOINTS.map(view=>`<option value="${view.id}">${view.label}</option>`).join('')}
               </select>
             </label>
           </section>
@@ -1453,22 +1446,20 @@ export class GameHUD {
           <section class="ps-setting-section" aria-labelledby="ps-setting-sound-title">
             <div class="ps-setting-section-head">
               <div>
-                <span class="ps-setting-eyebrow">AUDIO</span>
                 <h3 id="ps-setting-sound-title">Sound</h3>
-                <p>Set the fight effects and background ambience.</p>
               </div>
               <button class="ps-btn-secondary ps-setting-action" id="ps-cal-mute" type="button">Audio On</button>
             </div>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
-                <span><strong>Sound effects</strong><small>Punches, blocks and menu sounds.</small></span>
+                <span><strong>Sound effects</strong></span>
                 <b id="ps-cal-sfx-val">85%</b>
               </span>
               <input type="range" id="ps-cal-sfx" min="0" max="100" step="1" value="85" />
             </label>
             <label class="ps-setting-slider">
               <span class="ps-setting-slider-head">
-                <span><strong>Background ambience</strong><small>Music and arena atmosphere.</small></span>
+                <span><strong>Background ambience</strong></span>
                 <b id="ps-cal-amb-val">45%</b>
               </span>
               <input type="range" id="ps-cal-amb" min="0" max="100" step="1" value="45" />
@@ -1484,7 +1475,7 @@ export class GameHUD {
               <span class="ps-settings-advanced-chevron" aria-hidden="true">+</span>
             </summary>
             <div class="ps-settings-advanced-body">
-              <p class="ps-settings-advanced-note">These options are only needed when hand tracking does not feel right. Most players can leave them as they are.</p>
+              <div class="ps-settings-diagnostics"><span class="ps-vrm-meta" id="ps-camera-diagnostics"></span><span class="ps-vrm-meta" id="ps-last-fight-tracking"></span></div>
 
               <div class="ps-settings-grid">
                 <div class="ps-cal-col">
@@ -1573,6 +1564,7 @@ export class GameHUD {
             <button class="ps-btn-secondary" id="ps-cal-reset" type="button">Reset defaults</button>
           </div>
           <button class="ps-btn-primary" id="ps-cal-done" type="button">Done</button>
+          <nav class="ps-settings-legal" aria-label="Game information"><a href="./privacy-policy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a><a href="./asset-credits.html" target="_blank" rel="noopener noreferrer">Asset credits</a><a href="https://github.com/BayazidHabibSiddikee/PalmStrike/issues" target="_blank" rel="noopener noreferrer">Report an issue</a></nav>
         </div>
       </div>`;
     this.root.appendChild(this.settingsEl);
@@ -1582,7 +1574,7 @@ export class GameHUD {
       guide.hidden=true;
       guide.innerHTML='<summary>Practice guide &amp; progress</summary>';
       guide.appendChild(this.trainingCardEl);
-      this.settingsEl.querySelector('.ps-settings-basic')?.prepend(guide);
+      this.settingsEl.querySelector('.ps-settings-advanced')?.before(guide);
       this.compactPracticeGuide=guide;
     }
 
@@ -1904,20 +1896,11 @@ export class GameHUD {
               ? 'No webcam detected on this device.'
               : 'Enable your webcam to preview hand tracking.';
     }
-    this.settingsCameraStatusEl.textContent =
-      snap.cameraStatus === 'active'
-        ? (snap.cameraTiming?.processingMs
-          ? `Camera on · ${Math.round(snap.cameraTiming.processingMs)}ms · ${snap.cameraTiming.rawHands ?? '—'} detected${snap.renderTiming?.drawsPerSecond != null ? ' · '+Math.round(snap.renderTiming.drawsPerSecond)+' draws/s' : ''}`
-          : 'Camera on')
-        : snap.cameraStatus === 'loading'
-          ? 'Starting camera…'
-          : snap.cameraStatus === 'denied'
-            ? 'Permission denied'
-            : snap.cameraStatus === 'unavailable'
-              ? 'No camera found'
-              : snap.cameraStatus === 'error'
-                ? 'Camera unavailable'
-                : 'Camera off';
+    this.settingsCameraStatusEl.textContent = camActive?'On':snap.cameraStatus==='loading'?'Starting…':snap.cameraStatus==='denied'?'Permission denied':snap.cameraStatus==='unavailable'?'No camera':snap.cameraStatus==='error'?'Unavailable':'Off';
+    const diagnostics=this.settingsEl.querySelector<HTMLElement>('#ps-camera-diagnostics')!;
+    diagnostics.textContent=camActive&&snap.cameraTiming?.processingMs
+      ? `Camera · ${Math.round(snap.cameraTiming.processingMs)}ms · ${snap.cameraTiming.rawHands ?? '—'} hands${snap.renderTiming?.drawsPerSecond != null ? ' · '+Math.round(snap.renderTiming.drawsPerSecond)+' draws/s' : ''}`
+      : this.settingsCameraStatusEl.textContent;
     this.settingsCameraStatusEl.classList.toggle('active', camActive);
     const lastFight = this.settingsEl.querySelector<HTMLElement>('#ps-last-fight-tracking')!;
     lastFight.textContent = snap.lastFightTracking || '';
@@ -2445,10 +2428,6 @@ export class GameHUD {
       this.customProgPillEl.classList.add('hidden');
     }
 
-    const marker=this.hudLayerEl.querySelector<HTMLElement>('#ps-player-marker')!;
-    const markerPoint=snap.playerMarker;
-    marker.classList.toggle('hidden',!markerPoint);
-    if(markerPoint){marker.style.left=markerPoint.x+'%';marker.style.top=markerPoint.y+'%';}
     const chat=this.hudLayerEl.querySelector<HTMLDetailsElement>('#ps-duel-chat')!;
     const channel=snap.duelChat;
     const available=!!channel?.available&&!isReplay;
@@ -3017,7 +2996,7 @@ export class GameHUD {
       }
       addBtn('Settings', false, () => this.openSettings());
       if (!isServer) addBtn('Restart', false, () => this.callbacks.onRematch());
-      addBtn('Title', false, () => {
+      addBtn('Exit to menu', false, () => {
         if (isServer) this.callbacks.onServerLeaveRoom();
         this.callbacks.onReturnTitle();
       });
@@ -3035,20 +3014,20 @@ export class GameHUD {
       const nextId = idx >= 0 ? ARENA_ORDER[idx + 1] : undefined;
       if (isDaily) {
         addBtn('Play Trial Again', true, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
       } else if (isArcade && !isFinalArcade && nextId) {
         addBtn(`Next Bout · Stage ${snap.arcadeStage + 1}`, true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
       } else if (!STATIC_BETA && !isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
         addBtn('Next Arena', true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Rematch', false, () => this.callbacks.onRematch());
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
       } else {
         addBtn(isFinalArcade ? 'Play Arcade Again' : 'Rematch', true, () => this.callbacks.onRematch());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
-        addBtn('Title', false, () => this.callbacks.onReturnTitle());
+        addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
       }
       if (snap.lastReplayId) {
         addBtn(lastRep?.starred ? '★ Starred' : '☆ Star Replay', false, () =>
@@ -3059,7 +3038,7 @@ export class GameHUD {
       addBtn(isDaily ? 'Retry Trial' : isArcade ? 'Retry Stage' : 'Rematch', true, () => this.callbacks.onRematch());
       if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
       if (!isOnline) addBtn('Train Moves', false, () => this.callbacks.onStartTraining());
-      addBtn('Title', false, () => this.callbacks.onReturnTitle());
+      addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
     }
   }
 

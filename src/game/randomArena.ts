@@ -2,7 +2,7 @@ import { FIGHT_ARENAS } from '../constants.ts';
 import type { ArenaId } from '../types.ts';
 
 /** Pick one of the five playable maps, avoiding immediate repeats.
- * Training Village is never a competitive match; keep the map for rematches. */
+ * Training and competitive entry share the same five maps; keep the map for rematches. */
 export function chooseRandomFightArena(previous: ArenaId, random = Math.random): ArenaId {
   const pool = FIGHT_ARENAS.filter(id => id !== previous);
   const draw = random();

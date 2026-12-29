@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'scripts/asset-manifest.json'), 'utf8'));
 const creditsPath = 'public/asset-credits.html';
+const authoredPages = new Set([creditsPath,'public/privacy-policy.html']);
 const required = Object.freeze({
   allowed_to_use_user: 'everyone', characterization_allowed_user: 'everyone',
   corporate_commercial_use: 'allow', personal_commercial_use: 'profit',
@@ -70,7 +71,7 @@ export function auditAssets(base, entries, {strict=false}={}) {
   const failures=[], pending=[], seen=new Set();
   for (const e of entries) {
     if (typeof e.path !== 'string' || !/^(public\/[^\\]+|src\/game\/(?:render-quality\.wasm|(?:locomotionData|directionalData)\.ts))$/.test(e.path) ||
-        e.path.split('/').some(p=>p==='..'||p==='.'||!p) || e.path===creditsPath || seen.has(e.path)) {
+        e.path.split('/').some(p=>p==='..'||p==='.'||!p) || authoredPages.has(e.path) || seen.has(e.path)) {
       failures.push('duplicate or invalid manifest path: '+e.path); continue;
     }
     seen.add(e.path);
@@ -99,7 +100,7 @@ export function auditAssets(base, entries, {strict=false}={}) {
       const full=join(dir,item.name), rel=relative(base,full).replaceAll('\\','/');
       if(item.isSymbolicLink()) failures.push('unreviewed symlink: '+rel);
       else if(item.isDirectory()) walk(full);
-      else if(!item.isFile() || (!seen.has(rel)&&rel!==creditsPath)) failures.push('unreviewed public file: '+rel);
+      else if(!item.isFile() || (!seen.has(rel)&&!authoredPages.has(rel))) failures.push('unreviewed public file: '+rel);
     }
   }
   try {

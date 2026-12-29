@@ -123,7 +123,7 @@ async function check(){
     console.log('RETURNING HANDS: recovered within running round, no title or pause screen.');
     await page.keyboard.press('Escape');
     await modal.waitFor({state:'visible'});
-    await page.getByRole('button',{name:'Title',exact:true}).click();
+    await page.getByRole('button',{name:'Exit to menu',exact:true}).click();
     await title.waitFor();
     await page.waitForFunction(()=>window.cameraRecoveryFixture.tracks.every(t=>t.readyState==='ended'));
     console.log('TITLE: all capture tracks stopped.');
