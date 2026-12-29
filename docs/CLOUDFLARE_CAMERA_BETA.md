@@ -11,6 +11,7 @@ static-beta build and a real MediaPipe browser regression with a local
 camera-stream fixture. The deployment contains only the documented Dress
 Style and Space Suit VRMs and static assets; it has no JavaScript Worker
 module. Held community VRMs and generated rehearsal fighters return 404.
+The source is tagged as [v0.1.0-beta.1](https://github.com/BayazidHabibSiddikee/PalmStrike/releases/tag/v0.1.0-beta.1); the release includes a zip of the same static build.
 
 Deploy the audited original fighter assets only. Never add the four held
 community VRMs to this public beta. The production Worker named palmstrike

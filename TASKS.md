@@ -11,6 +11,6 @@
 
 - [x] Build the production client and validate TypeScript, bundle budget, worker syntax, and hand-tracking output.
 - [x] Run the full Bun suite and authoritative multiplayer smoke checks.
-- [x] Build, browser-check, and deploy the static camera beta with only its documented two-fighter cast.
+- [x] Build, browser-check, deploy, package, and publish the static camera beta with only its documented two-fighter cast.
 - [ ] Resolve the strict asset provenance holds for `public/vrm/long-hair.vrm` and `public/vrm/retro-26.vrm` before a commercial release.
 - [ ] Complete physical mobile camera and rendered contact validation.
