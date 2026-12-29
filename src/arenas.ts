@@ -26,7 +26,7 @@ export interface BuiltArena {
   skyMesh: THREE.Mesh;
   ambientDrifter?: THREE.InstancedMesh;
   update: (time: number, dt: number) => void;
-  setCameraBudget: (active:boolean) => void;
+  setCameraBudget: (active:boolean,emergency?:boolean) => void;
   dispose: () => void;
 }
 
@@ -549,13 +549,18 @@ export function buildArenaEnvironment(
     portals.push({ targetArena: target, position: pos, ringMesh });
   });
 
-  const setCameraBudget=(active:boolean)=>{
-    if(cameraBudget.active===active)return;
+  cameraBudget.preserveCore(skyMesh,outerGround,ringBase,ringTop);
+  const setCameraBudget=(active:boolean,emergency=false)=>{
+    if(cameraBudget.active===active&&cameraBudget.reducedScenery===emergency)return;
+    const changed=cameraBudget.reducedScenery!==emergency;
     cameraBudget.setActive(active);
-    if(ambientDrifter)ambientDrifter.count=active?Math.ceil(drifterData.length*.35):drifterData.length;
+    cameraBudget.setEmergency(emergency);
+    if(changed)cameraClearance?.invalidate();
+    if(ambientDrifter)ambientDrifter.count=emergency?0:active?Math.ceil(drifterData.length*.35):drifterData.length;
     detailTime=0;detailDt=0;
   };
   const update = (time: number, dt: number) => {
+    if(cameraBudget.reducedScenery)return;
     detailDt+=dt;
     if(cameraBudget.active&&time-detailTime<1/15)return;
     dt=detailDt;detailDt=0;detailTime=time;

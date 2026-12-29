@@ -329,7 +329,7 @@ test('slow worker result lowers the next capture resolution without accepting st
     video.videoWidth=640;video.videoHeight=480;
     await engine.start(fakeStream().stream);const e=engine as any;
     for(let i=0;i<3;i++){
-      video.currentTime=i+1;e.processFrame();await flush();
+      clock+=20;video.currentTime=i+1;e.processFrame();await flush();
       expect(engine.getSnapshot().handsDetected).toBe(0);
       expect(engine.getSnapshot().move).toBe(MoveType.NONE);
     }
@@ -817,4 +817,35 @@ test('render pressure includes the age of an unfinished inference before its fir
   expect(engine.getTiming().pressureMs).toBeGreaterThanOrEqual(275);
   e.workerFrame=null;
   expect(engine.getTiming().pressureMs).toBe(0);
+});
+
+test('two fists at chest-height charge only when Chi is ready, even with sparse but fresh samples',async()=>{
+ let ready=false;
+ engine.setSpecialAvailability(()=>ready);
+ await engine.start(fakeStream().stream);
+ const pair=joinHands(trackedFist(.30,0,'Right'),trackedFist(.68,0,'Left'));
+ const e=engine as any;
+ clock+=1000;
+ const moves:MoveType[]=[];
+ const frame=()=>{clock+=180;e.applyReading(pair,clock);moves.push(engine.getSnapshot().move);};
+ for(let i=0;i<5;i++)frame();
+ expect(moves).not.toContain(MoveType.SPECIAL);
+ ready=true;
+ for(let i=0;i<5;i++)frame();
+ expect(moves.filter(m=>m===MoveType.SPECIAL)).toHaveLength(1);
+ for(let i=0;i<5;i++)frame();
+ expect(moves.filter(m=>m===MoveType.SPECIAL)).toHaveLength(1);
+});
+test('a genuine 12 percent apparent fist growth can register at a sparse 300ms cadence without fake stationary punches',async()=>{
+ await engine.start(fakeStream().stream);
+ const e=engine as any;clock+=1000;
+ const fist=(scale:number)=>{
+  const sample=trackedFist(.4,0,'Right');
+  for(const p of sample.landmarks[0]){p.y=.65+(p.y-.65)*scale;}
+  return sample;
+ };
+ e.applyReading(fist(1),clock);
+ clock+=300;e.applyReading(fist(1),clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+ clock+=300;e.applyReading(fist(1.12),clock);expect(engine.getSnapshot().move).toBe(MoveType.LEFT_PUNCH);
+ clock+=300;e.applyReading(fist(1.12),clock);expect(engine.getSnapshot().move).toBe(MoveType.NONE);
 });

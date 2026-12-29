@@ -12,8 +12,9 @@ export interface CameraRenderTiming {
  * Use the longer 120–220ms window only when actual drawing is costly or a
  * long main loop gap follows a costly submitted draw. If both detector
  * latency and main-loop delay are severe, retain the old conservative
- * 220–400ms camera-first gap; actual MediaPipe A/B showed shorter gaps
- * increased inference delay under shared resource contention. Deadlines are
+ * camera-first gap. In severe contention allow a draw between inference
+ * jobs, or a bounded 700ms watchdog when the worker is still occupied.
+ * Do not keep submitting draws on top of in-flight inference. Deadlines are
  * anchored to the last completed draw, never pushed forward by polls.
  */
 export class CameraRenderPacer {
@@ -27,7 +28,7 @@ export class CameraRenderPacer {
   private previousAllowed=false;
   private readonly recentDraws:number[]=[];
 
-  allow(now:number,lastFrameMs:number,active:boolean,framePending=false,trackingMs=0):boolean {
+  allow(now:number,lastFrameMs:number,active:boolean,framePending=false,trackingMs=0,forceCombatDraw=false):boolean {
     if(!active){
       this.renderUntil=this.trackerUntil=this.contentionUntil=0;
       this.mode='normal';this.previousAllowed=true;
@@ -47,11 +48,11 @@ export class CameraRenderPacer {
       this.contentionUntil=now+1500;
     }
     this.mode=now<this.contentionUntil?'contention':now<this.renderUntil?'render':now<this.trackerUntil?'tracker':'normal';
-    if(this.mode==='normal'||this.lastDrawAt===null){
+    if(forceCombatDraw||this.mode==='normal'||this.lastDrawAt===null){
       this.previousAllowed=true;return true;
     }
-    const min=this.mode==='contention'?220:this.mode==='render'?120:50;
-    const max=this.mode==='contention'?400:this.mode==='render'?220:100;
+    const min=this.mode==='contention'?110:this.mode==='render'?120:50;
+    const max=this.mode==='contention'?700:this.mode==='render'?220:100;
     const elapsed=now-this.lastDrawAt;
     this.previousAllowed=elapsed>=min&&(!framePending||elapsed>=max);
     return this.previousAllowed;

@@ -12,6 +12,8 @@ export interface ProjectileLaunchOpts {
   scale?: number;
   spell?: SpellMove;
   dark?: boolean;
+  destination?:THREE.Vector3;
+  keepLaunchFrame?:boolean;
   onImpact: (impactPos: THREE.Vector3) => void;
 }
 
@@ -34,6 +36,8 @@ interface PooledProjectile {
   trailTimer: number;
   colorHex: number;
   onImpact: ((pos: THREE.Vector3) => void) | null;
+  destination:THREE.Vector3|null;
+  keepLaunchFrame:boolean;
 }
 
 interface PooledSlashArc {
@@ -108,7 +112,7 @@ export class PackVfxEngine {
     this.ownedMats.push(coreMat,haloMat,glowMat,glyphMat);
     group.add(core,halo,glow,glyph);group.visible=false;this.group.add(group);
     return {group,coreMat,core,haloMat,halo,glow,glyph,spell:null,dark:false,launchId:0,active:false,owner:'p1',
-      speed:9.5,life:0,maxLife:1.35,trailTimer:0,colorHex:0xc084fc,onImpact:null};
+      speed:9.5,life:0,maxLife:1.35,trailTimer:0,colorHex:0xc084fc,onImpact:null,destination:null,keepLaunchFrame:false};
   }
 
   private configureVisual(p:PooledProjectile,move:SpellMove|null,dark:boolean,colorHex:number,scale:number):void {
@@ -247,7 +251,7 @@ export class PackVfxEngine {
   /** One charged cast, two visible projectiles, one damage resolution.
    * Use the first arriving orb rather than tying damage to one pool slot. */
   public launchTwinChi(owner:'p1'|'p2',left:THREE.Vector3,right:THREE.Vector3,dark:boolean,
-    onImpact:(position:THREE.Vector3)=>void):void{
+    onImpact:(position:THREE.Vector3)=>void,destination?:THREE.Vector3):void{
     let resolved=false;
     const impact=(position:THREE.Vector3)=>{
       if(resolved)return;
@@ -256,7 +260,7 @@ export class PackVfxEngine {
     };
     for(const origin of [left,right])this.launchProjectile({
       owner,origin,speed:8.5,colorHex:spellColor(MoveType.SPECIAL,dark),
-      spell:MoveType.SPECIAL,dark,scale:2.1,onImpact:impact,
+      spell:MoveType.SPECIAL,dark,scale:2.1,onImpact:impact,destination,keepLaunchFrame:true,
     });
   }
 
@@ -272,6 +276,8 @@ export class PackVfxEngine {
     slot.trailTimer = 0;
     slot.colorHex = opts.colorHex;
     slot.onImpact = opts.onImpact;
+    slot.destination=opts.destination?.clone()??null;
+    slot.keepLaunchFrame=opts.keepLaunchFrame===true;
     slot.group.position.copy(opts.origin);
     this.configureVisual(slot,opts.spell??null,!!opts.dark,opts.colorHex,opts.scale??1);
   }
@@ -320,7 +326,9 @@ export class PackVfxEngine {
   ): void {
     for (const p of this.projectiles) {
       if (!p.active) continue;
+      const newborn=p.life===0;
       p.life += dt;
+      if(newborn&&p.keepLaunchFrame)continue; // guaranteed visible launch frame
       if (p.life >= p.maxLife) {
         p.active = false;
         p.group.visible = false;
@@ -329,7 +337,8 @@ export class PackVfxEngine {
       }
 
       const tgtBase = p.owner === 'p1' ? p2Pos : p1Pos;
-      this._target.set(tgtBase.x, 1.24, tgtBase.z);
+      if(p.destination)this._target.copy(p.destination);
+      else this._target.set(tgtBase.x, 1.24, tgtBase.z);
       this._dir.subVectors(this._target, p.group.position);
       const dist = this._dir.length();
       if (dist <= 0.45 + p.speed * dt) {

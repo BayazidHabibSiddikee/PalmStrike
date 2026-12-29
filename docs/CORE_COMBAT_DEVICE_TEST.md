@@ -35,3 +35,30 @@ target in every pack; the online renderer adds a second cosmetic orb without
 another damage event. Both server implementations have matching regression
 coverage. The static preview does not deploy the room server; online rooms
 need a separately verified server rollout.
+
+## Real MediaPipe/graphics contention diagnosis
+The simulated landmark regression is necessary but insufficient. Use
+`scripts/check-real-camera-contention.cjs` against a served static beta with
+`PALMSTRIKE_REAL_FIST_IMAGE` and `PALMSTRIKE_REAL_PAIR_IMAGE` set to authorized
+local JPEGs (a raised single fist and a 320×240 two-fist composition). The
+script uses a canvas-fed MediaStream with the real production HandLandmarker
+worker and actual WebGL rendering, reporting raw/accepted observations,
+inference age, gesture results, and scene orb count. No raw user video uploads.
+This is a hardware-dependent diagnostic, not a physical camera acceptance
+test. Optional `PALMSTRIKE_CAMERA_REPORT` saves the local JSON report.
+
+On severe measured contention, camera-priority rendering removes optional
+scenery and simplifies lighting on the actual VRMs, preserving their textures,
+geometry and skeletons as well as the map floor, ring, sky, and all gameplay.
+Cinematic restores original materials and scenery. A sustained critical overload
+can temporarily lower raster resolution; healthy tracking restores the original.
+The stale-frame allowance is unchanged, and new attack/spell frames are not skipped.
+
+Reproduction before the emergency reduction (software WebGL, actual CPU
+MediaPipe, 320x240 photo-fed stream): 8 of 18 results usable, median result age
+518ms, no spell. After raster draws were bypassed for diagnosis, 28 of 30
+two-fist observations were usable, median 213ms, and one cast produced both
+orbs and reduced HP by 30. This isolated game rendering/CPU contention as a
+failure mechanism. Real-render results vary across hardware; comparisons
+should use the same map and viewport, and actual player webcam tests remain
+mandatory before release.

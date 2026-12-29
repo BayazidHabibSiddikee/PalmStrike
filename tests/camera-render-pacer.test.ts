@@ -51,15 +51,29 @@ test('submitted draw timing is measured from completed draws, not RAF callbacks'
  expect(timing.drawsPerSecond).toBeCloseTo(1000/102,4);
 });
 
-test('combined detector and event-loop overload preserves conservative camera-first pacing',()=>{
+test('combined overload yields to pending inference, then permits a bounded watchdog draw',()=>{
  const p=new CameraRenderPacer();p.allow(1000,16,true);p.rendered(1010,1000);
  expect(p.allow(1110,110,true,true,650)).toBe(false);
  expect(p.getTiming(1110).mode).toBe('contention');
  expect(p.allow(1230,16,true,true,650)).toBe(false);
- expect(p.allow(1409,16,true,true,650)).toBe(false);
- expect(p.allow(1410,16,true,true,650)).toBe(true);
- p.rendered(1420,1410);
+ expect(p.allow(1709,16,true,true,650)).toBe(false);
+ expect(p.allow(1710,16,true,true,650)).toBe(true);
+ p.rendered(1720,1710);
  // A healthy callback and fresh tracking eventually leave the severe tier.
  expect(p.allow(2700,16,true,false,50)).toBe(true);
  expect(p.getTiming(2700).mode).toBe('normal');
+});
+
+test('a newly-started combat animation or twin orb gets one draw immediately even in contention',()=>{
+  const p=new CameraRenderPacer();p.allow(1000,16,true);p.rendered(1010,1000);
+  expect(p.allow(1110,110,true,true,650)).toBeFalse();
+  expect(p.allow(1120,10,true,true,650,true)).toBeTrue();p.rendered(1125,1120);
+  expect(p.allow(1130,10,true,true,650)).toBeFalse();
+  expect(p.getTiming(1130).mode).toBe('contention');
+});
+
+test('severe contention can render immediately between inference jobs rather than waiting for watchdog',()=>{
+ const p=new CameraRenderPacer();p.allow(1000,16,true);p.rendered(1010,1000);
+ expect(p.allow(1110,110,true,true,650)).toBeFalse();
+ expect(p.allow(1120,10,true,false,650)).toBeTrue();
 });

@@ -4,11 +4,34 @@ import * as THREE from 'three';
  * No geometry, collider, skin, input or simulation data is changed. */
 export class ArenaCameraBudget {
   private enabled=false;
+  private emergency=false;
+  private readonly hidden=new Map<THREE.Object3D,boolean>();
+  private readonly essential=new Set<THREE.Object3D>();
   private readonly originalMesh=new Map<THREE.Mesh,THREE.Material|THREE.Material[]>();
   private readonly originalLight=new Map<THREE.PointLight,boolean>();
   private readonly simple=new Map<THREE.MeshStandardMaterial,THREE.MeshLambertMaterial>();
   constructor(private readonly root:THREE.Object3D){}
   get active():boolean{return this.enabled;}
+  get reducedScenery():boolean{return this.emergency;}
+  preserveCore(...objects:THREE.Object3D[]):void{for(const obj of objects)this.essential.add(obj);}
+  setEmergency(active:boolean):void{
+    if(active===this.emergency)return;
+    this.restoreVisibility();
+    this.emergency=active;
+    if(active)this.reduceScenery();
+  }
+  private reduceScenery():void{
+    // Under measured multi-hundred-ms contention, preserve the five maps'
+    // own floor, sky, ring and textures but stop submitting optional props.
+    this.root.traverse(obj=>{
+      if(this.essential.has(obj)||!(obj as THREE.Mesh).isMesh)return;
+      this.hidden.set(obj,obj.visible);obj.visible=false;
+    });
+  }
+  private restoreVisibility():void{
+    for(const [obj,visible] of this.hidden)obj.visible=visible;
+    this.hidden.clear();
+  }
 
   private material(source:THREE.Material):THREE.Material {
     if(!(source instanceof THREE.MeshStandardMaterial)||source.transparent)return source;
@@ -59,12 +82,12 @@ export class ArenaCameraBudget {
   /** Async authored asset updates operate on the original materials, then
    * reapply the current mode including newly attached assets. */
   authoredUpdate(update:()=>void):void{
-    if(!this.enabled){update();return;}
-    this.restore();
-    try{update();}finally{this.apply();}
+    if(!this.enabled&&!this.emergency){update();return;}
+    this.restoreVisibility();this.restore();
+    try{update();}finally{if(this.enabled)this.apply();if(this.emergency)this.reduceScenery();}
   }
   dispose():void{
-    this.restore();this.enabled=false;
+    this.restoreVisibility();this.emergency=false;this.restore();this.enabled=false;
     for(const material of this.simple.values())material.dispose();
     this.simple.clear();
   }
@@ -82,6 +105,9 @@ export class CameraFightBudget {
   private slowFrames=0;
   private saved:{renderer:CameraQualityRenderer;ratio:number;shadows:boolean}|null=null;
   private severe=false;
+  private healthyMs=0;
+  private overloadedMs=0;
+  private reducedRaster=false;
   get active():boolean{return this.saved!==null;}
   get emergency():boolean{return this.severe;}
   update(renderer:CameraQualityRenderer,profile:string,active:boolean,frameMs:number,trackingMs=0):boolean{
@@ -102,13 +128,33 @@ export class CameraFightBudget {
       renderer.shadowMap.enabled=false;
     }
     if(!this.severe && (frameMs>=160 || trackingMs>=350)){
-      this.severe=true;
+      this.severe=true;this.healthyMs=0;
+    }else if(this.severe){
+      // Recovery requires six seconds of actual healthy input, not one fast
+      // callback. Cold model startup must not strip scenery for the whole match.
+      if(trackingMs>0&&trackingMs<=130&&frameMs>0&&frameMs<=38)this.healthyMs+=frameMs;
+      else this.healthyMs=0;
+      if(this.healthyMs>=6000){
+        this.severe=false;this.healthyMs=0;this.overloadedMs=0;
+        if(this.reducedRaster&&this.saved){renderer.setPixelRatio(this.saved.ratio);this.reducedRaster=false;}
+      }
+    }
+    // Only after sustained critical contention despite reduced scene/materials:
+    // give up some raster detail to keep camera controls viable. Ordinary
+    // Smooth/Auto preserve the original ratio; Cinematic remains untouched.
+    if(this.severe && !this.reducedRaster && this.saved){
+      if(trackingMs>=350||frameMs>=160)this.overloadedMs+=Math.min(250,Math.max(0,frameMs));
+      else this.overloadedMs=0;
+      if(this.overloadedMs>=900){
+        renderer.setPixelRatio(Math.min(this.saved.ratio,Math.max(.5,this.saved.ratio*.65)));
+        this.reducedRaster=true;
+      }
     }
     return true;
   }
   restore():void{
     this.slowFrames=0;
-    this.severe=false;
+    this.severe=false;this.healthyMs=0;this.overloadedMs=0;this.reducedRaster=false;
     const saved=this.saved;this.saved=null;
     if(!saved)return;
     saved.renderer.setPixelRatio(saved.ratio);

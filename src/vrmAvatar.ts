@@ -1,4 +1,5 @@
 import { VrmOutlineBudget } from './game/vrmOutlineBudget.ts';
+import {VrmEmergencyBudget} from './game/vrmEmergencyBudget.ts';
 import { PREFERRED_FIGHTERS } from './preferredFighterCatalog.ts';
 import type { Footwork } from './game/footwork.ts';
 import * as THREE from 'three';
@@ -51,6 +52,7 @@ export class VrmAvatarController {
   private textureQualityApplied = false;
   private readonly fpvHidden=new Map<THREE.Object3D,boolean>();
   private readonly outlineBudget: VrmOutlineBudget;
+  private readonly emergencyBudget:VrmEmergencyBudget;
   private readonly lookAtAnchor = new THREE.Object3D();
   private readonly flashTargets: Array<{
     mat: THREE.MeshStandardMaterial;
@@ -61,6 +63,7 @@ export class VrmAvatarController {
     this.vrm = vrm;
     this.info = info;
     this.outlineBudget = new VrmOutlineBudget(vrm.scene);
+    this.emergencyBudget=new VrmEmergencyBudget(vrm.scene);
     this.group.name = `VRM_${info.name}`;
 
     // Normalize VRM 0.x facing (-Z) into VRM 1.0 forward (+Z)
@@ -275,7 +278,9 @@ export class VrmAvatarController {
   }
 
   public setCameraPriority(active: boolean): void {
-    this.outlineBudget.setActive(active);
+    // Hide original tagged outlines before swapping base materials. Restore base before restoring outlines.
+    if(active){this.outlineBudget.setActive(true);this.emergencyBudget.setActive(true);}
+    else{this.emergencyBudget.setActive(false);this.outlineBudget.setActive(false);}
   }
 
   public applyTextureQuality(policy: VrmTextureQualityPolicy): void {
@@ -377,6 +382,7 @@ export class VrmAvatarController {
   }
 
   public dispose(): void {
+    this.emergencyBudget.dispose();
     this.outlineBudget.setActive(false);
     this.retargeter.dispose();
     VRMUtils.deepDispose(this.vrm.scene);

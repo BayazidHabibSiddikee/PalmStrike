@@ -90,3 +90,38 @@ test('emergency camera quality preserves raster resolution and only hides tagged
  b.setActive(false);expect(base.visible).toBeTrue();expect(outline.visible).toBeTrue();expect(hidden.visible).toBeFalse();
  g.dispose();base.dispose();outline.dispose();hidden.dispose();
 });
+
+test('emergency scenery retains core map surfaces and restores previous visibility including late assets',()=>{
+ const root=new THREE.Group(),core=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()),decor=core.clone(),hidden=core.clone();
+ hidden.visible=false;root.add(core,decor,hidden);
+ const budget=new ArenaCameraBudget(root);budget.preserveCore(core);budget.setActive(true);budget.setEmergency(true);
+ expect(core.visible).toBeTrue();expect(decor.visible).toBeFalse();expect(hidden.visible).toBeFalse();
+ const late=core.clone();budget.authoredUpdate(()=>root.add(late));expect(late.visible).toBeFalse();
+ budget.setEmergency(false);expect(decor.visible).toBeTrue();expect(hidden.visible).toBeFalse();expect(late.visible).toBeTrue();
+ budget.dispose();core.geometry.dispose();(core.material as THREE.Material).dispose();
+});
+test('emergency avatar shading preserves skeleton geometry and texture and restores exact material',async()=>{
+ const {VrmEmergencyBudget}=await import('../src/game/vrmEmergencyBudget.ts');
+ const root=new THREE.Group(),geometry=new THREE.BoxGeometry(),texture=new THREE.Texture(),source=new THREE.MeshStandardMaterial({map:texture,color:0xffcccc});
+ const mesh=new THREE.SkinnedMesh(geometry,source);root.add(mesh);
+ const budget=new VrmEmergencyBudget(root);
+ budget.setActive(true);expect(mesh.geometry).toBe(geometry);expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+ expect((mesh.material as unknown as THREE.MeshBasicMaterial).map).toBe(texture);
+ budget.setActive(false);expect(mesh.material).toBe(source);budget.dispose();geometry.dispose();texture.dispose();source.dispose();
+});
+
+test('temporary emergency scenery recovers only after sustained healthy tracking',()=>{
+ const renderer={getPixelRatio:()=>1,setPixelRatio:()=>{},shadowMap:{enabled:true,needsUpdate:false}};
+ const budget=new CameraFightBudget();budget.update(renderer,'smooth',true,16,450);
+ for(let i=0;i<300;i++)budget.update(renderer,'smooth',true,16,100);
+ expect(budget.emergency).toBeTrue();
+ for(let i=0;i<75;i++)budget.update(renderer,'smooth',true,16,100);
+ expect(budget.emergency).toBeFalse();
+ budget.update(renderer,'smooth',true,16,450);expect(budget.emergency).toBeTrue();
+});
+
+test('persistent critical tracking pressure lowers only emergency raster ratio and restores it on exit',()=>{
+ let ratio=.85;const renderer={getPixelRatio:()=>ratio,setPixelRatio:(n:number)=>ratio=n,shadowMap:{enabled:true,needsUpdate:false}};
+ const b=new CameraFightBudget();for(let i=0;i<30;i++)b.update(renderer,'smooth',true,50,420);
+ expect(ratio).toBeCloseTo(.85*.65);b.update(renderer,'cinematic',true,50,420);expect(ratio).toBe(.85);
+});

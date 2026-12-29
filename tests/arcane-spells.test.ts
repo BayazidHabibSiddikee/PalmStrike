@@ -199,3 +199,17 @@ test('one authoritative full-Chi projectile renders two cosmetic orbs, then clea
   expect(orbs.every(o=>!o.visible)).toBeTrue();
   fx.dispose();
 });
+
+test('short-range launch survives its first draw and an out-of-range cast stops at the visual destination',()=>{
+  const fx=new PackVfxEngine(),particles=new CombatParticles(),left=new THREE.Vector3(-.2,1.24,0),right=new THREE.Vector3(.2,1.24,0);
+  const miss=new THREE.Vector3(0,1.24,2),opponent=new THREE.Vector3(0,0,5);
+  let callbacks=0;
+  fx.launchTwinChi('p1',left,right,false,()=>callbacks++,miss);
+  fx.update(.1,left,opponent,particles);
+  expect(fx.captureSpellFrames()).toHaveLength(2);
+  expect(fx.captureSpellFrames()!.map(f=>f.z)).toEqual([0,0]);
+  for(let i=0;i<30;i++)fx.update(.05,left,opponent,particles);
+  expect(callbacks).toBe(1);
+  expect(fx.captureSpellFrames()).toBeUndefined();
+  fx.dispose();particles.dispose();
+});

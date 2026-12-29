@@ -20,6 +20,7 @@ interface HandHistory {
   y: number;
   z: number;
   scale: number;
+  rawScale: number;
   time: number;
 }
 
@@ -55,6 +56,7 @@ export class GestureEngine {
   private status: CameraStatus = 'off';
   private pollTimer: number | null = null;
   private lastVideoTime = -1;
+  private nextCaptureAt=0;
   private sensitivity = 1.0;
   private calibration: GestureCalibration = { ...DEFAULT_CALIBRATION };
   private calibrationOverlay = false;
@@ -85,6 +87,7 @@ export class GestureEngine {
   private kickHeldSide: 'Left' | 'Right' | null = null;
   private kickLatchedSide: 'Left' | 'Right' | null = null;
   private specialPoseSince: number | null = null;
+  private specialAvailable:()=>boolean=()=>true;
   private specialPoseLatched = false;
   private holdLabel = '';
   private holdLabelUntil = 0;
@@ -160,6 +163,8 @@ export class GestureEngine {
   public setCalibration(cal: GestureCalibration): void {
     this.calibration = clampCalibration(cal);
   }
+
+  public setSpecialAvailability(check:()=>boolean):void { this.specialAvailable=check; }
 
   public getCalibration(): GestureCalibration {
     return { ...this.calibration };
@@ -238,6 +243,7 @@ export class GestureEngine {
 
     const gen = ++this.startGeneration;
     this.captureBudget.reset();
+    this.nextCaptureAt=0;
     // Explicit software-rendering browsers use a smaller whole frame from
     // the first observation, then recover detail on a sustained fast run.
     if (this.cpuFirst) this.captureBudget.reduceForRecovery();
@@ -631,7 +637,7 @@ export class GestureEngine {
     if (
       this.status !== 'active' ||
       (!this.landmarker && !this.handWorker) ||
-      this.workerFrame ||
+      this.workerFrame || now<this.nextCaptureAt ||
       this.video.readyState < 2 ||
       this.video.videoWidth === 0
     ) {
@@ -689,7 +695,19 @@ export class GestureEngine {
         await this.fallbackFromWorker(worker,gen);
       }
     } finally {
-      if (this.workerFrame === ticket) this.workerFrame = null;
+      if (this.workerFrame === ticket) {
+        this.workerFrame=null;
+        if(gen===this.startGeneration&&this.handWorker===worker&&this.status==='active'){
+          if(Math.max(this.lastProcessingMs,this.lastCadenceMs)>=180){
+            // Leave one render opportunity between slow inference jobs. This
+            // stops the camera worker and a new expensive draw from repeatedly
+            // competing from the same instant. Watchdog takes the newest frame.
+            this.nextCaptureAt=performance.now()+18;
+          }else if(this.video.currentTime!==this.lastVideoTime){
+            queueMicrotask(()=>{if(gen===this.startGeneration&&this.handWorker===worker)this.processFrame();});
+          }
+        }
+      }
     }
   }
 
@@ -760,7 +778,8 @@ export class GestureEngine {
       // assignment, but changing the gameplay anchor shifted the steering
       // center and damped the original stroke response.
       const cx = 1 - lm[9].x, cy = lm[9].y, cz = lm[9].z;
-      const rawScale = Math.max(.03, Math.hypot(lm[9].x-lm[0].x,lm[9].y-lm[0].y));
+      const rawScale = Math.max(.03, Math.hypot(lm[9].x-lm[0].x,lm[9].y-lm[0].y,
+        lm[17].x-lm[5].x,lm[17].y-lm[5].y));
       handScaleSum += rawScale;
       handScaleCount++;
       const prev = continuous ? this.prevHands.get(side) : undefined;
@@ -780,9 +799,14 @@ export class GestureEngine {
         const moveDist = Math.hypot(cx - prev.rawX, cy - prev.rawY);
         // Ignore tiny pixel jitter without delaying a genuine quick gesture.
         spd = Math.max(0, moveDist - 0.003) / dt;
-        const scaleDelta = smoothedScale - prev.scale;
-        const priorScale = Math.max(0.04, prev.scale);
-        relScVel = Math.sign(scaleDelta) * Math.max(0, Math.abs(scaleDelta) - priorScale * 0.015) / (priorScale * dt);
+        // Raw apparent palm growth is strike evidence; smoothed scale delayed
+        // thrusts, especially when the next valid frame arrives 200–350ms later.
+        // A large observed growth can count as a thrust even at low cadence.
+        const priorScale = Math.max(.04,prev.rawScale);
+        const growth=(rawScale-prev.rawScale)/priorScale;
+        const delta=Math.max(0,Math.abs(growth)-.025);
+        relScVel=Math.sign(growth)*delta/dt;
+        if(growth>=.10)relScVel=Math.max(relScVel,delta/.18);
         // Landmark Z is relative to the wrist, not a global camera-depth
         // measurement. Use it only as supporting evidence of growing scale.
         zVel = relScVel > 0.15 ? Math.max(0, prev.rawZ - cz - 0.004) / dt : 0;
@@ -795,6 +819,7 @@ export class GestureEngine {
         y: smoothY,
         z: cz,
         scale: smoothedScale,
+        rawScale,
         time: now,
       });
 
@@ -862,7 +887,7 @@ export class GestureEngine {
     let isEdge = false;
 
     const bothHigh =
-      !!leftLm && !!rightLm && leftLm[9].y < 0.5 && rightLm[9].y < 0.5;
+      !!leftLm && !!rightLm && leftLm[9].y < 0.72 && rightLm[9].y < 0.72;
     const handDist =
       leftLm && rightLm
         ? Math.hypot(leftLm[9].x - rightLm[9].x, leftLm[9].y - rightLm[9].y)
@@ -912,17 +937,20 @@ export class GestureEngine {
     // special used to win before punch detection, so a visible fist could
     // never reach combat. A special is a deliberate, stationary two-fist
     // pose held briefly and fires once until the pose is released.
-    const specialPose = bothHigh && leftFist && rightFist;
+    const magicReady=this.specialAvailable();
+    const specialPose = magicReady && bothHigh && leftFist && rightFist && !handsClose;
     const specialStill = specialPose && assigned.every(hand => hand.continuous) &&
       leftPower < 0.65 && rightPower < 0.65;
     if (!specialPose) {
       this.specialPoseSince = null;
-      if ((leftLm && (!leftFist || leftLm[9].y >= 0.5)) ||
-          (rightLm && (!rightFist || rightLm[9].y >= 0.5))) this.specialPoseLatched = false;
-    } else if (!specialStill) {
-      this.specialPoseSince = null;
-    } else {
+      if ((leftLm && rightLm && handsClose) || (leftLm && (!leftFist || leftLm[9].y >= 0.72)) ||
+          (rightLm && (!rightFist || rightLm[9].y >= 0.72))) this.specialPoseLatched = false;
+    } else if (specialStill) {
       this.specialPoseSince ??= now;
+    } else {
+      // The first two-fist observation starts timing; a later continuous,
+      // stationary observation is still required before it can cast.
+      this.specialPoseSince = this.specialPoseSince===null&&leftPower<.65&&rightPower<.65 ? now : null;
     }
 
     // One hand can request a kick with an unmistakable V-sign. No
@@ -985,7 +1013,7 @@ export class GestureEngine {
       this.holdLabelUntil = now + 520;
     } else if (kickPose || specialStill) {
       moveX = moveZ = 0;
-      if (specialStill) label = this.specialPoseLatched ? 'Release fists to repeat' : 'Hold both fists high · Spell';
+      if (specialStill) label = this.specialPoseLatched ? 'Release fists to repeat' : 'Hold fists apart · Spell';
     } else if (handsClose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';

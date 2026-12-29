@@ -128,6 +128,7 @@ class PalmStrikeScript extends xb.Script {
   private handTrackingCpuFirst = false;
   private readonly cameraRenderPacer = new CameraRenderPacer();
   private readonly cameraFightBudget = new CameraFightBudget();
+  private forceNextCombatDraw=false;
   private restorePreflightRender: (() => void) | null = null;
 
   private cameraPreflightIdle(): boolean {
@@ -154,8 +155,9 @@ class PalmStrikeScript extends xb.Script {
          this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
       const trackingMs = this.gesture?.getTiming?.().pressureMs ?? 0;
       const drawStartedAt = performance.now();
-      const allowed = this.cameraRenderPacer.allow(drawStartedAt,this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending(),trackingMs);
+      const allowed = this.cameraRenderPacer.allow(drawStartedAt,this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending(),trackingMs,this.forceNextCombatDraw);
       if (idle || !allowed) return;
+      this.forceNextCombatDraw=false;
       // Preserve XRBlocks' normal effects path and any pre-existing override.
       if (previous) previous(renderer, scene, camera);
       else if (core.effects && !this.cameraFightBudget.emergency) core.effects.render(camera);
@@ -1231,6 +1233,8 @@ class PalmStrikeScript extends xb.Script {
           this.handTrackingCpuFirst,
         );
 
+        engine.setSpecialAvailability(()=>this.phase===GamePhase.TITLE&&this.tutorialOpen ||
+          (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.settingsOpen&&this.localRoundCountdown<=0&&this.playerChi>=MAX_CHI && (this.mode==='server_arena'||this.playerMove===MoveType.NONE&&this.playerHitstunTimer<=0));
         engine.setSensitivity(this.save.sensitivity);
         engine.setCalibration(this.save.calibration);
         engine.setCalibrationOverlay(this.settingsOpen);
@@ -2240,6 +2244,9 @@ class PalmStrikeScript extends xb.Script {
     const statBoost = this.getPlayerStatMultipliers();
     const data = MOVE_DATA[move];
     this.playerMove = move;
+    // A deliberately throttled renderer must show new combat immediately.
+    // Do not wait up to 400ms to display the first punch or spell frame.
+    this.forceNextCombatDraw=true;
     this.playerMoveTimer = 0;
     this.playerMoveHitDone = false;
     this.p1MoveIsFinisher = false;
@@ -2556,21 +2563,26 @@ class PalmStrikeScript extends xb.Script {
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
 
-    if (!canLocalStrikeConnect(
-      this.playerPos.x, this.playerPos.z, yawFromForward(this.playerRig.root.getWorldDirection(this._scratchB)),
-      this.enemyPos.x, this.enemyPos.z, data.range * pack.rangeMult + 0.35,
-      move === MoveType.SPECIAL,
-    )) {
-      if(this.phase===GamePhase.TRAINING) this.triggerCallout('OUT OF RANGE · MOVE CLOSER');
+    const inRange=canLocalStrikeConnect(
+      this.playerPos.x,this.playerPos.z,yawFromForward(this.playerRig.root.getWorldDirection(this._scratchB)),
+      this.enemyPos.x,this.enemyPos.z,data.range*pack.rangeMult+.35,
+      move===MoveType.SPECIAL,
+    );
+    if(move===MoveType.SPECIAL){
+      const dark=this.arenaId===ArenaId.DARK_ARENA;
+      const forward=this.playerRig.root.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+      const left=this.playerRig.getGloveWorldPosition('left',new THREE.Vector3()).addScaledVector(forward,.22);
+      const right=this.playerRig.getGloveWorldPosition('right',new THREE.Vector3()).addScaledVector(forward,.22);
+      const missTarget=inRange?undefined:this.playerPos.clone().setY(1.24).addScaledVector(forward,data.range*pack.rangeMult);
+      this.packVfx.launchTwinChi('p1',left,right,dark,hitPos=>{
+        if(inRange)this.resolvePlayerStrikeImpact(move,isFinisher,hitPos,branch);
+      },missTarget);
+      this.forceNextCombatDraw=true;
+      if(!inRange)this.triggerCallout('MAGIC · OUT OF RANGE');
       return;
     }
-
-    if (move===MoveType.SPECIAL) {
-      const dark=this.arenaId===ArenaId.DARK_ARENA;
-      this.packVfx.launchTwinChi('p1',
-        this.playerRig.getGloveWorldPosition('left',new THREE.Vector3()),
-        this.playerRig.getGloveWorldPosition('right',new THREE.Vector3()),
-        dark,hitPos=>this.resolvePlayerStrikeImpact(move,isFinisher,hitPos,branch));
+    if(!inRange){
+      if(this.phase===GamePhase.TRAINING)this.triggerCallout('OUT OF RANGE · MOVE CLOSER');
       return;
     }
     if (usesSpellProjectile(move,pack.projectileMode)) {
@@ -4006,8 +4018,9 @@ class PalmStrikeScript extends xb.Script {
         (this.cameraStatus==='active'||this.cameraStatus==='loading'&&this.gestureLabel==='Recovering hand tracking')&&
         !(this.mode==='server_arena'&&this.authClient?.getSnapshot().selfTeam==='spectator')&&
         (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING||this.phase===GamePhase.ROUND_TRANSITION);
-      this.arena?.setCameraBudget(this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000,this.gesture?.getTiming?.().pressureMs??0));
+      const budget=this.cameraFightBudget.update(renderer,this.save.graphicsProfile,active,rawDt*1000,this.gesture?.getTiming?.().pressureMs??0);
       const simplify = this.cameraFightBudget.emergency;
+      this.arena?.setCameraBudget(budget,simplify);
       this.playerRig.setCameraPriority(simplify);
       this.enemyRig.setCameraPriority(simplify);
       for(const rig of this.remoteRigs.values())rig.setCameraPriority(simplify);
