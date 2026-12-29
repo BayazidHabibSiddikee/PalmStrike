@@ -13,3 +13,10 @@ The Node test uses independent real WebSocket clients. The browser test uses a r
 
 ## Cloud release gate
 Do not enable remote anonymous matchmaking until the owner confirms the target account is on **Workers Free** (not a paid metered subscription). The existing asset-only camera-beta remains a separate rollback target. The anonymous beta needs a separate same-origin Workers deployment with the audited static build, a SQLite-backed RoomHub Durable Object bound as ROOMS, assets bound as ASSETS, and ANONYMOUS_ONLY=1. Route /ws/arena and /api/* through the Worker before static assets; no other multiplayer API, paid voice relay, or AI binding is needed. The anonymous queue uses a SQLite transaction to reserve up to two slots per room and expires unmatched reservations after 40 seconds. Free tier limits are account-wide, and requests must stop when exhausted. Validate the actual deployed worker with two clients before promoting. See https://developers.cloudflare.com/durable-objects/platform/pricing/ .
+
+## Published beta (2026-12-30)
+- Public link: https://palmstrike-anonymous-beta.2208053-mte-ruet.workers.dev/
+- Owner confirmed Workers Free before release.
+- Cloudflare Worker: `palmstrike-anonymous-beta`; deployed version `4d408505-1682-4cdd-a383-cec4217de9ea`, source commit `5eb0132efaaeb92cd00029434a7ed90e62234c18`. Separate SQLite namespace; no paid voice/AI bindings; previous solo camera-beta unchanged.
+- Verified public HTML and entry JS match tested build byte-for-byte. Two independent live WebSockets paired on Mountain Dojo, automatically counted down, inflicted 20 HP each, and released the match on departure. Public room and voice endpoints rejected requests.
+- Physical two-camera multiplayer and sustained device performance remain to be evaluated; the local browser test used actual MediaPipe inference with an empty camera fixture and a protocol peer.
