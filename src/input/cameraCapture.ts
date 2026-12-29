@@ -2,6 +2,12 @@
 // any stream until the tracking engine actually accepts it.
 export const CAMERA_FRAME_MAX_AGE_MS = 400;
 
+// Enough detail for two separated hands without requesting megapixel video.
+// Use ideals, not mandatory constraints, so older cameras still work.
+export const HAND_CAMERA_CONSTRAINTS: MediaTrackConstraints = {
+  width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, facingMode: 'user',
+};
+
 export class PendingCameraCapture {
   private cancelled = false;
   private stream: MediaStream | null = null;

@@ -262,3 +262,40 @@ test('public exit-to-title cancels camera generation after leaving combat, witho
   const pause=source.slice(source.indexOf('      onTogglePause:'),source.indexOf('      onReturnTitle:'));
   expect(pause).not.toContain('this.cancelCamera()');
 });
+
+
+function trackedFist(x:number,z=0,label='Right') {
+  const landmarks=Array.from({length:21},()=>({x:1-x,y:0.65,z,visibility:1}));
+  landmarks[0].y=0.75;
+  for(const i of [5,9,13,17])landmarks[i].y=0.65;
+  for(const i of [6,10,14,18])landmarks[i].y=0.61;
+  for(const i of [8,12,16,20])landmarks[i].y=0.67;
+  return {landmarks:[landmarks],handedness:[[{categoryName:label,displayName:label,score:0.95,index:0}]]};
+}
+
+test('one-hand gesture remains responsive but label flips, gaps and wrist-relative Z do not create phantom strikes', async()=>{
+  await engine.start(fakeStream().stream);
+  const e=engine as any;
+  const frame=(reading:any,dt=50)=>{clock+=dt; e.applyReading(reading,clock);return engine.getSnapshot();};
+  const first=frame(trackedFist(0.30));
+  expect(first.handsDetected).toBe(1);expect(first.leftPose).toBe('fist');
+  expect(first.leftPower).toBe(0);
+  const flipped=frame(trackedFist(0.301,-0.10,'Left'));
+  expect(flipped.leftPose).toBe('fist');expect(flipped.rightPose).toBe('none');
+  expect(flipped.move).toBe(MoveType.NONE);expect(flipped.leftPower).toBe(0);
+  const punch=frame(trackedFist(0.36,-0.10,'Left'));
+  expect(punch.move).toBe(MoveType.LEFT_PUNCH);
+  const empty=frame({landmarks:[],handedness:[]});
+  expect(empty.handsDetected).toBe(0);expect(empty.leftPower).toBe(0);expect(empty.move).toBe(MoveType.NONE);
+  const returned=frame(trackedFist(0.42,-0.1,'Left'),100);
+  expect(returned.leftPose).toBe('fist');expect(returned.leftPower).toBe(0);expect(returned.move).toBe(MoveType.NONE);
+});
+
+test('camera requests full-frame 640 by 480 ideals and never microphone input', async()=>{
+  const {HAND_CAMERA_CONSTRAINTS}=await import('../src/input/cameraCapture.ts');
+  expect(HAND_CAMERA_CONSTRAINTS).toEqual({width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:'user'});
+  const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+  const gesture=await Bun.file(new URL('../src/gestureEngine.ts',import.meta.url)).text();
+  expect(source).toContain('video: HAND_CAMERA_CONSTRAINTS,\n          audio: false');
+  expect(gesture).toContain('video: HAND_CAMERA_CONSTRAINTS,\n        audio: false');
+});

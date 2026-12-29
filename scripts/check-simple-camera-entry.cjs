@@ -61,15 +61,22 @@ async function check(){
     window.cameraFixture.requests++;
     if(window.cameraFixture.deny)throw new DOMException("Permission denied","NotAllowedError");
     if(window.cameraFixture.holdPermission){window.cameraFixture.holdPermission=false;await new Promise(resolve=>{window.cameraFixture.releasePermission=resolve;});}
-    const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
+    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
+    if(options.video.width.ideal!==640||options.video.height.ideal!==480)throw Error('Expected two-hand capture dimensions');
     const ctx=canvas.getContext('2d'),image=new Image();
     image.src='/__hand-fixture.jpg';await image.decode();
     let frame=0;
     const draw=()=>{
-     ctx.fillStyle='#777';ctx.fillRect(0,0,320,240);
+     ctx.fillStyle='#777';ctx.fillRect(0,0,640,480);
      if(window.cameraFixture.show){
-       const scale=Math.min(320/image.width,240/image.height),w=image.width*scale,h=image.height*scale;
-       ctx.drawImage(image,(320-w)/2,(240-h)/2,w,h);
+       const pair=window.cameraFixture.pair===true;
+       const viewWidth=pair?320:640;
+       const scale=Math.min(viewWidth/image.width,480/image.height),w=image.width*scale,h=image.height*scale;
+       ctx.drawImage(image,(viewWidth-w)/2,(480-h)/2,w,h);
+       if(pair){
+         ctx.save();ctx.translate(640,0);ctx.scale(-1,1);
+         ctx.drawImage(image,(viewWidth-w)/2,(480-h)/2,w,h);ctx.restore();
+       }
      }
      ctx.fillStyle=frame++%2?'#777':'#888';ctx.fillRect(0,0,2,2);
     };
@@ -161,6 +168,12 @@ async function check(){
   console.log('Enter Arena automatically reached a random combat map:',arena);
   await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:30000});
   await page.waitForFunction(count=>window.cameraFixture.draws>count+20,preflightDraws,{timeout:60000});
+  await page.evaluate(()=>{window.cameraFixture.pair=true;});
+  await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='2 HANDS',{},{timeout:60000});
+  console.log('Actual detector published both hands from a two-photo camera fixture.');
+  await page.evaluate(()=>{window.cameraFixture.pair=false;});
+  await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:60000});
+  console.log('One hand remains tracked after dropping the second.');
   assert.equal(await page.getByRole('button',{name:'Explore',exact:true}).isVisible(),false);
   assert.ok(!(await page.locator('#ps-callout-text').textContent()).includes('ENABLE CAMERA TO PLAY'));
   if(process.env.PALMSTRIKE_CAPTURE_DIR)await page.screenshot({path:process.env.PALMSTRIKE_CAPTURE_DIR+'/simple-arena.png'});

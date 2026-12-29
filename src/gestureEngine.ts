@@ -34,7 +34,8 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
-import { CAMERA_FRAME_MAX_AGE_MS } from './input/cameraCapture.ts';
+import { CAMERA_FRAME_MAX_AGE_MS, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
+import { HandIdentityTracker, palmCenter } from './input/handIdentity.ts';
 import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
 import { HandWorkerClient, canUseHandWorker, captureHandBitmap } from './input/handWorkerClient.ts';
 import type { HandReading } from './input/handWorkerProtocol.ts';
@@ -62,6 +63,7 @@ export class GestureEngine {
   private lastGoodFrameMs = 0;
   private disposed = false;
 
+  private readonly handIdentity = new HandIdentityTracker();
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
@@ -181,7 +183,7 @@ export class GestureEngine {
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
     try {
       const stream = providedStream ?? await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+        video: HAND_CAMERA_CONSTRAINTS,
         audio: false,
       });
       if (gen !== this.startGeneration) {
@@ -308,8 +310,8 @@ export class GestureEngine {
 
   private startPolling(): void {
     this.stopPolling();
-    // ~22 Hz detection loop catches rapid jabs and depth thrusts cleanly
-    this.pollTimer = window.setInterval(() => this.processFrame(), 45);
+    // Poll at camera cadence; a worker still owns at most one outstanding frame.
+    this.pollTimer = window.setInterval(() => this.processFrame(), 33);
   }
 
   private stopPolling(): void {
@@ -339,6 +341,7 @@ export class GestureEngine {
   }
 
   private resetTracking(label: string): void {
+    this.handIdentity.reset();
     this.prevHands.clear();
     this.displayLandmarks.clear();
     this.lastDisplayFrameMs = 0;
@@ -440,10 +443,6 @@ export class GestureEngine {
     }
   }
 
-  private handScale(lm: NormalizedLandmark[]): number {
-    return Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y);
-  }
-
   private processFrame(): void {
     const now = performance.now();
     if (this.status !== 'active') return;
@@ -514,36 +513,17 @@ export class GestureEngine {
       return;
     }
     this.lastGoodFrameMs = now;
-    const hands = result.landmarks ?? [];
-    const handedness = result.handedness ?? [];
-
-    // Resolve handedness with mirroring + disambiguate duplicate labels during fast crosses
-    const assigned: Array<{ side: 'Left' | 'Right'; lm: NormalizedLandmark[] }> = hands.map(
-      (lm, i) => {
-        const rawCat = handedness[i]?.[0]?.categoryName ?? 'Right';
-        const side: 'Left' | 'Right' = rawCat === 'Left' ? 'Right' : 'Left';
-        return { side, lm };
-      },
-    );
-    if (assigned.length === 2 && assigned[0].side === assigned[1].side) {
-      const m0 = 1 - assigned[0].lm[9].x;
-      const m1 = 1 - assigned[1].lm[9].x;
-      if (m0 <= m1) {
-        assigned[0].side = 'Left';
-        assigned[1].side = 'Right';
-      } else {
-        assigned[0].side = 'Right';
-        assigned[1].side = 'Left';
-      }
-    }
+    const assigned = this.handIdentity.update(result, now);
 
     const displayDt = this.lastDisplayFrameMs > 0
       ? Math.min(0.1, Math.max(0.001, (now - this.lastDisplayFrameMs) / 1000))
       : 1 / 30;
     this.lastDisplayFrameMs = now;
-    const displayBlend = 1 - Math.exp(-displayDt * 28);
-    const displayAssigned = assigned.map(({ side, lm }) => {
-      const previous = this.displayLandmarks.get(side);
+    const displayAssigned = assigned.map(({ side, lm, continuous, palm }) => {
+      const previous = continuous ? this.displayLandmarks.get(side) : undefined;
+      const oldPalm = previous ? palmCenter(previous) : palm;
+      const speed = Math.hypot(palm.x - oldPalm.x, palm.y - oldPalm.y) / displayDt;
+      const displayBlend = 1 - Math.exp(-displayDt * (14 + Math.min(18, speed * 30)));
       const filtered = previous && previous.length === lm.length
         ? lm.map((point, index) => ({
             ...point,
@@ -573,15 +553,12 @@ export class GestureEngine {
     let handScaleCount = 0;
 
     for (const entry of assigned) {
-      const { side, lm } = entry;
+      const { side, lm, palm, continuous } = entry;
       seenSides.add(side);
-      const cx = 1 - lm[9].x;
-      const cy = lm[9].y;
-      const cz = lm[9].z;
-      const rawScale = Math.max(0.03, this.handScale(lm));
+      const { x: cx, y: cy, z: cz, scale: rawScale } = palm;
       handScaleSum += rawScale;
       handScaleCount++;
-      const prev = this.prevHands.get(side);
+      const prev = continuous ? this.prevHands.get(side) : undefined;
 
       let spd = 0;
       let relScVel = 0;
@@ -589,17 +566,21 @@ export class GestureEngine {
       let smoothedScale = rawScale;
       let smoothX = cx;
       let smoothY = cy;
-      if (prev && now - prev.time < 550) {
+      if (prev && now - prev.time <= 180) {
         const dt = Math.max(0.025, (now - prev.time) / 1000);
         const moveBlend = 1 - Math.exp(-dt * 18);
         smoothX = prev.x + (cx - prev.x) * moveBlend;
         smoothY = prev.y + (cy - prev.y) * moveBlend;
         smoothedScale = rawScale * 0.65 + prev.scale * 0.35;
         const moveDist = Math.hypot(cx - prev.rawX, cy - prev.rawY);
-        spd = moveDist / dt;
-        relScVel = (smoothedScale - prev.scale) / (Math.max(0.04, prev.scale) * dt);
-        // MediaPipe negative Z = closer to webcam
-        zVel = (prev.rawZ - cz) / dt;
+        // Ignore tiny pixel jitter without delaying a genuine quick gesture.
+        spd = Math.max(0, moveDist - 0.003) / dt;
+        const scaleDelta = smoothedScale - prev.scale;
+        const priorScale = Math.max(0.04, prev.scale);
+        relScVel = Math.sign(scaleDelta) * Math.max(0, Math.abs(scaleDelta) - priorScale * 0.015) / (priorScale * dt);
+        // Landmark Z is relative to the wrist, not a global camera-depth
+        // measurement. Use it only as supporting evidence of growing scale.
+        zVel = relScVel > 0.15 ? Math.max(0, prev.rawZ - cz - 0.004) / dt : 0;
       }
       this.prevHands.set(side, {
         rawX: cx,
@@ -670,7 +651,7 @@ export class GestureEngine {
     const cooldownOk = now - this.lastPunchTime > 250;
 
     let move = MoveType.NONE;
-    let label = hands.length === 0 ? 'Show Hands' : 'Stance';
+    let label = assigned.length === 0 ? 'Show Hands' : 'Stance';
     let isEdge = false;
 
     const bothHigh =
@@ -722,6 +703,7 @@ export class GestureEngine {
 
     if (
       cooldownOk &&
+      assigned.every(hand => hand.continuous) &&
       bothHigh &&
       (leftFist || rightFist) &&
       leftPose !== 'palm' &&
@@ -790,8 +772,8 @@ export class GestureEngine {
       avgHandScale,
       frameLuma: this.frameLuma,
       peakThrustVel,
-      handsDetected: hands.length,
-      confidence: hands.length > 0 ? 1 : 0,
+      handsDetected: assigned.length,
+      confidence: assigned.length > 0 ? 1 : 0,
       timestamp: now,
     };
 

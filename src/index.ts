@@ -91,7 +91,7 @@ import {
 import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPractice.ts';
 import { InputHub, type AggregatedInputState } from './input/inputHub.ts';
 import { LandscapeGate } from './game/landscapeGate.ts';
-import { PendingCameraCapture } from './input/cameraCapture.ts';
+import { PendingCameraCapture, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
 import { CameraStartupTimeout, startupDeadline } from './input/cameraStartup.ts';
 import { CameraReadiness } from './input/cameraReadiness.ts';
 import { cameraPreflightIdle, prefersCpuHandTracking } from './game/cameraPreflight.ts';
@@ -1333,7 +1333,7 @@ class PalmStrikeScript extends xb.Script {
       let request: Promise<MediaStream>;
       try {
         request = navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+          video: HAND_CAMERA_CONSTRAINTS,
           audio: false,
         });
       } catch (error) {
