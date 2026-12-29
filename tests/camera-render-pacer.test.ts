@@ -50,3 +50,16 @@ test('submitted draw timing is measured from completed draws, not RAF callbacks'
  expect(timing.submissionMs).toBe(6);expect(timing.drawGapMs).toBe(102);
  expect(timing.drawsPerSecond).toBeCloseTo(1000/102,4);
 });
+
+test('combined detector and event-loop overload preserves conservative camera-first pacing',()=>{
+ const p=new CameraRenderPacer();p.allow(1000,16,true);p.rendered(1010,1000);
+ expect(p.allow(1110,110,true,true,650)).toBe(false);
+ expect(p.getTiming(1110).mode).toBe('contention');
+ expect(p.allow(1230,16,true,true,650)).toBe(false);
+ expect(p.allow(1409,16,true,true,650)).toBe(false);
+ expect(p.allow(1410,16,true,true,650)).toBe(true);
+ p.rendered(1420,1410);
+ // A healthy callback and fresh tracking eventually leave the severe tier.
+ expect(p.allow(2700,16,true,false,50)).toBe(true);
+ expect(p.getTiming(2700).mode).toBe('normal');
+});

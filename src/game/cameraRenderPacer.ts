@@ -1,4 +1,4 @@
-export type CameraPacingMode = 'normal' | 'tracker' | 'render';
+export type CameraPacingMode = 'normal' | 'tracker' | 'render' | 'contention';
 export interface CameraRenderTiming {
   mode: CameraPacingMode;
   drawsPerSecond: number | null;
@@ -10,12 +10,16 @@ export interface CameraRenderTiming {
  * A slow detector is not proof that drawing is slow. In tracker-only mode,
  * yield a short window to pending inference (50–100ms between completions).
  * Use the longer 120–220ms window only when actual drawing is costly or a
- * long main loop gap follows a costly submitted draw. Deadlines are anchored
- * to the last completed draw, never pushed forward by repeated polls.
+ * long main loop gap follows a costly submitted draw. If both detector
+ * latency and main-loop delay are severe, retain the old conservative
+ * 220–400ms camera-first gap; actual MediaPipe A/B showed shorter gaps
+ * increased inference delay under shared resource contention. Deadlines are
+ * anchored to the last completed draw, never pushed forward by polls.
  */
 export class CameraRenderPacer {
   private renderUntil=0;
   private trackerUntil=0;
+  private contentionUntil=0;
   private mode:CameraPacingMode='normal';
   private lastDrawAt:number|null=null;
   private lastSubmissionMs=0;
@@ -25,7 +29,7 @@ export class CameraRenderPacer {
 
   allow(now:number,lastFrameMs:number,active:boolean,framePending=false,trackingMs=0):boolean {
     if(!active){
-      this.renderUntil=this.trackerUntil=0;
+      this.renderUntil=this.trackerUntil=this.contentionUntil=0;
       this.mode='normal';this.previousAllowed=true;
       return true;
     }
@@ -36,12 +40,18 @@ export class CameraRenderPacer {
       this.renderUntil=now+1500;
     }
     if(Number.isFinite(trackingMs)&&trackingMs>=180)this.trackerUntil=now+300;
-    this.mode=now<this.renderUntil?'render':now<this.trackerUntil?'tracker':'normal';
+    // Cheap synchronous submissions can still have expensive asynchronous
+    // GPU/CPU contention. Both a late detector and a stalled main loop are
+    // evidence; a slow detector alone must not throttle the view this far.
+    if(trackingMs>=350 && (lastFrameMs>=100 || this.lastSubmissionMs>=80)){
+      this.contentionUntil=now+1500;
+    }
+    this.mode=now<this.contentionUntil?'contention':now<this.renderUntil?'render':now<this.trackerUntil?'tracker':'normal';
     if(this.mode==='normal'||this.lastDrawAt===null){
       this.previousAllowed=true;return true;
     }
-    const min=this.mode==='render'?120:50;
-    const max=this.mode==='render'?220:100;
+    const min=this.mode==='contention'?220:this.mode==='render'?120:50;
+    const max=this.mode==='contention'?400:this.mode==='render'?220:100;
     const elapsed=now-this.lastDrawAt;
     this.previousAllowed=elapsed>=min&&(!framePending||elapsed>=max);
     return this.previousAllowed;
