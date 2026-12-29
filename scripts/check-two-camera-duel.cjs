@@ -22,7 +22,7 @@ async function run(){
  const clients=[];
  async function create(label){
    const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
-   const c={label,browser,inputs:[],events:[],state:null,selfId:null,errors:[],requests:[]};clients.push(c);
+   const c={label,browser,inputs:[],events:[],state:null,selfId:null,errors:[],requests:[],external:[]};clients.push(c);
    const page=c.page=await browser.newPage({viewport:{width:740,height:390},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    page.setDefaultTimeout(75000);
    page.on('pageerror',e=>c.errors.push(e.message));
@@ -38,12 +38,13 @@ async function run(){
      const url=new URL(route.request().url());
      if(url.href===origin+'/__hand-fixture.jpg')return route.fulfill({path:fixture,contentType:'image/jpeg'});
      if(url.pathname.startsWith('/vrm/'))c.requests.push(url.pathname);
-     if(url.protocol.startsWith('http')&&url.origin!==origin)return route.abort('blockedbyclient');
+     if(url.protocol.startsWith('http')&&url.origin!==origin){c.external.push(url.href);return route.abort('blockedbyclient');}
      return route.continue();
    });
    await page.addInitScript(label=>{
      localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'training_village'}));
-     window.cameraFixture={mode:'blank',requests:0,tracks:[],positive:0,maxHands:0,ages:[]};
+     window.cameraFixture={mode:'blank',requests:0,tracks:[],positive:0,maxHands:0,ages:[],cspViolations:[]};
+     document.addEventListener('securitypolicyviolation',ev=>window.cameraFixture.cspViolations.push({blocked:ev.blockedURI,directive:ev.violatedDirective}));
      const OriginalWorker=window.Worker;
      window.Worker=class extends OriginalWorker{
        constructor(url,opts){super(url,opts);if(String(url).includes('handTracking.worker')){
@@ -177,6 +178,10 @@ async function run(){
      assert.equal(await c.page.evaluate(()=>window.cameraFixture.maxHands),2);
      assert.equal(await c.page.evaluate(()=>window.cameraFixture.requests),1);
      assert.deepEqual(c.errors,[]);
+     if(process.env.PALMSTRIKE_EXPECT_OFFLINE==='1'){
+       assert.deepEqual(c.external,[],'Private rehearsal attempted external HTTP');
+       assert.deepEqual(await c.page.evaluate(()=>window.cameraFixture.cspViolations),[],'Private CSP blocked an attempted resource');
+     }
      console.log(c.label,'camera blank and neutral; no camera data in input packets');
      if(process.env.PALMSTRIKE_REHEARSAL==='1')assert.deepEqual(c.requests,[]);
    }

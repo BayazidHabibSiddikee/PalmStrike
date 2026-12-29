@@ -1,3 +1,4 @@
+import { ASSET_REHEARSAL } from './game/releaseProfile.ts';
 import type {VoiceRequestScope} from './voiceChat.ts';
 import { GamePackId } from './platform/gamePack.ts';
 import { parseServerSpells, isSpellMove, type SpellMove, type ServerSpellView } from './game/spellArt.ts';
@@ -127,6 +128,7 @@ function getStablePlayerId(): string {
 const PLAYER_ID = getStablePlayerId();
 
 const ARENA_BASE_URL = (() => {
+  if(ASSET_REHEARSAL)return typeof globalThis.location !== 'undefined' ? globalThis.location.origin : 'http://127.0.0.1:3000';
   const configured =
     (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
       ?.VITE_ARENA_URL ?? 'https://palmstrike-arena.palmstrike-bhs04.workers.dev';

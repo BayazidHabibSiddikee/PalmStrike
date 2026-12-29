@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 const portProbe = Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>new Response('')});
 const port = portProbe.port;
 portProbe.stop(true);
-const base = `http://127.0.0.1:${port}`;
-const server = Bun.spawn([process.execPath, 'server.ts'], {
-  env: {...process.env, PORT:String(port), NODE_ENV:'production'},
+const base = `${process.env.LAN_TLS_CERT?'https':'http'}://127.0.0.1:${port}`;
+const server = Bun.spawn([process.execPath, process.env.PALMSTRIKE_DEVICE_BUNDLE_ENTRY || 'server.ts'], {
+  env: {...process.env, LAN_BIND:'127.0.0.1', PORT:String(port), NODE_ENV:'production'},
   stdout:'inherit', stderr:'inherit',
 });
 const clients: AuthoritativeRoomClient[] = [];

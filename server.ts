@@ -1,5 +1,8 @@
 import express from 'express';
 import http from 'node:http';
+import https from 'node:https';
+import {readFileSync} from 'node:fs';
+import {lanHostConfig,sameLanOrigin,validLanHost} from './src/server/lanConfig.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -712,7 +715,22 @@ function resolveAuthoritativeHit(
 }
 
 async function main(): Promise<void> {
+  const rehearsal = process.env.PALMSTRIKE_REHEARSAL === '1';
+  const localConfig = rehearsal ? lanHostConfig(process.env) : null;
+  if(rehearsal && process.env.NODE_ENV !== 'production')throw Error('Use the production rehearsal build for private device testing.');
   const app = express();
+  if(localConfig) app.use((req,res,next)=>{
+    if(!validLanHost(req.headers.host,localConfig)){res.sendStatus(403);return;}
+    const host=req.headers.host;
+    const httpOrigin=(localConfig.secure?'https://':'http://')+host;
+    const wsOrigin=(localConfig.secure?'wss://':'ws://')+host;
+    // No remote media, network inference, ad requests or third-party frames.
+    res.setHeader('Content-Security-Policy', "default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' blob: data:; connect-src 'self' "+httpOrigin+" "+wsOrigin+" blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    res.setHeader('Permissions-Policy','camera=(self), microphone=()');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    next();
+  });
   app.use(express.json({ limit: '32kb' }));
 
   const rooms = new Map<string, ArenaRoom>();
@@ -741,10 +759,11 @@ async function main(): Promise<void> {
     res.json({ rooms: list });
   });
 
-  const server = http.createServer(app);
+  const server = localConfig?.secure ? https.createServer({cert:readFileSync(localConfig.cert!),key:readFileSync(localConfig.key!)}, app) : http.createServer(app);
   const wss = new WebSocketServer({
     server,
     path: '/ws/arena',
+    ...(localConfig?{verifyClient:(info:{origin:string;req:http.IncomingMessage})=>validLanHost(info.req.headers.host,localConfig)&&sameLanOrigin(info.origin,info.req.headers.host,localConfig.secure)}:{}),
     maxPayload: 16 * 1024,
     perMessageDeflate: false,
   });
@@ -1092,7 +1111,6 @@ async function main(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const rehearsal = process.env.PALMSTRIKE_REHEARSAL === '1';
     const distDir = path.join(__dirname, rehearsal ? 'dist-rehearsal' : 'dist');
     if (rehearsal) app.use('/vrm', (_req, res) => { res.sendStatus(404); });
     app.use(
@@ -1115,9 +1133,9 @@ async function main(): Promise<void> {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`PalmStrike Authoritative Arena Server listening on :${port}`);
+  const port = localConfig?.port ?? (Number(process.env.PORT) || 3000);
+  server.listen(port, localConfig?.bind ?? '0.0.0.0', () => {
+    console.log(localConfig ? `PalmStrike private rehearsal: ${localConfig.secure?'https':'http'}://${localConfig.bind}:${port}` : `PalmStrike Authoritative Arena Server listening on :${port}`);
   });
 }
 

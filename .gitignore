@@ -18,3 +18,6 @@ assets/godot/art-validation/.godot/
 dist-rehearsal/
 
 .original-fighters-cache/
+
+# Private test handoff; never commit generated binaries.
+device-test-bundle/

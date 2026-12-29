@@ -1,6 +1,6 @@
 import { ORIGINAL_FIGHTERS } from './originalFighterCatalog.ts';
-declare const __PALMSTRIKE_REHEARSAL__: boolean;
-export const ASSET_REHEARSAL = typeof __PALMSTRIKE_REHEARSAL__ !== 'undefined' && __PALMSTRIKE_REHEARSAL__;
+import { ASSET_REHEARSAL } from './game/releaseProfile.ts';
+export { ASSET_REHEARSAL };
 
 export interface BundledVrmModel {
   id: string;

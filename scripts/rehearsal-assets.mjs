@@ -16,6 +16,13 @@ const rehearsalCredits=(entries,originals)=>renderCredits(entries.filter(e=>e.st
 export function rehearsalAssetsPlugin() {
   return {
     name:'palmstrike-review-free-rehearsal',
+    transformIndexHtml(html) {
+      // Only the separate rehearsal removes external ad/font requests.
+      return html.replace(/\s*<meta name="google-adsense-account"[^>]*>/g,'')
+        .replace(/\s*<script[^>]*src="https:\/\/pagead2\.googlesyndication\.com[^"]*"[^>]*><\/script>/g,'')
+        .replace(/\s*<link[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/g,'')
+        .replace('<title>PalmStrike – The Gesture Arena</title>','<title>PalmStrike Private Device Test</title>');
+    },
     buildStart() {
       const audit = auditAssets(root,manifest.assets);
       if (audit.failures.length) throw Error(audit.failures.join('\n'));
@@ -54,6 +61,10 @@ export function checkRehearsal(base, entries=manifest.assets, originals=entries=
     }
   }
   walk(base);
+  if(base===join(root,'dist-rehearsal')){
+    const html=readFileSync(join(base,'index.html'),'utf8');
+    if(/pagead2\.googlesyndication|google-adsense-account|fonts\.(?:googleapis|gstatic)\.com/.test(html))throw Error('Unexpected remote ad/font request in rehearsal HTML');
+  }
   if(seen.size!==expected.size) throw Error('Documented public assets missing');
   const credits=rehearsalCredits(entries,originals);
   if(readFileSync(join(base,'asset-credits.html'),'utf8')!==credits) throw Error('Rehearsal credits stale');
