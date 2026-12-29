@@ -1840,7 +1840,7 @@ export class GameHUD {
     this.settingsCameraStatusEl.textContent =
       snap.cameraStatus === 'active'
         ? (snap.cameraTiming?.processingMs
-          ? `Camera on · ${Math.round(snap.cameraTiming.processingMs)}ms · ${snap.cameraTiming.rawHands ?? '—'} detected`
+          ? `Camera on · ${Math.round(snap.cameraTiming.processingMs)}ms · ${snap.cameraTiming.rawHands ?? '—'} detected${snap.renderTiming?.drawsPerSecond != null ? ' · '+Math.round(snap.renderTiming.drawsPerSecond)+' draws/s' : ''}`
           : 'Camera on')
         : snap.cameraStatus === 'loading'
           ? 'Starting camera…'
@@ -2299,7 +2299,7 @@ export class GameHUD {
         ? 'TRACKING SLOW' + (snap.cameraTiming?.processingMs ? ' · '+Math.round(snap.cameraTiming.processingMs)+'ms' : '')
         : snap.cameraStatus === 'loading' ? 'INITIALIZING' : snap.cameraReady ? 'TRACKING' : 'SHOW HANDS';
       this.pipStatusEl.title = snap.cameraTiming
-        ? `Local tracking: ${Math.round(snap.cameraTiming.processingMs)}ms processing · ${Math.round(snap.cameraTiming.cadenceMs)}ms frame gap · ${snap.cameraTiming.edge}px capture · detector saw ${snap.cameraTiming.rawHands ?? '—'} hands`
+        ? `Local tracking: ${Math.round(snap.cameraTiming.processingMs)}ms processing · ${Math.round(snap.cameraTiming.cadenceMs)}ms frame gap · ${snap.cameraTiming.edge}px capture · detector saw ${snap.cameraTiming.rawHands ?? '—'} hands${snap.renderTiming?.drawsPerSecond != null ? ' · '+Math.round(snap.renderTiming.drawsPerSecond)+' submitted draws/s ('+snap.renderTiming.mode+') · '+Math.round(snap.renderTiming.submissionMs)+'ms draw' : ''}`
         : '';
       this.pipHandsEl.textContent = `${snap.handsDetected} ${snap.handsDetected === 1 ? 'HAND' : 'HANDS'}`;
       this.pipGestureEl.textContent = snap.gestureLabel || 'IDLE';

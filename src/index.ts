@@ -152,13 +152,14 @@ class PalmStrikeScript extends xb.Script {
         (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TRAINING ||
          this.phase === GamePhase.EXPLORE || this.phase === GamePhase.ROUND_TRANSITION);
       const trackingMs = this.gesture?.getTiming?.().pressureMs ?? 0;
-      const allowed = this.cameraRenderPacer.allow(performance.now(),this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending(),trackingMs);
+      const drawStartedAt = performance.now();
+      const allowed = this.cameraRenderPacer.allow(drawStartedAt,this.cameraFrameDt*1000,pace,this.gesture?.isWorkerFramePending(),trackingMs);
       if (idle || !allowed) return;
       // Preserve XRBlocks' normal effects path and any pre-existing override.
       if (previous) previous(renderer, scene, camera);
       else if (core.effects && !this.cameraFightBudget.emergency) core.effects.render(camera);
       else renderer.render(scene, camera);
-      this.cameraRenderPacer.rendered(performance.now());
+      this.cameraRenderPacer.rendered(performance.now(),drawStartedAt);
     };
     core.renderSceneOverride = render;
     this.restorePreflightRender = () => {
@@ -5329,6 +5330,7 @@ class PalmStrikeScript extends xb.Script {
       calloutId: this.calloutId,
       cameraStatus: this.cameraStatus,
       cameraTiming: this.gesture?.getTiming?.(),
+      renderTiming: this.cameraRenderPacer.getTiming(performance.now()),
       cameraReady: this.cameraUsable(),
       cameraWaiting: !!this.pendingCameraAction || this.cameraPausePhase !== null,
       publicFighterStatus: this.publicFighterStatus,
