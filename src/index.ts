@@ -231,6 +231,7 @@ class PalmStrikeScript extends xb.Script {
   private cameraFrameDt = 1/60;
   private camZoomBoost = 0;
   private baseCamFov = 50;
+  private baseCamNear = .1;
   private bossCutsceneTimer = 0;
   private enemyTelegraphKind: 'none' | 'normal' | 'heavy' | 'special' = 'none';
   private popupSeq = 1;
@@ -1052,6 +1053,7 @@ class PalmStrikeScript extends xb.Script {
     // Snap camera immediately to hero framing on first frame
     if (xb.core.camera instanceof THREE.PerspectiveCamera) {
       this.baseCamFov = xb.core.camera.fov;
+      this.baseCamNear = xb.core.camera.near;
     }
     xb.core.camera.position.set(0, 2.55, 5.6);
     xb.core.camera.lookAt(0, 1.2, 0);
@@ -1286,7 +1288,9 @@ class PalmStrikeScript extends xb.Script {
 
   private cameraUsable(allowNoHands = false): boolean {
     return !document.hidden && this.cameraStatus === 'active' && !this.gesture?.isDataRecovering() &&
-      (allowNoHands || this.cameraReadiness.ready(performance.now()));
+      (allowNoHands
+        ? (!STATIC_BETA || this.phase!==GamePhase.TITLE || this.gesture?.hasFreshObservation()===true)
+        : this.cameraReadiness.ready(performance.now()));
   }
 
   private runCameraReadyAction(): void {
@@ -5311,8 +5315,19 @@ class PalmStrikeScript extends xb.Script {
       adaptive = true;
     }
 
-    if (adaptive) {
-      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed', shotKind === 'combat' ? this.save.fightViewpoint : 'adaptive', this.arena?.cameraClearance);
+    const fpv=adaptive&&shotKind==='combat'&&this.save.fightViewpoint==='first-person'&&this.playerRig.root.visible&&
+      !(this.mode==='server_arena'&&this.authClient.getSnapshot().selfTeam==='spectator')&&
+      !(xb.core.renderer instanceof THREE.WebGLRenderer&&xb.core.renderer.xr.isPresenting);
+    this.playerRig.setFirstPersonView(fpv);
+    const near=fpv ? .035 : this.baseCamNear;
+    if(cam.near!==near){cam.near=near;cam.updateProjectionMatrix();}
+    if(fpv){
+      this.playerRig.getHeadWorldPosition(this._camTarget);
+      this.playerRig.root.getWorldDirection(this._scratchA);
+      const rival=this.mode==='server_arena'?(this.cameraPoints.find(p=>p!==this.playerPos)??this.enemyPos):this.enemyPos;
+      this.fightCamera.firstPerson(cam,this._camTarget,rival,this._scratchA,dt);
+    } else if (adaptive) {
+      this.fightCamera.frame(cam, this.cameraPoints, dt, this.baseCamFov, effects, shotKind + '-framed', shotKind === 'combat' && this.save.fightViewpoint!=='first-person' ? this.save.fightViewpoint : 'adaptive', this.arena?.cameraClearance);
     } else {
       this.fightCamera.shot(cam, this._camTarget, this._camLook, dt, this.baseCamFov, effects, shotKind);
     }

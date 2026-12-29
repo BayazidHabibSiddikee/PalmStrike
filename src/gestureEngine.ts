@@ -47,7 +47,7 @@ export class GestureEngine {
   private pipCtx: CanvasRenderingContext2D | null = null;
   private landmarker: HandLandmarker | null = null;
   private handWorker: HandWorkerClient | null = null;
-  private workerFrame: object | null = null;
+  private workerFrame: {capturedAt:number} | null = null;
   private workerRecoveryAttempted = false;
   private mainCaptureCanvas: HTMLCanvasElement | null = null;
   private mainCaptureCtx: CanvasRenderingContext2D | null = null;
@@ -171,10 +171,17 @@ export class GestureEngine {
   public isWorkerFramePending(): boolean { return this.workerFrame !== null; }
   public isDataRecovering(): boolean { return this.dataRecoverySince !== null; }
 
+  /** Initial detector startup does not count as a usable frame. An empty
+   * but fresh inference is sufficient for unscored camera practice. */
+  public hasFreshObservation(now=performance.now()):boolean{
+    const reading=this.recentReadings.at(-1);
+    return this.status==='active'&&!this.isDataRecovering()&&!!reading&&now>=reading.at&&reading.age+now-reading.at<=CAMERA_FRAME_MAX_AGE_MS;
+  }
+
   /** Local-only measurements; no frames, identities or landmarks are saved. */
   public getTiming(): { processingMs: number; cadenceMs: number; pressureMs: number; edge: number; rawHands: number | null } {
     return { processingMs: this.lastProcessingMs, cadenceMs: this.lastCadenceMs,
-      pressureMs: Math.max(this.lastProcessingMs, this.lastCadenceMs, this.isDataRecovering() ? CAMERA_FRAME_MAX_AGE_MS : 0),
+      pressureMs: Math.max(this.lastProcessingMs, this.lastCadenceMs, this.isDataRecovering() ? CAMERA_FRAME_MAX_AGE_MS : 0, this.workerFrame ? Math.max(0,performance.now()-this.workerFrame.capturedAt) : 0),
       edge: this.captureBudget.maxEdge, rawHands: this.lastRawHands };
   }
 
@@ -615,7 +622,7 @@ export class GestureEngine {
 
     if (this.handWorker) {
       const worker = this.handWorker, gen = this.startGeneration;
-      const ticket = {};
+      const ticket = {capturedAt:now};
       this.workerFrame = ticket;
       void this.processWorkerFrame(worker, gen, ticket, now);
       return;

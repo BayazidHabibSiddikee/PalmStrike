@@ -221,7 +221,9 @@ test('public camera practice is a separate optional entry with the actual camera
   const end=source.indexOf('      onStartDailyTrial:',start);
   const block=source.slice(start,end);
   expect(block).toContain('this.requestCameraThen');
-  expect(block).toContain('this.loadArena(ArenaId.TRAINING_VILLAGE)');
+  expect(block).toContain('this.loadArena(chooseRandomFightArena(this.arenaId))');
+  expect(block).not.toContain('this.loadArena(ArenaId.TRAINING_VILLAGE)');
+  expect(source).toContain('this.gesture?.hasFreshObservation()===true');
   expect(block).toContain('this.startMatch(GamePhase.TRAINING)');
   expect(block).not.toContain('this.startMatch(GamePhase.TRAINING, true)');
   expect(hud).toContain('id="ps-camera-practice"');

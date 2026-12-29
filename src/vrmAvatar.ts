@@ -49,6 +49,7 @@ export class VrmAvatarController {
   public readonly retargeter: VrmSkeletalRetargeter;
 
   private textureQualityApplied = false;
+  private readonly fpvHidden=new Map<THREE.Object3D,boolean>();
   private readonly outlineBudget: VrmOutlineBudget;
   private readonly lookAtAnchor = new THREE.Object3D();
   private readonly flashTargets: Array<{
@@ -304,6 +305,19 @@ export class VrmAvatarController {
     out.y += 1.25;
     out.x += side === 'left' ? 0.35 : -0.35;
     return out;
+  }
+
+  /** The two shipped VRoid avatars contain separate Face/Hair and Body
+   * meshes. Hide only local head surfaces; retain the animated body/hands.
+   * Restore the exact previous visibility when leaving FPV or detaching. */
+  public setFirstPersonView(active:boolean):void {
+    if(!active){for(const [mesh,visible] of this.fpvHidden)mesh.visible=visible;this.fpvHidden.clear();return;}
+    if(this.fpvHidden.size)return;
+    this.vrm.scene.traverse(obj=>{
+      if((obj as THREE.Mesh).isMesh&&/(?:face|hair|head|eyebrow|eyelash)/i.test(obj.name)){
+        this.fpvHidden.set(obj,obj.visible);obj.visible=false;
+      }
+    });
   }
 
   public getHeadWorldPosition(out: THREE.Vector3): THREE.Vector3 {

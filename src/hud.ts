@@ -2293,10 +2293,14 @@ export class GameHUD {
         this.titleCamBtn.textContent = 'Retry setup';
       }
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
-      help.textContent = snap.publicFighterStatus === 'failed' ? 'Fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both detailed fighters locally. Keep your hands visible, or cancel setup.' : cameraStartupHelp(snap);
+      help.textContent = snap.publicFighterStatus === 'failed' ? 'Fighters could not load. Retry when the connection is ready.' : snap.publicFighterStatus === 'loading' ? 'Loading both detailed fighters locally. Keep your hands visible, or cancel setup.' : camActive && snap.cameraTiming && snap.cameraTiming.pressureMs>=400 ? 'Camera connected but tracking is slow. Close other camera apps or try Smooth in Settings.' : cameraStartupHelp(snap);
     }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
-    const cameraMessage = cameraReadinessMessage(snap);
+    const slowTracking=camActive&&snap.cameraTiming&&snap.cameraTiming.pressureMs>=400;
+    const cameraMessage = STATIC_BETA&&isTitle&&snap.cameraWaiting&&slowTracking
+      ? 'Camera connected · tracking slow ('+Math.round(snap.cameraTiming!.pressureMs)+'ms)'
+      : STATIC_BETA&&isTitle&&this.staticEntryPractice&&snap.cameraWaiting&&camActive&&snap.publicFighterStatus!=='loading'
+      ? 'Checking fresh camera frames…' : cameraReadinessMessage(snap);
     if (cameraReadyEl.textContent !== cameraMessage) cameraReadyEl.textContent = cameraMessage;
     cameraReadyEl.dataset.ready = String(snap.cameraReady);
     this.titleCamBtn.classList.toggle('active', camActive);

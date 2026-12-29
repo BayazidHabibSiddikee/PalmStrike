@@ -768,3 +768,27 @@ test('recent local timing distinguishes actual detections from usable timely han
   expect(engine.getRecentReadingTiming(clock)).toMatchObject({samples:4,raw:3,timely:3,accepted:2,medianAgeMs:100});
   expect(engine.getRecentReadingTiming(clock+3000)).toMatchObject({samples:0,raw:0,accepted:0,medianAgeMs:null});
 });
+
+test('practice requires a real fresh detector observation; an empty timely frame qualifies',async()=>{
+  await engine.start(fakeStream().stream);
+  const e=engine as any;
+  expect(engine.hasFreshObservation()).toBeFalse();
+  clock+=500;
+  e.applyReading({landmarks:[],handedness:[]},clock-500);
+  expect(engine.hasFreshObservation()).toBeFalse();
+  clock+=50;
+  e.applyReading({landmarks:[],handedness:[]},clock-20);
+  expect(engine.hasFreshObservation()).toBeTrue();
+  expect(engine.getSnapshot().handsDetected).toBe(0);
+  clock+=401;
+  expect(engine.hasFreshObservation()).toBeFalse();
+});
+test('render pressure includes the age of an unfinished inference before its first reply',async()=>{
+  await engine.start(fakeStream().stream);
+  const e=engine as any;
+  e.workerFrame={capturedAt:clock};
+  clock+=275;
+  expect(engine.getTiming().pressureMs).toBeGreaterThanOrEqual(275);
+  e.workerFrame=null;
+  expect(engine.getTiming().pressureMs).toBe(0);
+});

@@ -78,6 +78,7 @@ export class FighterRig {
   private readonly proceduralLegEuler = new THREE.Euler(0,0,0,'YXZ');
   private isBoss = false;
   private vrmAvatar: VrmAvatarController | null = null;
+  private firstPersonView=false;
   private packId: GamePackId = 'hand_combat';
   private readonly packPropGroups: Record<GamePackId, THREE.Group[]> = {
     hand_combat: [],
@@ -670,7 +671,7 @@ export class FighterRig {
   public setGamePack(pack: GamePackId): void {
     this.packId = pack;
     (Object.keys(this.packPropGroups) as GamePackId[]).forEach((id) => {
-      const visible = id === pack;
+      const visible = id === pack && !(this.firstPersonView && id==='hand_combat');
       for (const grp of this.packPropGroups[id]) {
         grp.visible = visible;
       }
@@ -738,6 +739,7 @@ export class FighterRig {
   public attachVrm(avatar: VrmAvatarController): void {
     this.detachVrm(false);
     this.vrmAvatar = avatar;
+    avatar.setFirstPersonView(this.firstPersonView);
     this.body.visible = false;
     this.root.add(avatar.group);
     // Keep shield & telegraph halo visible around custom VRM characters
@@ -808,6 +810,7 @@ export class FighterRig {
     this.vrmHipsAnchor = null;
 
     prev.setCameraPriority(false);
+    prev.setFirstPersonView(false);
     this.root.remove(prev.group);
     this.vrmAvatar = null;
     if (disposeAvatar) {
@@ -827,6 +830,14 @@ export class FighterRig {
 
   public getVrmInfo(): VrmAvatarInfo | null {
     return this.vrmAvatar?.info ?? null;
+  }
+
+  public setFirstPersonView(active:boolean):void {
+    if(this.firstPersonView===active)return;
+    this.firstPersonView=active;
+    this.head.visible=!active;
+    this.setGamePack(this.packId); // wrist rings obscure the opponent at eye level
+    this.vrmAvatar?.setFirstPersonView(active);
   }
 
   public getHeadWorldPosition(out: THREE.Vector3): THREE.Vector3 {

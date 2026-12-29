@@ -151,7 +151,7 @@ async function check(){
     await page.evaluate(()=>window.cameraFixture.releaseVideo());
     console.log('Verified permission, granted-component, and first-frame progress states independently.');
   }
-  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
+  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames|Camera connected · tracking slow)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
   assert.equal(await enter.isDisabled(),true);
   assert.ok(await preview.isVisible());
   assert.equal(await title.isVisible(),true);
@@ -191,6 +191,13 @@ async function check(){
   await page.evaluate(()=>{window.cameraFixture.pair=false;});
   await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:60000});
   console.log('One hand remains tracked after dropping the second.');
+  const viewMenu=page.locator('#ps-compact-view-menu summary');
+  await viewMenu.tap();
+  await page.locator('[data-compact-view=first-person]').tap();
+  assert.equal(await page.locator('[data-compact-view=first-person]').getAttribute('aria-pressed'),'true');
+  await viewMenu.tap();
+  await page.locator('[data-compact-view=adaptive]').tap();
+  assert.equal(await page.locator('[data-compact-view=adaptive]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.getByRole('button',{name:'Explore',exact:true}).isVisible(),false);
   assert.ok(!(await page.locator('#ps-callout-text').textContent()).includes('ENABLE CAMERA TO PLAY'));
   if(process.env.PALMSTRIKE_CAPTURE_DIR)await page.screenshot({path:process.env.PALMSTRIKE_CAPTURE_DIR+'/simple-arena.png'});
@@ -240,7 +247,7 @@ async function check(){
 
   await page.setViewportSize({width:740,height:390});
   await enter.tap();
-  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''));
+  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames|Camera connected · tracking slow)/.test(document.querySelector('#ps-camera-ready')?.textContent||''));
   assert.ok(await title.isVisible());
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),4);
   await page.setViewportSize({width:480,height:270});

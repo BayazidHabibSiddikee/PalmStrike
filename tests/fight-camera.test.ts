@@ -126,7 +126,7 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
   let clearanceQueries=0;
   const game=Object.assign(new Fixture(),{
     fightCamera:new FightCamera(),cameraMotionPreference:{matches:false},cameraPoints:[],
-    cameraFrameDt:1/60,shakeIntensity:.3,camZoomBoost:6,baseCamFov:90,
+    cameraFrameDt:1/60,shakeIntensity:.3,camZoomBoost:6,baseCamFov:90,baseCamNear:.1,playerRig:{setFirstPersonView:()=>{},root:{visible:true}},
     save:{graphicsProfile:'cinematic'},mode:'server_arena',phase:GamePhase.PLAYING,
     playerPos:local,enemyPos:new THREE.Vector3(1,0,1),bossCutsceneTimer:0,
     authClient:{getSnapshot:()=>({fighters:points,selfId:'a'})},
@@ -144,7 +144,7 @@ test('actual game camera update frames smoothed multiplayer rigs, then updates t
   expect(remote.toArray()).toEqual([-3.5,0,.2]);
 });
 
-import {FIGHT_VIEWPOINTS, normalizeFightViewpoint, nextFightViewpoint, fightViewpointLabel} from '../src/game/fightViewpoint.ts';
+import {FIGHT_VIEWPOINTS, BROADCAST_FIGHT_VIEWPOINTS, normalizeFightViewpoint, nextFightViewpoint, fightViewpointLabel} from '../src/game/fightViewpoint.ts';
 import {getDefaultSave,loadSave,persistSave} from '../src/storage.ts';
 import {practiceKey} from '../src/input/localPractice.ts';
 
@@ -154,7 +154,7 @@ test('four deliberate camera compositions fit all arenas in portrait and landsca
     const camera=cam(aspect),rig=new FightCamera();
     const points=[{x:0,z:1.35},{x:0,z:-1.05}];
     const shots=new Map<string,THREE.Vector3>();
-    for(const v of FIGHT_VIEWPOINTS){
+    for(const v of BROADCAST_FIGHT_VIEWPOINTS){
       const before=camera.position.clone();
       rig.frame(camera,points,1/60,90,calm,'combat',v.id);
       if(shots.size)expect(camera.position.distanceTo(before)).toBeLessThan(1.0);
@@ -178,9 +178,11 @@ test('four deliberate camera compositions fit all arenas in portrait and landsca
 });
 
 test('saved viewpoint migrates safely, cycles in order, persists without changing other settings',()=>{
-  expect(FIGHT_VIEWPOINTS.map(x=>x.id)).toEqual(['adaptive','side','wide','tactical']);
-  for(const v of [undefined,null,'first-person',{},123])expect(normalizeFightViewpoint(v)).toBe('adaptive');
-  expect(nextFightViewpoint('tactical')).toBe('adaptive');
+  expect(FIGHT_VIEWPOINTS.map(x=>x.id)).toEqual(['adaptive','side','wide','tactical','first-person']);
+  for(const v of [undefined,null,'invalid',{},123])expect(normalizeFightViewpoint(v)).toBe('adaptive');
+  expect(nextFightViewpoint('tactical')).toBe('first-person');
+  expect(nextFightViewpoint('first-person')).toBe('adaptive');
+  expect(fightViewpointLabel('first-person')).toBe('FPV');
   expect(fightViewpointLabel('tactical')).toBe('High');
   const previous=Object.getOwnPropertyDescriptor(globalThis,'window');
   let raw=JSON.stringify({wins:17,graphicsProfile:'smooth',muted:true});
@@ -240,4 +242,17 @@ test('Escape closes an online lobby without leaving the connected room or acting
   game.settingsOpen=false;game.onlineRoomOpen=false;escape();
   expect([closed,settings,prevented]).toEqual([1,1,1]);
   expect(game.mode).toBe('solo');expect(game.phase).toBe('title');
+});
+
+
+test('FPV follows the eye anchor, points toward the rival, and switches back to broadcast',()=>{
+  const c=cam(16/9),rig=new FightCamera();
+  const head=new THREE.Vector3(0,1.65,0),rival={x:0,z:2},direction=new THREE.Vector3(0,0,1);
+  rig.firstPerson(c,head,rival,direction,1/60);
+  expect(c.position.distanceTo(head)).toBeLessThan(.1);
+  expect(c.fov).toBe(78);
+  expect(new THREE.Vector3(0,1.3,2).project(c).z).toBeGreaterThan(-1);
+  expect(new THREE.Vector3(0,1.3,2).project(c).z).toBeLessThan(1);
+  rig.frame(c,[{x:0,z:0},rival],1/60,60,calm,'combat','adaptive');
+  expect(c.position.distanceTo(head)).toBeGreaterThan(2);
 });

@@ -193,6 +193,30 @@ export class FightCamera {
     }
   }
 
+  /** Local eye-level view; remains independent of combat and network state. */
+  firstPerson(camera:THREE.PerspectiveCamera, head:THREE.Vector3, rival:FighterCameraPoint,
+              facing:THREE.Vector3, seconds:number):void {
+    const dt=clamp(Number.isFinite(seconds)?seconds:0,0,.1);
+    this.delta.set(rival.x-head.x,0,rival.z-head.z);
+    const length=this.delta.length();
+    if(length>.04)this.delta.divideScalar(length);
+    else this.delta.copy(facing).setY(0).normalize();
+    if(this.delta.lengthSq()<.01)this.delta.set(0,0,1);
+    // Head geometry is omitted in this view; keep the camera just ahead of
+    // the eye anchor and the real animated arms in the lower field of view.
+    this.restPosition.copy(head).addScaledVector(this.delta,.035);
+    const distance=Math.max(.65,length);
+    this.desiredAim.copy(this.restPosition).addScaledVector(this.delta,distance);
+    this.desiredAim.y=THREE.MathUtils.lerp(head.y,1.20,clamp(distance/2,.45,1));
+    const fresh=!this.initialized||this.kind!=='fpv';
+    if(fresh){this.position.copy(this.restPosition);this.aim.copy(this.desiredAim);}
+    else {this.position.lerp(this.restPosition,follow(18,dt));this.aim.lerp(this.desiredAim,follow(16,dt));}
+    this.lens(camera,clamp(78+Math.max(0,1-camera.aspect)*15,78,90));
+    this.kind='fpv';this.initialized=true;
+    // No random shake or camera zoom in FPV; avoid disorientation.
+    camera.position.copy(this.position);camera.lookAt(this.aim);camera.updateMatrixWorld(true);
+  }
+
   /** Existing replay, exploration and hero shots use independent damped aim
    * and position, so a moving look target no longer jerks the lens. */
   shot(camera: THREE.PerspectiveCamera, position: THREE.Vector3, aim: THREE.Vector3,

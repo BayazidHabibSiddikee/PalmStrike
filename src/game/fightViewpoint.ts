@@ -4,7 +4,9 @@ export const FIGHT_VIEWPOINTS = [
   {id:'side',label:'Side',description:'Side — lower side-on action'},
   {id:'wide',label:'Wide',description:'Wide — see more of the arena'},
   {id:'tactical',label:'High',description:'High — elevated tactical overview'},
+  {id:'first-person',label:'FPV',description:'FPV — from your fighter’s eyes'},
 ] as const;
+export const BROADCAST_FIGHT_VIEWPOINTS=FIGHT_VIEWPOINTS.filter(option=>option.id!=='first-person');
 export type FightViewpoint = typeof FIGHT_VIEWPOINTS[number]['id'];
 
 export function normalizeFightViewpoint(value:unknown):FightViewpoint {

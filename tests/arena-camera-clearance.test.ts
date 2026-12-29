@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import * as THREE from 'three';
 import {readFileSync} from 'node:fs';
-import { FIGHT_VIEWPOINTS } from '../src/game/fightViewpoint.ts';
+import { BROADCAST_FIGHT_VIEWPOINTS } from '../src/game/fightViewpoint.ts';
 import {FightCamera} from '../src/game/fightCamera.ts';
 import {buildArenaEnvironment} from '../src/arenas.ts';
 import {ARENAS,FIGHT_ARENAS} from '../src/constants.ts';
@@ -47,7 +47,7 @@ test('five actual map builders and authored courtyard have clear sampled fighter
     a.group.traverseVisible(o=>{if(o instanceof THREE.Mesh&&o!==a.skyMesh&&o!==a.ambientDrifter&&o.material instanceof THREE.MeshStandardMaterial&&!o.material.transparent)meshes.push(o)});
     if(id===ArenaId.DARK_ARENA)meshes.push(...courtyard.group.children);
     const radius=ARENAS[id].ringRadius-.55;
-    for(const view of FIGHT_VIEWPOINTS)for(const aspect of [9/20,16/9])for(let i=0;i<24;i++)for(const offset of [.5,Math.PI]){
+    for(const view of BROADCAST_FIGHT_VIEWPOINTS)for(const aspect of [9/20,16/9])for(let i=0;i<24;i++)for(const offset of [.5,Math.PI]){
      const t=i*Math.PI/12,points=[{x:radius*Math.sin(t),z:radius*Math.cos(t)},{x:radius*Math.sin(t+offset),z:radius*Math.cos(t+offset)}];
      const camera=new THREE.PerspectiveCamera(90,aspect,.1,100),rig=new FightCamera();
      rig.frame(camera,points,1/60,90,effects,'combat',view.id);
@@ -126,7 +126,7 @@ test('live recovery clears real sampled sightlines while fighters move, views cy
             x:radius*Math.sin(angle+k*(count===8?Math.PI/4:offset)),
             z:radius*Math.cos(angle+k*(count===8?Math.PI/4:offset))
           }));
-          const view=FIGHT_VIEWPOINTS[Math.floor(i/30)%4].id;
+          const view=BROADCAST_FIGHT_VIEWPOINTS[Math.floor(i/30)%4].id;
           if(i===90){before.aspect=after.aspect=aspect===16/9?9/20:16/9;before.updateProjectionMatrix();after.updateProjectionMatrix();}
           oldRig.frame(before,points,1/60,90,effects,'combat',view);
           const q=a.cameraClearance.stats.queries;

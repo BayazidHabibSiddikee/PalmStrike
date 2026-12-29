@@ -60,7 +60,7 @@ test('real FighterRig borrows one remote-duel avatar and restores it without dis
   for(const name of ['leftHand','rightHand','hips']){const b=new THREE.Object3D();group.add(b);bones.set(name,b);}
   let disposed=0;
   const outlineModes:boolean[]=[];
-  const avatar={group,info:{name:'Space Suit'},getBoneNode:(n:string)=>bones.get(n),setCameraPriority:(active:boolean)=>outlineModes.push(active),dispose:()=>disposed++} as unknown as VrmAvatarController;
+  const avatar={group,info:{name:'Space Suit'},getBoneNode:(n:string)=>bones.get(n),setCameraPriority:(active:boolean)=>outlineModes.push(active),setFirstPersonView:()=>{},dispose:()=>disposed++} as unknown as VrmAvatarController;
   owner.attachVrm(avatar);
   const borrow=new DuelAvatarBorrow<VrmAvatarController>();
   expect(borrow.transfer(owner,remote1,avatar)).toBe(true);expect(group.parent).toBe(remote1.root);
