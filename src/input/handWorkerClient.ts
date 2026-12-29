@@ -78,15 +78,16 @@ export class HandWorkerClient {
 
 /** Camera constraints are ideals, so bound unexpectedly high-resolution
  * captures while preserving the complete frame and its aspect ratio. */
-export function handBitmapSize(width:number,height:number):{width:number;height:number} {
-  const scale=Math.min(1,640/Math.max(width,height));
+export function handBitmapSize(width:number,height:number,maxEdge=640):{width:number;height:number} {
+  const bound=Math.max(320,Math.min(640,maxEdge));
+  const scale=Math.min(1,bound/Math.max(width,height));
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }
-export function captureHandBitmap(video:HTMLVideoElement,timeoutMs=5000):Promise<ImageBitmap> {
+export function captureHandBitmap(video:HTMLVideoElement,timeoutMs=5000,maxEdge=640):Promise<ImageBitmap> {
   return new Promise((resolve,reject)=>{
     let expired=false;
     const timer=setTimeout(()=>{expired=true;reject(new Error('Camera bitmap capture timed out'));},timeoutMs);
-    const {width,height}=handBitmapSize(video.videoWidth,video.videoHeight);
+    const {width,height}=handBitmapSize(video.videoWidth,video.videoHeight,maxEdge);
     let capture:Promise<ImageBitmap>;
     try {
       capture=width===video.videoWidth && height===video.videoHeight

@@ -4,6 +4,7 @@ import type { HandReading } from './handWorkerProtocol.ts';
 export type HandSide = 'Left' | 'Right';
 const SIDES = ['Left', 'Right'] as const;
 const MEMORY_MS = 300;
+export const MAX_CONTINUOUS_HAND_FRAME_MS = 260;
 const PALM_INDICES = [0, 5, 9, 13, 17] as const;
 
 export interface PalmCenter { x: number; y: number; z: number; scale: number }
@@ -98,7 +99,7 @@ export class HandIdentityTracker {
       const distance = distanceTo(candidate, side);
       const age = prior ? now - prior.at : Infinity;
       const continuous = !!prior && prior.frame === frame - 1 &&
-        age <= 180 && distance !== undefined && distance < 0.23 && !ambiguous;
+        age <= MAX_CONTINUOUS_HAND_FRAME_MS && distance !== undefined && distance < 0.23 && !ambiguous;
       const dt = Math.max(0.025, age / 1000);
       const clamp = (v: number) => Math.max(-2.5, Math.min(2.5, v));
       const vx = continuous && prior ? clamp((candidate.palm.x - prior.palm.x) / dt) : 0;

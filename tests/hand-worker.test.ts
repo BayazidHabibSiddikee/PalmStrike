@@ -71,3 +71,22 @@ test('capture timeout releases a bitmap that arrives late',async()=>{
    else Reflect.deleteProperty(globalThis,'createImageBitmap');
  }
 });
+
+test('capture quality reduces quickly on slow frames and recovers only after a stable fast run',async()=>{
+ const {HandCaptureBudget}=await import('../src/input/handCaptureBudget.ts');
+ const {handBitmapSize}=await import('../src/input/handWorkerClient.ts');
+ const b=new HandCaptureBudget();expect(b.maxEdge).toBe(640);
+ b.observe(260);expect(b.maxEdge).toBe(640);
+ b.observe(270);expect(b.maxEdge).toBe(480);
+ expect(handBitmapSize(1280,720,b.maxEdge)).toEqual({width:480,height:270});
+ b.observe(401);expect(b.maxEdge).toBe(320);
+ b.observe(600);expect(b.maxEdge).toBe(320);
+ for(let i=0;i<44;i++)b.observe(90);
+ expect(b.maxEdge).toBe(320);
+ b.observe(150);for(let i=0;i<44;i++)b.observe(90);
+ expect(b.maxEdge).toBe(320);
+ b.observe(90);expect(b.maxEdge).toBe(480);
+ for(let i=0;i<45;i++)b.observe(90);
+ expect(b.maxEdge).toBe(640);
+ b.observe(1000);b.reset();expect(b.maxEdge).toBe(640);
+});

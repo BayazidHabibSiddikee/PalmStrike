@@ -61,7 +61,7 @@ test('occluded hand is never emitted; quick return retains identity but cannot i
 test('new, reset, stale and malformed observations cannot create continuous tracks', () => {
   const tracker = new HandIdentityTracker();
   expect(tracker.update(reading([{x:0.3,label:'Right'}]),1000)[0].continuous).toBeFalse();
-  expect(tracker.update(reading([{x:0.3,label:'Right'}]),1250)[0].continuous).toBeFalse();
+  expect(tracker.update(reading([{x:0.3,label:'Right'}]),1280)[0].continuous).toBeFalse();
   tracker.reset();
   expect(tracker.update(reading([{x:0.3,label:'Left'}]),1300)[0].side).toBe('Right');
   const malformed=reading([{x:NaN,label:'Right'}]);

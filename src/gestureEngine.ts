@@ -35,7 +35,8 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
 import { CAMERA_FRAME_MAX_AGE_MS, HAND_CAMERA_CONSTRAINTS } from './input/cameraCapture.ts';
-import { HandIdentityTracker, palmCenter } from './input/handIdentity.ts';
+import { HandIdentityTracker, palmCenter, MAX_CONTINUOUS_HAND_FRAME_MS } from './input/handIdentity.ts';
+import { HandCaptureBudget } from './input/handCaptureBudget.ts';
 import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
 import { HandWorkerClient, canUseHandWorker, captureHandBitmap } from './input/handWorkerClient.ts';
 import type { HandReading } from './input/handWorkerProtocol.ts';
@@ -64,6 +65,7 @@ export class GestureEngine {
   private disposed = false;
 
   private readonly handIdentity = new HandIdentityTracker();
+  private readonly captureBudget = new HandCaptureBudget();
   private prevHands = new Map<'Left' | 'Right', HandHistory>();
   private displayLandmarks = new Map<'Left' | 'Right', NormalizedLandmark[]>();
   private lastDisplayFrameMs = 0;
@@ -180,6 +182,7 @@ export class GestureEngine {
     }
 
     const gen = ++this.startGeneration;
+    this.captureBudget.reset();
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
     try {
       const stream = providedStream ?? await navigator.mediaDevices.getUserMedia({
@@ -488,11 +491,16 @@ export class GestureEngine {
     const current = () => gen === this.startGeneration && this.handWorker === worker &&
       this.workerFrame === ticket && this.status === 'active';
     try {
-      const bitmap = await captureHandBitmap(this.video);
+      const bitmap = await captureHandBitmap(this.video, 5000, this.captureBudget.maxEdge);
       if (!current()) { bitmap.close(); return; }
-      if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) { bitmap.close(); return; }
+      if (performance.now() - now > CAMERA_FRAME_MAX_AGE_MS) {
+        this.captureBudget.observe(performance.now() - now); bitmap.close(); return;
+      }
       const result = await worker.detect(bitmap, now);
-      if (current()) this.applyReading(result, now);
+      if (current()) {
+        this.captureBudget.observe(performance.now() - now);
+        this.applyReading(result, now);
+      }
     } catch (error) {
       if (current()) {
         console.warn('Hand worker recovering:', error instanceof Error ? error.message : 'capture failed');
@@ -566,7 +574,7 @@ export class GestureEngine {
       let smoothedScale = rawScale;
       let smoothX = cx;
       let smoothY = cy;
-      if (prev && now - prev.time <= 180) {
+      if (prev && now - prev.time <= MAX_CONTINUOUS_HAND_FRAME_MS) {
         const dt = Math.max(0.025, (now - prev.time) / 1000);
         const moveBlend = 1 - Math.exp(-dt * 18);
         smoothX = prev.x + (cx - prev.x) * moveBlend;

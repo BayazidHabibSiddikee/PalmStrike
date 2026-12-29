@@ -299,3 +299,35 @@ test('camera requests full-frame 640 by 480 ideals and never microphone input', 
   expect(source).toContain('video: HAND_CAMERA_CONSTRAINTS,\n          audio: false');
   expect(gesture).toContain('video: HAND_CAMERA_CONSTRAINTS,\n        audio: false');
 });
+
+test('slow worker result lowers the next capture resolution without accepting stale input',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  const requested:number[][]=[];
+  let detects=0;
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:(_video:any,options?:any)=>{
+    requested.push(options?[options.resizeWidth,options.resizeHeight]:[640,480]);
+    return Promise.resolve({close:()=>{}});
+  }});
+  HandWorkerClient.create=()=>({start:async()=>{},close:()=>{},detect:async()=>{
+    detects++;clock+=CAMERA_FRAME_MAX_AGE_MS+1;return trackedFist(0.3);
+  }}) as unknown as InstanceType<typeof HandWorkerClient>;
+  try{
+    video.videoWidth=640;video.videoHeight=480;
+    await engine.start(fakeStream().stream);const e=engine as any;
+    for(let i=0;i<3;i++){
+      video.currentTime=i+1;e.processFrame();await flush();
+      expect(engine.getSnapshot().handsDetected).toBe(0);
+      expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+    }
+    expect(detects).toBe(3);
+    expect(requested).toEqual([[640,480],[480,360],[320,240]]);
+  }finally{
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
+});
