@@ -1,4 +1,4 @@
-import { STATIC_BETA } from './game/releaseProfile.ts';
+import { STATIC_BETA, ANONYMOUS_BETA } from './game/releaseProfile.ts';
 import { loadPublicHumanCast } from './game/publicHumanEntry.ts';
 import { chooseRandomFightArena } from './game/randomArena.ts';
 import * as THREE from 'three';
@@ -600,6 +600,17 @@ class PalmStrikeScript extends xb.Script {
 
     // Game Shell HUD
     this.hud = new GameHUD({
+      onFindOpponent: () => {
+        if (!ANONYMOUS_BETA || this.practiceRoomBusy()) return;
+        this.sound.unlock();
+        this.requestCameraThen(() => {
+          this.authClient.connectAndJoin({action:'random',mode:'1v1',gamePack:'hand_combat',name:'Fighter',styleId:this.styleId});
+        }, true);
+      },
+      onCancelMatchmaking: () => {
+        this.leaveServerRoom();
+        this.returnToTitle();
+      },
       onStartDuel: (id) => {
         this.sound.unlock();
         this.mode = 'solo';
@@ -1184,7 +1195,23 @@ class PalmStrikeScript extends xb.Script {
             // Consume it through the normal provider/hub NOW; otherwise a
             // slow draw can expire its snapshot before the next game update,
             // leaving visible fist recognition with no punch or Chi gain.
-            // Online/server-authoritative input keeps its existing tick path.
+            // Anonymous duels also transmit fresh action edges immediately, rather
+            // than expiring them behind a slow draw. The server still validates
+            // countdown, hit, Chi, position, and round identity.
+            if(isEdge&&this.mode==='server_arena'&&this.phase===GamePhase.PLAYING&&this.webcamProvider&&
+               !document.hidden&&!this.orientationInputBlocked()){
+              const srv=this.authClient.getSnapshot();
+              if(srv.anonymous&&srv.connected&&srv.phase==='fighting'&&srv.roundCountdown<=0&&
+                 srv.roundTransitionTimer<=0&&srv.selfTeam!=='spectator'){
+                const input=this.inputHub.poll(0,performance.now());
+                for(const ev of input.actions){
+                  if(!ev.pressed||ev.sourceKind!=='webcam'||ev.action===MoveType.NONE||ev.action===MoveType.BLOCK||ev.action===MoveType.STRONG_GUARD)continue;
+                  this.authClient.sendInput({moveX:input.moveX,moveZ:input.moveZ,action:ev.action,pressed:true,
+                    blocking:input.guardHeld,strongGuard:input.strongGuardHeld});
+                  this.sound.playWhoosh(ev.action===MoveType.HEAVY_STRIKE?.72:1,0);
+                }
+              }
+            }
             if(isEdge&&this.webcamProvider&&!this.manualPractice&&!document.hidden&&
                !this.orientationInputBlocked()&&this.localRoundCountdown<=0&&
                (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&
@@ -2029,7 +2056,7 @@ class PalmStrikeScript extends xb.Script {
       this.pendingCameraAction = null;
       this.webcamProvider?.clear();
       resume();
-    } else this.requestCameraThen(resume, offline);
+    } else this.requestCameraThen(resume, offline || this.authClient.getSnapshot().anonymous===true);
   }
 
   private releaseNetworkInput(): void {
@@ -3612,7 +3639,12 @@ class PalmStrikeScript extends xb.Script {
     if(this.mode==='server_arena'&&(!srv.connected||srv.phase==='lobby')){
       this.resetServerRoomPresentation();
       this.pushHud();
-      this.hud.openServerLobby();
+      if (srv.anonymous) {
+        this.authClient.disconnect();
+        this.cancelCamera();
+        this.triggerCallout('OPPONENT LEFT · FIND ANOTHER');
+        this.pushHud();
+      } else if (!STATIC_BETA) this.hud.openServerLobby();
       return;
     }
     this.gamePack = srv.gamePack;
@@ -4013,7 +4045,7 @@ class PalmStrikeScript extends xb.Script {
     this.manualPractice = false;
     this.practiceInput.clear();
     if (this.net?.bout.id && this.net.bout.phase !== 'ended') this.cancelPeerBout(true);
-    if (this.mode === 'server_arena') {
+    if (this.mode === 'server_arena' || this.authClient.getSnapshot().anonymous) {
       this.leaveServerRoom();
     }
     this.phase = GamePhase.TITLE;

@@ -1,4 +1,4 @@
-import { STATIC_BETA } from './game/releaseProfile.ts';
+import { STATIC_BETA, ANONYMOUS_BETA } from './game/releaseProfile.ts';
 import { FIGHT_VIEWPOINTS, fightViewpointLabel, nextFightViewpoint, normalizeFightViewpoint, type FightViewpoint } from './game/fightViewpoint.ts';
 import { cameraReadinessMessage, cameraStartupHelp } from './input/cameraStartup.ts';
 import type { PracticeControl } from './input/localPractice.ts';
@@ -45,6 +45,8 @@ export interface VoiceChatUiState {
 }
 
 export interface HudCallbacks {
+  onFindOpponent: () => void;
+  onCancelMatchmaking: () => void;
   onStartDuel: (arenaId: ArenaId) => void;
   onStartArcade: () => void;
   onStartTraining: () => void;
@@ -444,6 +446,7 @@ export class GameHUD {
   private calAmbValEl!: HTMLSpanElement;
   private settingsOpen = false;
   private staticEntryPractice = false;
+  private staticEntryOnline = false;
   private calWizardPhase: CalWizardPhase = 'idle';
   private calWizardStartMs = 0;
   private calFistSamples: number[] = [];
@@ -495,6 +498,7 @@ export class GameHUD {
               <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
               <span id="ps-enter-label">Enter Arena</span>
             </button>
+            ${ANONYMOUS_BETA ? '<button class="ps-btn-primary" id="ps-find-opponent" type="button">Find Opponent</button>' : ''}
             ${STATIC_BETA ? '<button class="ps-btn-secondary" id="ps-camera-practice" type="button">Practice</button><button class="ps-btn-secondary" id="ps-open-tutorial" type="button">How to play</button><button class="ps-btn-secondary" id="ps-open-settings" type="button">Settings</button>' : '<button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>'}
           </div>
 
@@ -502,14 +506,14 @@ export class GameHUD {
             <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
             ${STATIC_BETA ? '<div id="ps-title-preview"></div><p id="ps-camera-help">Show your hands in good light. Your camera stays on this device.</p><button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>' : ''}
           </div>
-          ${STATIC_BETA ? '<p class="ps-simple-mode">Solo beta · Random arena</p>' : ''}
+          ${ANONYMOUS_BETA ? '<p id="ps-matchmaking-status" role="status" aria-live="polite" class="ps-simple-mode"></p><button class="ps-btn-secondary" id="ps-cancel-matchmaking" type="button" hidden>Cancel search</button>' : STATIC_BETA ? '<p class="ps-simple-mode">Solo beta · Random arena</p>' : ''}
           <p class="ps-landscape-hint">Phone players: turn your phone sideways for combat.</p>
-          <p class="ps-camera-note"><span class="ps-status-dot"></span> ${STATIC_BETA ? 'Camera-controlled solo beta. Your camera is processed on your device. Cloud multiplayer is paused pending hosting-plan verification.' : 'Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.'}</p>
+          <p class="ps-camera-note"><span class="ps-status-dot"></span> ${ANONYMOUS_BETA ? 'Random opponents. No account, no microphone, and your camera stays on this device.' : STATIC_BETA ? 'Camera-controlled solo beta. Your camera is processed on your device. Cloud multiplayer is paused pending hosting-plan verification.' : 'Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.'}</p>
 
           <div class="ps-title-features" aria-label="Game features">
             <span>WEBCAM GESTURES</span>
             <span>ADAPTIVE AI</span>
-            <span>${STATIC_BETA ? 'SOLO CAMERA BETA' : 'ONLINE ROOMS'}</span>
+            <span>${ANONYMOUS_BETA ? 'ANONYMOUS DUELS' : STATIC_BETA ? 'SOLO CAMERA BETA' : 'ONLINE ROOMS'}</span>
           </div>
         </section>
 
@@ -656,8 +660,10 @@ export class GameHUD {
       this.packCards.set(pId, card);
     }
 
+    this.titleEl.querySelector('#ps-find-opponent')?.addEventListener('click', () => { this.staticEntryOnline=true; this.staticEntryPractice=false; this.callbacks.onFindOpponent(); });
+    this.titleEl.querySelector('#ps-cancel-matchmaking')?.addEventListener('click', () => this.callbacks.onCancelMatchmaking());
     this.titleEl.querySelector('#ps-start-duel')!.addEventListener('click', () => {
-      if (STATIC_BETA) { this.switchTitleTab(null); this.staticEntryPractice = false; }
+      if (STATIC_BETA) { this.switchTitleTab(null); this.staticEntryPractice = false; this.staticEntryOnline=false; }
       this.callbacks.onStartDuel(this.currentSelectedArena());
     });
     this.titleEl.querySelector('#ps-open-roster')?.addEventListener('click', () => {
@@ -689,7 +695,7 @@ export class GameHUD {
     });
     this.titleEl.querySelector('#ps-start-practice')!.addEventListener('click', () => this.callbacks.onStartManualPractice());
     this.titleEl.querySelector('#ps-camera-practice')?.addEventListener('click', () => {
-      this.staticEntryPractice = true;
+      this.staticEntryPractice = true; this.staticEntryOnline=false;
       this.callbacks.onStartTraining();
     });
     this.titleEl.querySelector('#ps-start-training')!.addEventListener('click', () => {
@@ -700,7 +706,8 @@ export class GameHUD {
     });
     this.titleCamBtn.addEventListener('click', () => {
       if (STATIC_BETA && this.lastSnapCache && !['loading', 'active'].includes(this.lastSnapCache.cameraStatus)) {
-        if (this.staticEntryPractice) this.callbacks.onStartTraining();
+        if (this.staticEntryOnline) this.callbacks.onFindOpponent();
+        else if (this.staticEntryPractice) this.callbacks.onStartTraining();
         else this.callbacks.onStartDuel(this.currentSelectedArena());
       } else this.callbacks.onToggleCamera();
     });
@@ -2279,14 +2286,24 @@ export class GameHUD {
       const play = this.titleEl.querySelector<HTMLButtonElement>('#ps-start-duel')!;
       const label = this.titleEl.querySelector<HTMLElement>('#ps-enter-label')!;
       const waiting = snap.cameraWaiting && (camActive || snap.cameraStatus === 'loading');
-      play.disabled = waiting;
+      const searching = ANONYMOUS_BETA && snap.serverRoom?.anonymous && ['connecting','connected'].includes(snap.serverRoom.status) && snap.serverRoom.phase==='lobby';
+      play.disabled = waiting || !!searching;
       const practice = this.titleEl.querySelector<HTMLButtonElement>('#ps-camera-practice')!;
-      practice.disabled = waiting;
+      practice.disabled = waiting || !!searching;
+      if(ANONYMOUS_BETA){
+        const find = this.titleEl.querySelector<HTMLButtonElement>('#ps-find-opponent')!;
+        find.disabled = waiting || !!searching;
+        const cancel = this.titleEl.querySelector<HTMLButtonElement>('#ps-cancel-matchmaking')!;
+        cancel.hidden = !searching && !(waiting && this.staticEntryOnline);
+        const status = this.titleEl.querySelector<HTMLElement>('#ps-matchmaking-status')!;
+        find.textContent = waiting && this.staticEntryOnline ? 'Preparing…' : 'Find Opponent';
+        status.textContent = searching ? 'Finding an anonymous opponent…' : snap.serverRoom?.anonymous && snap.serverRoom.error ? snap.serverRoom.error : '';
+      }
       practice.textContent = waiting && this.staticEntryPractice ? 'Preparing…' : 'Practice';
       label.textContent = waiting ? (camActive ? 'Preparing match…' : 'Starting camera…') : 'Enter Arena';
       if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
       if (waiting && snap.publicFighterStatus === 'loading') label.textContent = 'Loading fighters…';
-      if (waiting && this.staticEntryPractice) label.textContent = 'Enter Arena';
+      if (waiting && (this.staticEntryPractice || this.staticEntryOnline)) label.textContent = 'Enter Arena';
       if (snap.publicFighterStatus === 'failed') {
         if (this.staticEntryPractice) practice.textContent = 'Retry Practice';
         else label.textContent = 'Retry Enter Arena';
@@ -2508,7 +2525,7 @@ export class GameHUD {
       const packBadge = GAME_PACKS[srv.gamePack]?.badge ?? 'ARENA';
       this.modePillEl.classList.remove('hidden');
       this.modePillEl.classList.add('online');
-      this.modePillEl.textContent = srv.mode === '1v1'
+      this.modePillEl.textContent = srv.anonymous ? `DUEL · ROUND ${srv.roundNumber}` : srv.mode === '1v1'
         ? `DUEL · ROUND ${srv.roundNumber} · ${packBadge} · ${srv.roomCode} · ${srv.rttMs || '--'}ms`
         : `${srv.mode.toUpperCase()} · ${packBadge} · ${srv.roomCode} · ${srv.rttMs || '--'}ms`;
     } else if (snap.mode === 'arcade') {
@@ -3005,6 +3022,9 @@ export class GameHUD {
         if (isServer) this.callbacks.onServerLeaveRoom();
         this.callbacks.onReturnTitle();
       });
+    } else if (isServer && srv?.anonymous) {
+      addBtn('Find another opponent', true, () => { this.callbacks.onReturnTitle(); this.callbacks.onFindOpponent(); });
+      addBtn('Exit to menu', false, () => this.callbacks.onReturnTitle());
     } else if (isServer && srv) {
       if (srv.selfId === srv.hostId) {
         if (srv.fighters.length >= 2) addBtn('Play Again', true, () => this.callbacks.onServerStartMatch());

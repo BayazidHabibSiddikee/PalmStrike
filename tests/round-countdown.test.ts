@@ -64,7 +64,7 @@ test('actual game snapshot handler clears effects and snaps spawns only at new r
   const text=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
   const start=text.indexOf('  private resetServerRoomPresentation('),end=text.indexOf('  private handleServerEvents(',start);
   const js=new Bun.Transpiler({loader:'ts'}).transformSync('class GameFixture { '+text.slice(start,end)+' }');
-  const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI','chiAuraRatio',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100,chiAuraRatio);
+  const Fixture=new Function('GamePhase','GAME_PACKS','MAX_CHI','chiAuraRatio','STATIC_BETA',js+'; return GameFixture;')(GamePhase,GAME_PACKS,100,chiAuraRatio,false);
   const rig=()=>({root:{position:new THREE.Vector3(),rotation:{y:0},visible:false},setMoveState:()=>{},setChiAura:()=>{}});
   let clears=0,inputs=0,popups=0,lobbyOpens=0,cameraResets=0;
   const loaded:string[]=[];

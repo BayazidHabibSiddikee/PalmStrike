@@ -296,3 +296,20 @@ test('actual RoomHub input lease expires on wall clock even when simulation tick
   expect(a.blocking).toBe(true);expect(a.inputX).toBe(-1);expect(a.x).not.toBe(pos[0]);
  }finally{x.close();}
 });
+
+test('anonymous queue atomically pairs two reservations, expires stale rooms, never publishes identities',async()=>{
+  const x=harness();
+  try{
+    const claim=async()=>{const q=new Request('https://internal/_directory/anonymous-claim',{method:'POST'});const r=await x.directory.directoryFetch(q,new URL(q.url));return (await r.json()).code;};
+    const results=await Promise.all([claim(),claim(),claim(),claim()]);
+    expect(results[0]).toBe(results[1]);expect(results[2]).toBe(results[3]);expect(results[0]).not.toBe(results[2]);
+    const stale=await claim();x.advance(41000);expect(await claim()).not.toBe(stale);
+    const a=x.hub('ANON01');a.h.room.anonymous=true;a.h.room.mode='1v1';
+    await a.h.updateDirectory();expect(x.requests.length).toBe(0);
+    await a.h.recordMatch(a.h.room);expect(x.requests.length).toBe(0);
+    expect(x.serializeRoom(a.h.room).anonymous).toBe(true);
+    await a.h.handleMessage(a.p1,JSON.stringify({type:'start_match'}));expect(a.h.room.phase).toBe('lobby');
+    await a.h.handleMessage(a.p1,JSON.stringify({type:'start_match'}),true);expect(a.h.room.phase).toBe('fighting');
+    const snapshot=JSON.parse(a.messages.at(-1)!);expect(snapshot.anonymous).toBe(true);expect(snapshot.voiceLifecycleVersion).toBe(0);expect(snapshot.roundCountdown).toBe(3);
+  }finally{x.close();}
+});

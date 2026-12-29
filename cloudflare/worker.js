@@ -346,6 +346,7 @@ function roomSummary(room) {
 }
 function serializeRoom(room) {
   return {
+    anonymous:room.anonymous===true,
     code: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -401,13 +402,14 @@ function broadcastRoom(room) {
   for (const conn of room.clients.values()) if (conn.spectator) spectators++;
   const payload = JSON.stringify({
     type: "room_state",
+    anonymous:room.anonymous===true,
     roomCode: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
     arenaId: room.arenaId,
     phase: room.phase,
     matchId: room.matchId,
-    voiceLifecycleVersion: 2,
+    voiceLifecycleVersion: room.anonymous?0:2,
     hostId: room.hostId,
     roundTimer: Number(room.roundTimer.toFixed(1)),
     roundNumber: room.roundNumber,
@@ -787,6 +789,7 @@ export class RoomHub extends DurableObject {
     this.lastDirectoryAttemptAt = -Infinity;
     this.directoryTail = Promise.resolve();
     this.ready = ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS anonymous_wait (id TEXT PRIMARY KEY, code TEXT NOT NULL, expires INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_state (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS room_directory (code TEXT PRIMARY KEY, mode TEXT NOT NULL, game_pack TEXT NOT NULL, players INTEGER NOT NULL, max_players INTEGER NOT NULL, spectators INTEGER NOT NULL, phase TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS ps_match_history (match_id TEXT PRIMARY KEY, room_code TEXT NOT NULL, mode TEXT NOT NULL, game_pack TEXT NOT NULL, winner_team TEXT NOT NULL, duration_seconds INTEGER NOT NULL, ended_at INTEGER NOT NULL)");
@@ -845,7 +848,7 @@ export class RoomHub extends DurableObject {
       if(this.tickTimer!==null)clearInterval(this.tickTimer);
       this.tickTimer=null;
       await this.persistRoom();
-      await this.removeFromDirectory(room.code);
+      if(!room.anonymous)await this.removeFromDirectory(room.code);
       return;
     }
     if(!live.has(room.hostId)){
@@ -890,7 +893,7 @@ export class RoomHub extends DurableObject {
     const playerId = safePlayerId(url.searchParams.get("playerId"));
     const spectate = url.searchParams.get("spectate") === "1";
 
-    if (action !== "create" && action !== "join") {
+    if (action !== "create" && action !== "join" && action!=="anonymous") {
       return json({ error: "Invalid room action." }, 400);
     }
     if (!/^[A-Z0-9]{6}$/.test(requestedCode)) {
@@ -898,7 +901,12 @@ export class RoomHub extends DurableObject {
     }
 
     const code = requestedCode;
-    if (action === "create") {
+    const anonymous=action==='anonymous';
+    if(anonymous){
+      if(!this.room){this.room=makeRoom(code,'1v1','hand_combat','');this.room.anonymous=true;}
+      else if(!this.room.anonymous||this.room.phase!=='lobby'||this.room.clients.size>=2)return json({error:'Match unavailable. Try again.'},409);
+    } else if(this.room?.anonymous)return json({error:'Room not found.'},404);
+    else if (action === "create") {
       if (this.room && this.room.clients.size > 0) {
         return json({ error: "Room code collision. Please create the room again." }, 409);
       }
@@ -914,8 +922,8 @@ export class RoomHub extends DurableObject {
       id: "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
       ws: server,
       spectator: false,
-      playerId,
-      name,
+      playerId:anonymous?crypto.randomUUID():playerId,
+      name:anonymous?'Anonymous Fighter':name,
       styleId,
       messageWindowStartedAt: Date.now(),
       messageCount: 0,
@@ -925,7 +933,7 @@ export class RoomHub extends DurableObject {
     };
     const room = this.room;
     const full = room.fighters.size >= maxFighters(room.mode);
-    conn.spectator = spectate || full || room.phase !== "lobby";
+    conn.spectator = (!anonymous&&spectate) || full || room.phase !== "lobby";
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(serializeRoomClient(conn));
     room.clients.set(conn.id, conn);
@@ -947,6 +955,9 @@ export class RoomHub extends DurableObject {
       voiceToken: conn.voiceToken,
     }));
     broadcastRoom(room);
+    if(anonymous&&room.fighters.size===2){
+      await this.handleMessage(room.clients.get(room.hostId),JSON.stringify({type:'start_match',matchId:room.matchId}),true);
+    }
     await this.persistRoom();
     await this.updateDirectory();
     return new Response(null, { status: 101, webSocket: client });
@@ -1005,6 +1016,7 @@ export class RoomHub extends DurableObject {
   }
 
   async voiceFetch(request, url) {
+    if(this.room?.anonymous)return json({error:'Voice is disabled in anonymous matches.'},403);
     if (request.method !== "POST") return json({ error: "Voice operations require POST." }, 405);
     let body;
     try { body=await request.json(); } catch { return json({error:"Invalid voice request."},400); }
@@ -1242,6 +1254,20 @@ export class RoomHub extends DurableObject {
   }
 
   async directoryFetch(request, url) {
+    if(url.pathname==='/_directory/anonymous-claim'&&request.method==='POST'){
+      // SQLite transaction: exactly two allocations per random room. No IP or nickname retained.
+      const code=this.ctx.storage.transactionSync(()=>{
+        const now=Date.now();
+        const waiting=this.ctx.storage.sql.exec("SELECT code, expires FROM anonymous_wait WHERE id = ?",'pair').toArray()[0];
+        if(waiting&&waiting.expires>now){
+          this.ctx.storage.sql.exec("DELETE FROM anonymous_wait WHERE id = ?",'pair');return waiting.code;
+        }
+        const created=makeCode();
+        this.ctx.storage.sql.exec("INSERT INTO anonymous_wait (id,code,expires) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET code=excluded.code,expires=excluded.expires",'pair',created,now+40000);
+        return created;
+      });
+      return json({code});
+    }
     if (url.pathname === "/_directory/list" && request.method === "GET") {
       this.ctx.storage.sql.exec("DELETE FROM room_directory WHERE updated_at < ?", Date.now() - 2 * 60 * 60 * 1000);
       const rows = this.ctx.storage.sql.exec("SELECT code, mode, game_pack AS gamePack, players, max_players AS maxPlayers, spectators, phase FROM room_directory ORDER BY updated_at DESC LIMIT 100").toArray();
@@ -1329,7 +1355,7 @@ export class RoomHub extends DurableObject {
   }
 
   async updateDirectory(heartbeatOnly = false) {
-    if (!this.room) return;
+    if (!this.room || this.room.anonymous) return;
     const now = Date.now();
     if (heartbeatOnly && now >= this.lastDirectoryAttemptAt &&
         now - this.lastDirectoryAttemptAt < DIRECTORY_HEARTBEAT_MS) return;
@@ -1389,7 +1415,7 @@ export class RoomHub extends DurableObject {
       if(this.tickTimer!==null)clearInterval(this.tickTimer);
       this.tickTimer=null;
       await this.persistRoom();
-      await Promise.all([this.removeFromDirectory(room.code),this.discardVoiceSessions(conn)]);
+      await Promise.all([room.anonymous?Promise.resolve():this.removeFromDirectory(room.code),this.discardVoiceSessions(conn)]);
       return;
     }
     if(room.hostId===conn.id){
@@ -1407,7 +1433,7 @@ export class RoomHub extends DurableObject {
     await Promise.all([this.room===room?this.updateDirectory():Promise.resolve(),this.discardVoiceSessions(conn),voiceCleanup]);
   }
 
-  async handleMessage(conn, raw) {
+  async handleMessage(conn, raw, automatic=false) {
     if (raw.length > 16 * 1024) {
       try { conn.ws.close(1009, "Message too large"); } catch { /* ignored */ }
       await this.detachClient(conn);
@@ -1433,7 +1459,7 @@ export class RoomHub extends DurableObject {
     const room = this.room;
     if (!room || !room.clients.has(conn.id)) return;
 
-    if (msg.type === "room_config" && conn.id === room.hostId && room.phase === "lobby") {
+    if (msg.type === "room_config" && !room.anonymous && conn.id === room.hostId && room.phase === "lobby") {
       if (validMode(msg.mode)) {
         if(msg.mode==="1v1"&&room.fighters.size>2){
           conn.ws.send(JSON.stringify({type:"error",message:"A duel supports two fighters. Ask extra fighters to leave first."}));return;
@@ -1460,7 +1486,7 @@ export class RoomHub extends DurableObject {
       }
       return;
     }
-    if(msg.type==="reopen_lobby"&&conn.id===room.hostId&&room.phase==="ended"&&
+    if(msg.type==="reopen_lobby"&&!room.anonymous&&conn.id===room.hostId&&room.phase==="ended"&&
         (msg.matchId===undefined||msg.matchId===room.matchId)){
       if(this.finishingMatch===room){
         conn.ws.send(JSON.stringify({type:"error",message:"Finishing previous match. Please retry in a moment."}));
@@ -1472,7 +1498,7 @@ export class RoomHub extends DurableObject {
       await this.updateDirectory();
       return;
     }
-    if (msg.type === "start_match" && conn.id === room.hostId && (room.phase === "lobby" || room.phase === "ended") &&
+    if (msg.type === "start_match" && (!room.anonymous||automatic) && conn.id === room.hostId && (room.phase === "lobby" || room.phase === "ended") &&
         (msg.matchId === undefined || msg.matchId === room.matchId)) {
       if (this.finishingMatch === room) {
         conn.ws.send(JSON.stringify({type:"error",message:"Finishing previous match. Please retry in a moment."}));
@@ -1564,6 +1590,7 @@ export class RoomHub extends DurableObject {
   }
 
   async recordMatch(room) {
+    if(room.anonymous)return true; // no persistent leaderboard identity
     const fighters = Array.from(room.fighters.values());
     if (fighters.length < 2) return false;
     let winnerTeam = "draw";
@@ -1665,6 +1692,12 @@ function addCors(request, response) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Isolated public anonymous beta: only the required arena endpoint is exposed.
+    if(env.ANONYMOUS_ONLY==='1'&&url.pathname!=='/ws/arena'){
+      if(url.pathname==='/api/health')return json({ok:true,anonymous:true});
+      if(url.pathname.startsWith('/api/')||url.pathname.startsWith('/ws/'))return json({error:'Not found'},404);
+      return env.ASSETS?env.ASSETS.fetch(request):json({error:'Not found'},404);
+    }
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -1717,8 +1750,18 @@ export default {
     }
     if (url.pathname === "/ws/arena" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       let action = url.searchParams.get("action");
+      if(env.ANONYMOUS_ONLY==='1'&&action!=='random')return json({error:'Only random matchmaking is available.'},404);
       let code = "";
-      if (action === "create") {
+      if(action==='random'){
+        if(request.headers.get('Origin')!==url.origin)return json({error:'Same-origin match request required.'},403);
+        const directory=env.ROOMS.getByName('__anonymous_queue__');
+        const result=await directory.fetch(new Request('https://internal/_directory/anonymous-claim',{method:'POST'}));
+        if(!result.ok)return json({error:'Queue unavailable. Try again.'},503);
+        code=(await result.json()).code;
+        if(!/^[A-Z0-9]{6}$/.test(code))return json({error:'Queue unavailable.'},503);
+        url.searchParams.set('action','anonymous');
+        url.searchParams.delete('name');url.searchParams.delete('playerId');url.searchParams.delete('spectate');
+      } else if (action === "create") {
         code = makeCode();
       } else if (action === "join") {
         code = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);

@@ -31,15 +31,16 @@ const rehearsalCredits=(entries,originals,staticBeta=false)=>renderCredits([
   ...(staticBeta?preferredStaticEntries(entries).map(({entry})=>entry):[]),
 ]).replace('</main>', staticBeta?'<p>The two preferred VRoid Hub fighters retain their original embedded licensing information. See the creator links above.</p></main>':originals.length?'<p>Original armored fighters Ronin Zero and Arcane Shade: PalmStrike Studio, generated from project source. No third-party character models included.</p></main>':'</main>');
 export function rehearsalAssetsPlugin({staticBeta=false}={}) {
+  const anonymous=staticBeta&&process.env.PALMSTRIKE_ANONYMOUS_BETA==='1';
   return {
     name:'palmstrike-review-free-rehearsal',
     transformIndexHtml(html) {
       // Only the separate rehearsal removes external ad/font requests.
-      if(staticBeta)html=html.replace('challenge friends online, and master five combat arenas.', 'train against local opponents and explore five combat arenas.').replace('gesture combat, online rooms, and adaptive local opponents.', 'gesture combat and adaptive local opponents. Multiplayer is paused in this solo beta.');
+      if(staticBeta&&!anonymous)html=html.replace('challenge friends online, and master five combat arenas.', 'train against local opponents and explore five combat arenas.').replace('gesture combat, online rooms, and adaptive local opponents.', 'gesture combat and adaptive local opponents. Multiplayer is paused in this solo beta.');
       return html.replace(/\s*<meta name="google-adsense-account"[^>]*>/g,'')
         .replace(/\s*<script[^>]*src="https:\/\/pagead2\.googlesyndication\.com[^"]*"[^>]*><\/script>/g,'')
         .replace(/\s*<link[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>/g,'')
-        .replace('<title>PalmStrike – The Gesture Arena</title>',staticBeta?`<title>PalmStrike | Solo Camera Beta</title><meta name="robots" content="noindex, nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'">`:'<title>PalmStrike Private Device Test</title>');
+        .replace('<title>PalmStrike – The Gesture Arena</title>',staticBeta?`<title>PalmStrike | ${anonymous?'Anonymous Duel Beta':'Solo Camera Beta'}</title><meta name="robots" content="noindex, nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; media-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'">`:'<title>PalmStrike Private Device Test</title>');
     },
     buildStart() {
       const audit = auditAssets(root,manifest.assets);
@@ -65,7 +66,7 @@ export function rehearsalAssetsPlugin({staticBeta=false}={}) {
       }
       this.emitFile({type:'asset',fileName:'privacy-policy.html',source:readFileSync(join(root,'public/privacy-policy.html'))});
       this.emitFile({type:'asset',fileName:'asset-credits.html',source:rehearsalCredits(manifest.assets,ORIGINAL_FIGHTERS,staticBeta)});
-      this.emitFile({type:'asset',fileName:'REHEARSAL.txt',source:staticBeta?'Solo camera beta. Only the two documented preferred source VRMs included. Other VRMs under review excluded.\n':'Local rehearsal only. Third-party VRM files under review are excluded. Not the final visual release.\n'});
+      this.emitFile({type:'asset',fileName:'REHEARSAL.txt',source:staticBeta?(anonymous?'Anonymous duel beta. Camera is local; only normalized controls are transmitted.\n':'Solo camera beta. Only the two documented preferred source VRMs included. Other VRMs under review excluded.\n'):'Local rehearsal only. Third-party VRM files under review are excluded. Not the final visual release.\n'});
     }
   };
 }

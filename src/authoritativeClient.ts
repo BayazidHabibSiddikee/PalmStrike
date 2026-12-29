@@ -55,6 +55,7 @@ export interface AuthRoomSummary {
 
 export interface AuthRoomSnapshot {
   connected: boolean;
+  anonymous?: boolean;
   status: 'idle' | 'connecting' | 'connected' | 'error' | 'disconnected';
   error: string;
   roomCode: string;
@@ -148,6 +149,7 @@ const ARENA_BASE_URL = (() => {
 export class AuthoritativeRoomClient {
   private ws: WebSocket | null = null;
   private seq = 1;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private seenEventIds = new Set<number>();
 
@@ -268,7 +270,7 @@ export class AuthoritativeRoomClient {
   }
 
   private getWsEndpoint(opts: {
-    action: 'create' | 'join';
+    action: 'create' | 'join' | 'random';
     roomCode?: string;
     mode: ServerRoomMode;
     gamePack: GamePackId;
@@ -280,16 +282,18 @@ export class AuthoritativeRoomClient {
     url.searchParams.set('action', opts.action);
     url.searchParams.set('mode', opts.mode);
     url.searchParams.set('gamePack', opts.gamePack);
-    url.searchParams.set('name', opts.name || 'Fighter');
+    if (opts.action !== 'random') {
+      url.searchParams.set('name', opts.name || 'Fighter');
+      url.searchParams.set('playerId', PLAYER_ID);
+    }
     url.searchParams.set('styleId', opts.styleId);
-    url.searchParams.set('playerId', PLAYER_ID);
     if (opts.action === 'join' && opts.roomCode) url.searchParams.set('room', opts.roomCode);
     if (opts.spectate) url.searchParams.set('spectate', '1');
     return url.toString();
   }
 
   public connectAndJoin(opts: {
-    action: 'create' | 'join';
+    action: 'create' | 'join' | 'random';
     roomCode?: string;
     mode: ServerRoomMode;
     gamePack: GamePackId;
@@ -302,6 +306,7 @@ export class AuthoritativeRoomClient {
       ...this.state,
       connected: false,
       status: 'connecting',
+      anonymous: opts.action === 'random',
       error: '',
       mode: opts.mode,
       gamePack: opts.gamePack,
@@ -312,6 +317,12 @@ export class AuthoritativeRoomClient {
     try {
       const ws = new WebSocket(this.getWsEndpoint(opts));
       this.ws = ws;
+      if(opts.action==='random') this.searchTimer=setTimeout(()=>{
+        if(this.ws!==ws || this.state.phase!=='lobby')return;
+        this.disconnect();
+        this.state={...this.state,anonymous:true,status:'error',error:'No opponent found. Try again.'};
+        this.onSnapshot(this.state);
+      },45000);
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
@@ -387,6 +398,7 @@ export class AuthoritativeRoomClient {
               roomCode: String(msg.roomCode ?? this.state.roomCode),
               matchId: typeof msg.matchId === 'string' && msg.matchId.length <= 64 ? msg.matchId : '',
               arenaId: FIGHT_ARENAS.includes(msg.arenaId as ArenaId) ? msg.arenaId as ArenaId : null,
+              anonymous: msg.anonymous === true || opts.action === 'random',
               voiceLifecycleVersion: msg.voiceLifecycleVersion===2?2:0,
               mode: (msg.mode as ServerRoomMode) ?? this.state.mode,
               gamePack: (msg.gamePack as GamePackId) ?? this.state.gamePack,
@@ -409,6 +421,7 @@ export class AuthoritativeRoomClient {
               recentEvents: fresh,
               spells: parseServerSpells(msg.spells),
             };
+            if(this.state.phase==='fighting'&&this.searchTimer!==null){clearTimeout(this.searchTimer);this.searchTimer=null;}
             this.onSnapshot(this.state);
             if (fresh.length > 0) this.onEvents?.(fresh);
           }
@@ -509,6 +522,7 @@ export class AuthoritativeRoomClient {
   }
 
   public disconnect(): void {
+    if(this.searchTimer!==null){clearTimeout(this.searchTimer);this.searchTimer=null;}
     this.stopPing();
     if (this.ws) {
       try {
@@ -523,6 +537,7 @@ export class AuthoritativeRoomClient {
       ...this.state,
       connected: false,
       status: 'idle',
+      anonymous: false,
       roomCode: '',
       matchId: '',
       arenaId: null,

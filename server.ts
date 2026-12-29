@@ -99,6 +99,8 @@ interface RoomSpell {
 }
 
 interface ArenaRoom {
+  anonymous?: boolean;
+  waitingUntil?: number;
   code: string;
   mode: RoomMode;
   gamePack: GamePackId;
@@ -273,6 +275,7 @@ function broadcastRoom(room: ArenaRoom): void {
   }
   const payload = JSON.stringify({
     type: 'room_state',
+    anonymous: room.anonymous === true,
     roomCode: room.code,
     mode: room.mode,
     gamePack: room.gamePack,
@@ -767,7 +770,7 @@ async function main(): Promise<void> {
   });
 
   app.get('/api/rooms', (_req, res) => {
-    const list = Array.from(rooms.values()).map((r) => {
+    const list = Array.from(rooms.values()).filter(r=>!r.anonymous).map((r) => {
       let spectators = 0;
       for (const c of r.clients.values()) {
         if (c.spectator) spectators++;
@@ -812,7 +815,8 @@ async function main(): Promise<void> {
       const next = Array.from(room.clients.values()).find(c=>!c.spectator) ?? room.clients.values().next().value;
       room.hostId = next?.id ?? '';
     }
-    if(fighterLeft&&room.phase==='fighting')returnRoomToLobby(room,'Match cancelled because a fighter left. Invite a fighter and start again.');
+    if(fighterLeft&&room.anonymous){room.waitingUntil=0;returnRoomToLobby(room,'Opponent left. Find another opponent.');}
+    else if(fighterLeft&&room.phase==='fighting')returnRoomToLobby(room,'Match cancelled because a fighter left. Invite a fighter and start again.');
     broadcastRoom(room);
   };
 
@@ -856,7 +860,9 @@ async function main(): Promise<void> {
     // Keep the legacy JSON handshake supported as well.
     const query = new URL(request.url ?? '/ws/arena', 'http://localhost').searchParams;
     const action = query.get('action');
-    if (action === 'create' || action === 'join') {
+    if (action === 'random') {
+      handleMessage({type:'random_match',styleId:query.get('styleId')});
+    } else if (action === 'create' || action === 'join') {
       handleMessage({
         type: action === 'create' ? 'create_room' : 'join_room',
         mode: query.get('mode'), gamePack: query.get('gamePack'),
@@ -871,13 +877,15 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'create_room' || msg.type === 'join_room') {
+      if (msg.type === 'create_room' || msg.type === 'join_room' || msg.type === 'random_match') {
+        if(conn.roomCode && rooms.get(conn.roomCode)?.anonymous) return;
         detachClient(conn);
-        const mode: RoomMode =
+        const anonymous=msg.type==='random_match';
+        const mode: RoomMode = anonymous ? '1v1' :
           msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale'
             ? msg.mode
             : '4v4';
-        const gamePack: GamePackId =
+        const gamePack: GamePackId = anonymous ? 'hand_combat' :
           msg.gamePack === 'hand_combat' ||
           msg.gamePack === 'sword_duel' ||
           msg.gamePack === 'wrestling_brawl' ||
@@ -887,18 +895,20 @@ async function main(): Promise<void> {
         const requestedName = typeof msg.name === 'string'
           ? msg.name.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
           : '';
-        conn.name = requestedName ? requestedName.slice(0, 18) : 'Fighter';
+        conn.name = anonymous ? 'Anonymous Fighter' : requestedName ? requestedName.slice(0, 18) : 'Fighter';
         conn.styleId =
           typeof msg.styleId === 'string' && /^[a-z0-9_-]{1,24}$/i.test(msg.styleId)
             ? msg.styleId
             : 'boxing';
 
         let room: ArenaRoom | undefined;
-        if (msg.type === 'create_room') {
+        if(anonymous)room=Array.from(rooms.values()).find(r=>r.anonymous&&r.phase==='lobby'&&r.fighters.size===1&&(r.waitingUntil??0)>Date.now());
+        if (msg.type === 'create_room' || (anonymous&&!room)) {
           let code = genRoomCode();
           while (rooms.has(code)) code = genRoomCode();
           room = {
             code,
+            anonymous, waitingUntil:Date.now()+40000,
             mode,
             gamePack,
             arenaId: roomArenaFromCode(code),
@@ -921,20 +931,21 @@ async function main(): Promise<void> {
             events: [],
           };
           rooms.set(code, room);
-        } else {
+        } else if(!anonymous) {
           const code = String(msg.roomCode ?? '')
             .toUpperCase()
             .replace(/[^A-Z0-9]/g, '')
             .slice(0, 6);
           room = rooms.get(code);
-          if (!room) {
+          if (!room || room.anonymous) {
             ws.send(JSON.stringify({ type: 'error', message: `Room ${code || '?'} not found.` }));
             return;
           }
         }
 
+        if(!room)return;
         const cap = maxFightersForMode(room.mode);
-        const asSpectator = !!msg.spectate || room.fighters.size >= cap || room.phase !== 'lobby';
+        const asSpectator = (!anonymous && !!msg.spectate) || room.fighters.size >= cap || room.phase !== 'lobby';
         conn.roomCode = room.code;
         conn.spectator = asSpectator;
         room.clients.set(conn.id, conn);
@@ -986,6 +997,15 @@ async function main(): Promise<void> {
           }),
         );
         broadcastRoom(room);
+        if(anonymous&&room.fighters.size===2){
+          const host=room.clients.get(room.hostId);
+          // Start from the same authoritative reset path, with no client readiness gesture.
+          if(host){room.phase='fighting';room.matchId=crypto.randomUUID();room.roundCountdown=3;
+            room.roundNumber=1;room.roundTimer=99;room.waitingUntil=0;
+            for(const fighter of room.fighters.values())resetFighterForFight(fighter);
+            assignSpawns(room);broadcastRoom(room);
+          }
+        }
         return;
       }
 
@@ -993,7 +1013,7 @@ async function main(): Promise<void> {
       const room = rooms.get(conn.roomCode);
       if (!room) return;
 
-      if (msg.type === 'room_config' && conn.id === room.hostId && room.phase === 'lobby') {
+      if (msg.type === 'room_config' && !room.anonymous && conn.id === room.hostId && room.phase === 'lobby') {
         if (msg.mode === '1v1' || msg.mode === '4v4' || msg.mode === 'royale') {
           if(msg.mode==='1v1'&&room.fighters.size>2){
             ws.send(JSON.stringify({type:'error',message:'A duel supports two fighters. Ask extra fighters to leave first.'}));return;
@@ -1026,14 +1046,14 @@ async function main(): Promise<void> {
         return;
       }
 
-      if (msg.type === 'reopen_lobby' && conn.id === room.hostId && room.phase === 'ended' &&
+      if (msg.type === 'reopen_lobby' && !room.anonymous && conn.id === room.hostId && room.phase === 'ended' &&
           (msg.matchId === undefined || msg.matchId === room.matchId)) {
         returnRoomToLobby(room,'Room reopened. Invite new fighters before starting.');
         broadcastRoom(room);
         return;
       }
 
-      if (msg.type === 'start_match' && conn.id === room.hostId && (room.phase === 'lobby' || room.phase === 'ended') &&
+      if (msg.type === 'start_match' && !room.anonymous && conn.id === room.hostId && (room.phase === 'lobby' || room.phase === 'ended') &&
           (msg.matchId === undefined || msg.matchId === room.matchId)) {
         if (room.fighters.size < 2) {
           ws.send(JSON.stringify({
@@ -1137,7 +1157,7 @@ async function main(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const distDir = path.join(__dirname, rehearsal ? 'dist-rehearsal' : 'dist');
+    const distDir = path.join(__dirname, process.env.PALMSTRIKE_ANONYMOUS_BETA==='1'?'dist-static-beta':rehearsal ? 'dist-rehearsal' : 'dist');
     if (rehearsal) app.use('/vrm', (_req, res) => { res.sendStatus(404); });
     app.use(
       '/assets',
