@@ -9,6 +9,8 @@ export class HandCaptureBudget {
   private fast = 0;
   get maxEdge(): number { return this.levels[this.index]; }
   reset(): void { this.index = this.slow = this.fast = 0; }
+  /** Restart a stalled pipeline at its lightest full-frame input size. */
+  reduceForRecovery(): void { this.index = this.levels.length - 1; this.slow = this.fast = 0; }
   observe(ageMs: number): void {
     if (!Number.isFinite(ageMs) || ageMs < 0) return;
     if (ageMs >= 250) {

@@ -38,7 +38,7 @@ import { CAMERA_FRAME_MAX_AGE_MS, HAND_CAMERA_CONSTRAINTS } from './input/camera
 import { HandIdentityTracker, palmCenter, MAX_CONTINUOUS_HAND_FRAME_MS } from './input/handIdentity.ts';
 import { HandCaptureBudget } from './input/handCaptureBudget.ts';
 import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
-import { HandWorkerClient, canUseHandWorker, captureHandBitmap } from './input/handWorkerClient.ts';
+import { HandWorkerClient, canUseHandWorker, captureHandBitmap, handBitmapSize } from './input/handWorkerClient.ts';
 import type { HandReading } from './input/handWorkerProtocol.ts';
 
 export class GestureEngine {
@@ -48,6 +48,9 @@ export class GestureEngine {
   private landmarker: HandLandmarker | null = null;
   private handWorker: HandWorkerClient | null = null;
   private workerFrame: object | null = null;
+  private workerRecoveryAttempted = false;
+  private mainCaptureCanvas: HTMLCanvasElement | null = null;
+  private mainCaptureCtx: CanvasRenderingContext2D | null = null;
   private stream: MediaStream | null = null;
   private status: CameraStatus = 'off';
   private pollTimer: number | null = null;
@@ -183,6 +186,7 @@ export class GestureEngine {
 
     const gen = ++this.startGeneration;
     this.captureBudget.reset();
+    this.workerRecoveryAttempted = false;
     this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
     try {
       const stream = providedStream ?? await navigator.mediaDevices.getUserMedia({
@@ -280,9 +284,28 @@ export class GestureEngine {
     if (gen !== this.startGeneration || this.handWorker !== worker) return;
     this.closeHandWorker();
     this.stopPolling();
+    const priorTime = this.lastVideoTime;
     this.resetTracking('Recovering hand tracking');
+    this.lastVideoTime = priorTime; // a stalled capture is not a new observation
+    this.captureBudget.reduceForRecovery();
+    // Clear held input immediately and try one lightweight worker restart before
+    // risking main-thread inference while the 3D arena is rendering.
+    this.setStatus('loading', 'Recovering hand tracking');
+    if (gen !== this.startGeneration) return;
+    if (!this.workerRecoveryAttempted && canUseHandWorker()) {
+      this.workerRecoveryAttempted = true;
+      try {
+        const replacement = HandWorkerClient.create(30000);
+        this.handWorker = replacement;
+        await replacement.start(true);
+        if (gen !== this.startGeneration) { replacement.close(); return; }
+      } catch {
+        if (gen !== this.startGeneration) return;
+        this.closeHandWorker();
+      }
+    }
     try {
-      await startupDeadline(this.initMainDetector(gen), 'detector');
+      if (!this.handWorker) await startupDeadline(this.initMainDetector(gen), 'detector');
       if (gen !== this.startGeneration) return;
       this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');
@@ -290,6 +313,24 @@ export class GestureEngine {
     } catch {
       if (gen === this.startGeneration) this.failCamera('error', 'Hand AI unavailable — retry');
     }
+  }
+
+  /** Same adaptive, aspect-preserving input budget on browsers where a
+   * worker cannot run. The resized frame remains local and is never logged. */
+  private mainCaptureFrame(): HTMLVideoElement | HTMLCanvasElement {
+    const video = this.video;
+    const {width,height}=handBitmapSize(video.videoWidth,video.videoHeight,this.captureBudget.maxEdge);
+    if (width === video.videoWidth && height === video.videoHeight) return video;
+    if (!this.mainCaptureCanvas) {
+      this.mainCaptureCanvas = document.createElement('canvas');
+      this.mainCaptureCtx = this.mainCaptureCanvas.getContext('2d');
+    }
+    const canvas = this.mainCaptureCanvas;
+    if (!this.mainCaptureCtx) return video;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    this.mainCaptureCtx.drawImage(video, 0, 0, width, height);
+    return canvas;
   }
 
   private failCamera(status: CameraStatus, label: string): void {
@@ -332,6 +373,8 @@ export class GestureEngine {
     }
     this.streamEnded = null;
     this.video.srcObject = null;
+    this.mainCaptureCanvas = null;
+    this.mainCaptureCtx = null;
   }
 
   public stop(): void {
@@ -479,9 +522,11 @@ export class GestureEngine {
     }
     let result;
     try {
-      result = this.landmarker!.detectForVideo(this.video, now);
+      result = this.landmarker!.detectForVideo(this.mainCaptureFrame(), now);
     } catch {
       return;
+    } finally {
+      this.captureBudget.observe(performance.now() - now);
     }
 
     this.applyReading(result, now);

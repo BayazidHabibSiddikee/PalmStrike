@@ -175,7 +175,19 @@ async function check(){
   await page.waitForFunction(count=>window.cameraFixture.draws>count+20,preflightDraws,{timeout:60000});
   await page.evaluate(()=>{window.cameraFixture.pair=true;});
   await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='2 HANDS',{},{timeout:60000});
-  console.log('Actual detector published both hands from a two-photo camera fixture.');
+  // A transient count is not enough. Require repeated UI observations over time,
+  // with gap detection so renderer stalls do not masquerade as sustained tracking.
+  await page.waitForFunction(()=>{
+    const sample=window.cameraFixture.sustainedPair??={start:0,last:0,count:0};
+    const now=performance.now();
+    if(document.querySelector('#ps-pip-hands')?.textContent!=='2 HANDS'){
+      sample.start=sample.last=sample.count=0;return false;
+    }
+    if(!sample.start||now-sample.last>400){sample.start=now;sample.count=0;}
+    sample.last=now;sample.count++;
+    return now-sample.start>=1500&&sample.count>=10;
+  },null,{polling:100,timeout:60000});
+  console.log('Actual detector sustained visible two-hand tracking for at least 1.5 seconds.');
   await page.evaluate(()=>{window.cameraFixture.pair=false;});
   await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:60000});
   console.log('One hand remains tracked after dropping the second.');
@@ -185,7 +197,8 @@ async function check(){
   const model=assets.find(a=>a.url.endsWith('/hand_landmarker.task')),wasm=assets.find(a=>a.url.endsWith('.wasm'));
   assert.ok(model&&model.status===200);assert.ok(wasm&&wasm.status===200&&wasm.mime?.includes('application/wasm'));
   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
-  assert.equal(workers.length,1);
+  assert.ok(workers.length>=1&&workers.length<=2,'Camera session exceeded its bounded worker restart');
+  const firstSessionWorkers=workers.length;
   console.log('Actual detector asset downloads verified; no external requests or JavaScript errors.');
   // The public Title action must stop the camera without a second tap.
   // Pause alone keeps the stream so resume/restart don't reopen permission.
@@ -197,7 +210,7 @@ async function check(){
   await leave.tap();
   await title.waitFor();
   await page.waitForFunction(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
-  await Promise.race([workers[0].closedSignal,new Promise((_,reject)=>setTimeout(()=>reject(Error('Camera worker did not close')),15000))]);
+  await Promise.race([Promise.all(workers.map(w=>w.closedSignal)),new Promise((_,reject)=>setTimeout(()=>reject(Error('Camera worker did not close')),15000))]);
   await page.setViewportSize({width:740,height:390});
   await assertSimple();
   const framesAfterExit=await page.evaluate(()=>window.cameraFixture.framesSent);
@@ -222,7 +235,7 @@ async function check(){
   await assertSimple();
   await page.evaluate(()=>window.cameraFixture.releasePermission());
   await page.waitForFunction(()=>window.cameraFixture.tracks.length===2&&window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
-  assert.equal(workers.length,1);
+  assert.equal(workers.length,firstSessionWorkers);
   console.log('Late permission after Cancel setup closed without reopening the detector.');
 
   await page.setViewportSize({width:740,height:390});
@@ -230,19 +243,18 @@ async function check(){
   await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''));
   assert.ok(await title.isVisible());
   assert.equal(await page.evaluate(()=>window.cameraFixture.requests),4);
-  const observations=await page.evaluate(()=>window.cameraFixture.positiveResults);
   await page.setViewportSize({width:480,height:270});
   await page.evaluate(()=>{window.cameraFixture.show=true;});
   await title.waitFor({state:'hidden'});
-  await page.waitForFunction(before=>window.cameraFixture.positiveResults>=before+3,observations);
+  await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND');
   assert.notEqual(await page.locator('#ps-arena-sub').textContent(),arena);
-  assert.equal(workers.length,2);
+  assert.ok(workers.length>=firstSessionWorkers&&workers.length<=firstSessionWorkers+2,'Reopened camera exceeded its bounded worker restart');
   assert.equal(await page.evaluate(()=>window.cameraFixture.tracks.filter(t=>t.readyState==='live').length),1);
   await pause.tap();
   await leave.tap();
   await title.waitFor();
   await page.waitForFunction(()=>window.cameraFixture.tracks.every(t=>t.readyState==='ended'));
-  await Promise.race([workers[1].closedSignal,new Promise((_,reject)=>setTimeout(()=>reject(Error('Reopened camera worker did not close')),15000))]);
+  await Promise.race([Promise.all(workers.map(w=>w.closedSignal)),new Promise((_,reject)=>setTimeout(()=>reject(Error('Reopened camera worker did not close')),15000))]);
   await page.setViewportSize({width:740,height:390});
   await assertSimple();
   assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);

@@ -39,8 +39,8 @@ export class HandWorkerClient {
     port.onmessageerror = () => this.close('Worker message could not be read');
   }
 
-  static create(): HandWorkerClient {
-    return new HandWorkerClient(new Worker(new URL('./handTracking.worker.ts',import.meta.url), {type:'module',name:'palmstrike-hand-ai'}));
+  static create(initTimeoutMs=180000): HandWorkerClient {
+    return new HandWorkerClient(new Worker(new URL('./handTracking.worker.ts',import.meta.url), {type:'module',name:'palmstrike-hand-ai'}), 8000, initTimeoutMs);
   }
 
   start(cpuFirst:boolean):Promise<void> {

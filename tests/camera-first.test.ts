@@ -35,7 +35,7 @@ const originals = {document:globalThis.document,window:globalThis.window,
 let detector:any;
 beforeEach(()=>{
   clock=1000; draws=[]; intervals=new Set(); nextTimer=0;
-  video={srcObject:null,readyState:2,videoWidth:320,currentTime:0,play:()=>Promise.resolve()};
+  video={srcObject:null,readyState:2,videoWidth:320,videoHeight:240,currentTime:0,play:()=>Promise.resolve()};
   const ctx:any=new Proxy({drawImage:(...args:any[])=>draws.push(args[0]),getImageData:()=>({data:new Uint8Array(4)}),
     clearRect:()=>{},fillRect:()=>{}},{get:(o,k)=>k in o?o[k]:()=>{}});
   Object.defineProperty(globalThis,'document',{configurable:true,writable:true,value:{createElement:(type:string)=>type==='video'?video:{width:24,height:18,getContext:()=>ctx}}});
@@ -330,4 +330,132 @@ test('slow worker result lowers the next capture resolution without accepting st
     if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
     if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
   }
+});
+
+
+test('stalled inference restarts one CPU-first worker at minimum full-frame size, then uses adaptive fallback',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  const requested:number[][]=[], starts:boolean[]=[], timeouts:(number|undefined)[]=[], calls:number[]=[];
+  const closed:number[]=[];
+  let nextWorker=0;
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:(_video:any,options?:any)=>{
+    requested.push(options?[options.resizeWidth,options.resizeHeight]:[640,480]);
+    return Promise.resolve({close:()=>{}});
+  }});
+  HandWorkerClient.create=(timeout?:number)=>{
+    const id=nextWorker++;timeouts.push(timeout);
+    return {start:async(cpuFirst:boolean)=>{starts.push(cpuFirst);},close:()=>closed.push(id),
+      detect:async()=>{calls.push(id);if(calls.length===2)return trackedFist(0.3);throw Error('Worker inference timed out');},
+    } as unknown as InstanceType<typeof HandWorkerClient>;
+  };
+  try{
+    video.videoWidth=640;video.videoHeight=480;
+    const capture=fakeStream();await engine.start(capture.stream);const e=engine as any;
+    const step=async(t:number)=>{video.currentTime=t;e.processFrame();for(let i=0;i<6;i++)await flush();};
+    await step(1);
+    expect(nextWorker).toBe(2);expect(timeouts).toEqual([undefined,30000]);expect(starts).toEqual([false,true]);
+    expect(closed).toContain(0);expect(engine.getSnapshot().handsDetected).toBe(0);
+    expect(intervals.size).toBe(1);expect(capture.video.stopped).toBe(0);
+    await step(1);expect(calls).toEqual([0]); // don't reprocess a frozen frame after restart
+    clock+=50;await step(2);expect(engine.getSnapshot().handsDetected).toBe(1);expect(engine.getSnapshot().leftPower).toBe(0);
+    clock+=50;await step(3);expect(nextWorker).toBe(2);expect(closed).toContain(1);
+    expect(engine.isWorkerTracking()).toBeFalse();expect(engine.getSnapshot().handsDetected).toBe(0);
+    expect(requested).toEqual([[640,480],[320,240],[320,240]]);
+    const inputs:any[]=[];
+    detector.detectForVideo=(input:any)=>{inputs.push(input);return trackedFist(0.4);};
+    clock+=50;await step(4);
+    expect(inputs[0]).not.toBe(video);expect([inputs[0].width,inputs[0].height]).toEqual([320,240]);
+    expect(engine.getSnapshot().leftPower).toBe(0);expect(engine.getSnapshot().handsDetected).toBe(1);
+    expect(capture.video.stopped).toBe(0);
+    engine.stop();expect(capture.video.stopped).toBe(1);expect(intervals.size).toBe(0);expect(e.mainCaptureCanvas).toBeNull();
+  }finally{
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
+});
+
+test('stop during worker restart prevents late reactivation and closes the replacement',async()=>{
+  const {HandWorkerClient}=await import('../src/input/handWorkerClient.ts');
+  const originalCreate=HandWorkerClient.create;
+  const canvasDesc=Object.getOwnPropertyDescriptor(globalThis,'OffscreenCanvas');
+  const bitmapDesc=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  const restart=deferred<void>();let next=0,replacementClosed=0;
+  Object.defineProperty(globalThis,'OffscreenCanvas',{configurable:true,value:class{}});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:()=>Promise.resolve({close:()=>{}})});
+  HandWorkerClient.create=()=>{const id=next++;return {start:()=>id===0?Promise.resolve():restart.promise,
+    close:()=>{if(id===1)replacementClosed++;},detect:async()=>{throw Error('Worker failed');}} as unknown as InstanceType<typeof HandWorkerClient>;};
+  try{
+    const capture=fakeStream();await engine.start(capture.stream);
+    video.currentTime=1;(engine as any).processFrame();for(let i=0;i<5;i++)await flush();
+    expect(next).toBe(2);expect(engine.getStatus()).toBe('loading');expect(intervals.size).toBe(0);
+    engine.stop();restart.resolve();for(let i=0;i<5;i++)await flush();
+    expect(replacementClosed).toBeGreaterThanOrEqual(1);expect(capture.video.stopped).toBe(1);
+    expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getStatus()).toBe('off');expect(intervals.size).toBe(0);
+  }finally{
+    HandWorkerClient.create=originalCreate;
+    if(canvasDesc)Object.defineProperty(globalThis,'OffscreenCanvas',canvasDesc);else Reflect.deleteProperty(globalThis,'OffscreenCanvas');
+    if(bitmapDesc)Object.defineProperty(globalThis,'createImageBitmap',bitmapDesc);else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  }
+});
+
+test('synchronous inference feeds smaller full frames after stale results without emitting them',async()=>{
+  await engine.start(fakeStream().stream);
+  video.videoWidth=1280;video.videoHeight=720;
+  const sizes:number[][]=[];
+  detector.detectForVideo=(input:any)=>{sizes.push([input.videoWidth??input.width,input.videoHeight??input.height]);clock+=401;return trackedFist(.4);};
+  for(let i=1;i<=3;i++){video.currentTime=i;(engine as any).processFrame();expect(engine.getSnapshot().handsDetected).toBe(0);expect(engine.getSnapshot().move).toBe(MoveType.NONE);}
+  expect(sizes).toEqual([[640,360],[480,270],[320,180]]);
+  detector.detectForVideo=()=>trackedFist(.3);
+  video.currentTime=4;(engine as any).processFrame();expect(engine.getSnapshot().handsDetected).toBe(1);expect(engine.getSnapshot().leftPower).toBe(0);
+});
+
+function openHand(x:number,label:string,neutral=false) {
+  const sample=trackedFist(x,0,label);
+  const lm=sample.landmarks[0];
+  // Construct explicit open-finger poses; neutral is between both curl thresholds.
+  if(neutral)for(const i of [6,10,14,18])lm[i].y=0.58;
+  for(const i of [8,12,16,20])lm[i].y=neutral?0.56:0.46;
+  return sample;
+}
+function joinHands(...samples:ReturnType<typeof trackedFist>[]) {
+  return {landmarks:samples.flatMap(s=>s.landmarks),handedness:samples.flatMap(s=>s.handedness)};
+}
+
+test('sustained fresh two-hand input steers each direction, with guard, loss and recovery tested separately',async()=>{
+  engine.dispose();
+  let provider:WebcamHandProvider;
+  engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+  provider=new WebcamHandProvider(engine);
+  await engine.start(fakeStream().stream);
+  const frame=(reading:any,dt=50)=>{clock+=dt;(engine as any).applyReading(reading,clock);return {snapshot:engine.getSnapshot(),input:provider.poll(0,clock)};};
+  const pair=(x:number,neutral=false)=>joinHands(openHand(x-.15,'Right'),openHand(x+.15,'Left',neutral));
+  expect(frame(pair(.5)).snapshot.moveX).toBe(0);
+  for(let i=0;i<5;i++)frame(pair(.32));
+  for(let i=0;i<10;i++){
+    const {snapshot,input}=frame(pair(.32));
+    expect(snapshot.handsDetected).toBe(2);expect(input!.moveX).toBeLessThan(-.2);expect(input!.guardHeld).toBeFalse();expect(input!.actions).toEqual([]);
+  }
+  for(let i=0;i<5;i++)frame(pair(.68));
+  for(let i=0;i<10;i++){
+    const {snapshot,input}=frame(pair(.68));
+    expect(snapshot.handsDetected).toBe(2);expect(input!.moveX).toBeGreaterThan(.2);expect(input!.guardHeld).toBeFalse();expect(input!.actions).toEqual([]);
+  }
+  const mixed=frame(pair(.68,true));
+  expect(mixed.snapshot.rightPose).toBe('neutral');expect(mixed.input!.moveX).toBeGreaterThan(.2);expect(mixed.input!.guardHeld).toBeTrue();
+  const lost=frame(openHand(.53,'Right'));
+  expect(lost.snapshot.handsDetected).toBe(1);expect(lost.input!.moveX).toBe(0);
+  // Reappearing fist at another position must not inherit velocity from an old slot.
+  const returned=frame(joinHands(openHand(.53,'Right'),trackedFist(.84,0,'Left')),100);
+  expect(returned.snapshot.handsDetected).toBe(2);expect(returned.snapshot.rightPower).toBe(0);
+  expect(returned.input!.actions.some(a=>a.action!==MoveType.BLOCK&&a.action!==MoveType.STRONG_GUARD)).toBeFalse();
+  clock+=CAMERA_FRAME_MAX_AGE_MS+1;expect(provider.poll(0,clock)).toBeNull();
+  const fresh=frame(pair(.5));
+  expect(fresh.snapshot.moveX).toBe(0);expect(fresh.input!.guardHeld).toBeFalse();expect(fresh.input!.actions).toEqual([]);
+  const close=frame(joinHands(openHand(.45,'Right'),openHand(.55,'Left')));
+  expect(close.input!.moveX).toBe(0);expect(close.input!.strongGuardHeld).toBeTrue();
 });
