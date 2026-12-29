@@ -5398,3 +5398,81 @@ body.ps-camera-preflight .ps-title-screen {
     radial-gradient(ellipse at 80% 58%, #30251b 0%, transparent 48%),
     #0b090c;
 }
+
+/* Public beta: a compact game menu with secondary choices revealed on demand. */
+.ps-simple-title { justify-content: center; padding: clamp(12px, 3vw, 36px); gap: 0; }
+.ps-simple-title .ps-title-top, .ps-simple-title .ps-title-footer,
+.ps-simple-title .ps-hero-kicker, .ps-simple-title .ps-tagline,
+.ps-simple-title .ps-title-features, .ps-simple-title .ps-camera-note,
+.ps-simple-title .ps-landscape-hint, .ps-simple-title .ps-menu-heading { display: none; }
+.ps-simple-title .ps-title-center {
+  flex: 0 0 auto; display: grid; width: min(660px, 100%); max-width: 660px;
+  grid-template-columns: minmax(0,1fr); gap: 12px; margin: auto;
+  justify-items: stretch; align-content: center; text-align: center;
+}
+.ps-simple-title .ps-title-hero {
+  width: 100%; max-width: none; align-items: center; gap: 12px; padding: 0;
+}
+.ps-simple-title .ps-logo-lockup { width: min(360px, 74vw); margin: 0; }
+.ps-simple-title .ps-hero-cta-row {
+  width: min(400px,100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.ps-simple-title .ps-hero-play { grid-column: 1/-1; width: 100%; min-width: 0; min-height: 54px; }
+.ps-simple-title .ps-hero-cta-row .ps-btn-secondary { min-height: 44px; }
+.ps-simple-title .ps-title-menu {
+  justify-self: center; width: min(560px,100%); padding: 10px 12px; border-radius: 12px;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.ps-simple-title .ps-title-summary { margin: 0 0 8px; padding: 5px; font-size: 12px; text-transform: none; }
+.ps-simple-title .ps-hub-tabs { margin: 0; }
+.ps-simple-title .ps-hub-tab { min-height: 44px; letter-spacing: 0; font-size: 12px; }
+.ps-simple-title .ps-hub-pane { padding-top: 10px; text-align: left; }
+.ps-simple-title .ps-hub-pane.hidden, .ps-simple-title .ps-camera-setup[hidden] { display: none; }
+.ps-simple-title .ps-camera-setup {
+  display: grid; gap: 6px; justify-items: center; width: min(400px,100%);
+  padding: 9px 12px; background: #161318; border: 1px solid #6a5336; border-radius: 12px;
+}
+.ps-simple-title .ps-camera-setup .ps-camera-ready { margin: 0; font-size: 13px; text-align: center; }
+.ps-simple-title #ps-camera-help { margin: 0; color: #cfc8bf; font-size: 12px; line-height: 1.4; }
+.ps-simple-title #ps-title-preview .ps-pip-card { position: static; width: min(180px, 46vw); margin: 0; }
+.ps-simple-title #ps-title-preview .ps-pip-canvas { height: auto; aspect-ratio: 5/3; }
+.ps-simple-title .ps-camera-setup .ps-hero-camera { min-height: 40px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .ps-simple-title .ps-title-center { width: min(900px,100%); max-width: 900px; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .ps-simple-title .ps-logo-lockup { width: min(260px,100%); }
+  .ps-simple-title .ps-title-hero { gap: 7px; }
+  .ps-simple-title .ps-camera-setup { padding: 6px; gap: 4px; }
+  .ps-simple-title #ps-title-preview .ps-pip-card { width: 120px; }
+  .ps-simple-title .ps-camera-setup .ps-hero-camera { min-height: 36px; padding: 5px 12px; }
+}
+
+/* Only three primary actions in the public game. Map choice is automatic. */
+.ps-simple-title .ps-title-menu[hidden] { display: none !important; }
+.ps-simple-title .ps-simple-mode { font-size: 12px; margin: 0; color: #d4c6aa; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .ps-simple-title .ps-title-center { grid-template-columns: minmax(0,1fr); width: min(510px,100%); }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-title-center { width: min(900px,100%); }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-title-hero {
+    display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px 14px;
+  }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-logo-lockup { grid-column: 1; grid-row: 1; justify-self: center; }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-hero-cta-row { grid-column: 1; grid-row: 2; }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-camera-setup { grid-column: 2; grid-row: 1/4; }
+  .ps-simple-title:has(.ps-camera-setup:not([hidden])) .ps-simple-mode { grid-column: 1; grid-row: 3; }
+}
+
+/* Combat controls stay out of the center of the arena. */
+.ps-simple-fight .ps-dock-anchor { left: 10px; bottom: 8px; transform: none; max-width: calc(100vw - 140px); align-items: flex-start; }
+.ps-simple-fight .ps-dock-toggle { display: none; }
+.ps-simple-fight .ps-dock-bar { padding: 4px; gap: 4px; justify-content: flex-start; border-radius: 8px; background: #100e11ba; }
+.ps-simple-fight .ps-dock-btn { font-size: 10px; padding: 6px 8px; min-height: 34px; }
+.ps-simple-fight .ps-dock-btn[hidden] { display: none; }
+.ps-simple-fight .ps-pip-card { right: 10px; bottom: 8px; width: 128px; }
+.ps-simple-fight .ps-pip-canvas { height: auto; aspect-ratio: 5/3; }
+@media (pointer: coarse) { .ps-simple-fight .ps-dock-btn { min-height: 40px; } }
+@media (max-height: 380px) {
+  .ps-simple-fight .ps-pip-card { width: 104px; }
+  .ps-simple-fight .ps-pip-header, .ps-simple-fight .ps-pip-footer { font-size: 8px; padding: 3px 4px; }
+  .ps-simple-fight .ps-dock-anchor { max-width: calc(100vw - 120px); }
+  .ps-simple-fight .ps-dock-btn { padding: 4px 6px; min-height: 36px; }
+}

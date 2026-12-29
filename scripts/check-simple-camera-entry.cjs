@@ -1,0 +1,151 @@
+const {chromium}=require(process.env.PALMSTRIKE_PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const crypto=require('node:crypto');
+
+async function check(){
+ const base=process.env.PALMSTRIKE_BROWSER_URL||'http://127.0.0.1:4173/';
+ const origin=new URL(base).origin;
+ const fixture=process.env.PALMSTRIKE_HAND_FIXTURE;
+ if(!fixture)throw Error('Set PALMSTRIKE_HAND_FIXTURE to the official MediaPipe thumb_up.jpg test photo.');
+ assert.equal(crypto.createHash('sha256').update(fs.readFileSync(fixture)).digest('hex'),
+   '5d673c081ab13b8a1812269ff57047066f9c33c07db5f4178089e8cb3fdc0291');
+ const args=process.env.PALMSTRIKE_CHROMIUM_ARGS?JSON.parse(process.env.PALMSTRIKE_CHROMIUM_ARGS):['--enable-unsafe-swiftshader','--use-angle=swiftshader'];
+ const browser=await chromium.launch({executablePath:process.env.PALMSTRIKE_CHROMIUM_PATH||undefined,args,headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:740},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(90000);
+  const errors=[],assets=[],blocked=[],workers=[];
+  page.on('worker',w=>{if(w.url().includes('handTracking.worker')){const record={url:w.url(),closed:false};record.closedSignal=new Promise(resolve=>w.on('close',()=>{record.closed=true;resolve();}));workers.push(record);}});
+  page.on('pageerror',e=>{errors.push(e.message);console.error('page error',e.message);});
+  page.on('console',m=>{if(m.text().includes('Hand worker recovering'))console.log(m.text());if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
+  page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
+  await page.route('**/*',r=>{
+    const url=r.request().url();
+    if(url===origin+'/__hand-fixture.jpg')return r.fulfill({path:fixture,contentType:'image/jpeg'});
+    if(url.startsWith('http')&&new URL(url).origin!==origin){blocked.push(url);return r.abort('blockedbyclient');}
+    return r.continue();
+  });
+  await page.addInitScript((activeTracking)=>{
+   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'training_village'}));
+   window.cameraFixture={requests:0,tracks:[],deny:true,show:false,draws:0,positiveResults:0,ages:[]};
+   const NativeWorker=window.Worker;
+   window.Worker=class extends NativeWorker{
+     constructor(url,opts){super(url,opts);if(String(url).includes('handTracking.worker')){
+       this.handTimes=new Map();
+       this.addEventListener('message',e=>{
+         if(e.data?.kind==='result'){
+           const t=this.handTimes.get(e.data.id);this.handTimes.delete(e.data.id);
+           if(e.data.landmarks?.length){window.cameraFixture.positiveResults++;window.cameraFixture.ages.push(performance.now()-t);}
+         }
+       });
+     }}
+     postMessage(data,...args){if(this.handTimes&&data?.kind==='frame')this.handTimes.set(data.id,data.timestamp);return super.postMessage(data,...args);}
+   };
+   for(const proto of [window.WebGLRenderingContext?.prototype,window.WebGL2RenderingContext?.prototype]){
+     if(!proto)continue;
+     for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+       const original=proto[name];if(typeof original!=='function')continue;
+       proto[name]=function(...args){
+         if(this.canvas===window.cameraFixture.sceneCanvas) window.cameraFixture.draws++;
+         return original.apply(this,args);
+       };
+     }
+   }
+   navigator.mediaDevices.getUserMedia=async options=>{
+    if(options.audio!==false)throw new Error('Unexpected microphone request');
+    window.cameraFixture.requests++;
+    if(window.cameraFixture.deny)throw new DOMException("Permission denied","NotAllowedError");
+    const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
+    const ctx=canvas.getContext('2d'),image=new Image();
+    image.src='/__hand-fixture.jpg';await image.decode();
+    let frame=0;
+    const draw=()=>{
+     ctx.fillStyle='#777';ctx.fillRect(0,0,320,240);
+     if(window.cameraFixture.show){
+       const scale=Math.min(320/image.width,240/image.height),w=image.width*scale,h=image.height*scale;
+       ctx.drawImage(image,(320-w)/2,(240-h)/2,w,h);
+     }
+     ctx.fillStyle=frame++%2?'#777':'#888';ctx.fillRect(0,0,2,2);
+    };
+    draw();
+    const stream=canvas.captureStream(16),track=stream.getVideoTracks()[0];
+    window.cameraFixture.tracks.push(track);
+    const interval=setInterval(()=>{if(track.readyState==='ended')clearInterval(interval);else draw();},65);
+    return stream;
+   };
+  },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1'?(process.env.PALMSTRIKE_ACTIVE_ARENA||'training_village'):null);
+
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  await page.locator('#ps-boot').waitFor({state:'detached'});
+  const title=page.locator('.ps-simple-title'), enter=page.locator('#ps-start-duel');
+  const readiness=page.locator('#ps-camera-ready'), preview=page.locator('#ps-title-preview #ps-pip-card');
+  await title.waitFor();
+  await page.evaluate(()=>{window.cameraFixture.sceneCanvas=[...document.querySelectorAll('canvas')].find(c=>!c.closest('#ps-ui-root')&&c.width>=300);});
+  await page.waitForFunction(()=>window.cameraFixture.draws>0);
+  const assertSimple=async()=>{
+    for(const id of ['#ps-start-duel','#ps-open-tutorial','#ps-open-settings']){
+      const item=page.locator(id);assert.ok(await item.isVisible(),id+' not visible');
+      assert.ok(await item.evaluate(el=>{const b=el.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}),id+' not reachable');
+    }
+    assert.equal(await page.locator('[data-hub-pane]:visible').count(),0);
+    assert.equal(await readiness.isVisible(),false);
+  };
+  await assertSimple();
+  if(process.env.PALMSTRIKE_CAPTURE_DIR){
+    fs.mkdirSync(process.env.PALMSTRIKE_CAPTURE_DIR,{recursive:true});
+    await page.screenshot({path:process.env.PALMSTRIKE_CAPTURE_DIR+'/simple-portrait.png'});
+  }
+  await page.locator('#ps-open-tutorial').tap();
+  await page.locator('#ps-tut-close').waitFor();
+  await page.locator('#ps-tut-close').tap();
+  await page.locator('#ps-open-settings').tap();
+  await page.locator('#ps-cal-close').waitFor();
+  await page.locator('#ps-cal-close').tap();
+  assert.equal(await page.locator('#ps-arena-strip').isVisible(),false);
+  assert.equal(await page.locator('#ps-open-vrm').count(),0);
+  assert.equal(await page.locator('#ps-open-roster').count(),0);
+  await assertSimple();
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),0);
+  assert.equal(assets.length,0);
+  await enter.tap();
+  await page.locator('#ps-landscape-gate').waitFor();
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),0);
+  await page.setViewportSize({width:740,height:390});
+  await page.locator('#ps-landscape-continue').tap();
+  await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.textContent.startsWith('Camera denied'));
+  assert.equal(await enter.isEnabled(),true);
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),1);
+  console.log('Denied permission produced an actionable retry after rotation.');
+  await page.evaluate(()=>{window.cameraFixture.deny=false;});
+  await page.locator('#ps-title-cam').tap();
+  await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
+  assert.equal(await enter.isDisabled(),true);
+  assert.ok(await preview.isVisible());
+  assert.equal(await title.isVisible(),true);
+  console.log('Retry opened actual hand tracking with a visible local skeleton preview.');
+  await page.setViewportSize({width:480,height:270});
+  const preflightDraws=await page.evaluate(()=>window.cameraFixture.draws);
+  await page.evaluate(()=>{window.cameraFixture.show=true;});
+  await title.waitFor({state:'hidden',timeout:90000});
+  await page.locator('.ps-hud-top').waitFor({timeout:90000});
+  assert.equal(await page.locator('#ps-pip-card').isVisible(),true);
+  assert.equal(await page.evaluate(()=>window.cameraFixture.requests),2);
+  const arena=await page.locator('#ps-arena-sub').textContent();
+  assert.ok(arena&&!arena.includes('TRAINING VILLAGE'),'Training map selected for a fight');
+  assert.equal(await page.getByRole('button',{name:'Roster',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'VRM',exact:true}).count(),0);
+  console.log('Enter Arena automatically reached a random combat map:',arena);
+  await page.waitForFunction(()=>document.querySelector('#ps-pip-hands')?.textContent==='1 HAND',{},{timeout:30000});
+  await page.waitForFunction(count=>window.cameraFixture.draws>count+20,preflightDraws,{timeout:60000});
+  assert.equal(await page.getByRole('button',{name:'Explore',exact:true}).isVisible(),false);
+  assert.ok(!(await page.locator('#ps-callout-text').textContent()).includes('ENABLE CAMERA TO PLAY'));
+  if(process.env.PALMSTRIKE_CAPTURE_DIR)await page.screenshot({path:process.env.PALMSTRIKE_CAPTURE_DIR+'/simple-arena.png'});
+  const model=assets.find(a=>a.url.endsWith('/hand_landmarker.task')),wasm=assets.find(a=>a.url.endsWith('.wasm'));
+  assert.ok(model&&model.status===200);assert.ok(wasm&&wasm.status===200&&wasm.mime?.includes('application/wasm'));
+  assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+  assert.equal(workers.length,1);
+  console.log('Actual detector asset downloads verified; no external requests or JavaScript errors.');
+ }finally{await browser.close();}
+}
+check().catch(e=>{console.error(e);process.exitCode=1;});

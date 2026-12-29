@@ -1,4 +1,5 @@
 import { STATIC_BETA } from './game/releaseProfile.ts';
+import { chooseRandomFightArena } from './game/randomArena.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -577,6 +578,15 @@ class PalmStrikeScript extends xb.Script {
       onStartDuel: (id) => {
         this.sound.unlock();
         this.mode = 'solo';
+        if (STATIC_BETA) {
+          // Ask for permission and establish fresh tracking before choosing or loading
+          // an arena. Retry/rotation cannot reroll a match already selected.
+          this.requestCameraThen(() => {
+            this.loadArena(chooseRandomFightArena(this.arenaId));
+            this.startMatch(GamePhase.PLAYING);
+          });
+          return;
+        }
         if (id !== this.arenaId) this.loadArena(id);
         this.startMatch(GamePhase.PLAYING);
       },
@@ -636,7 +646,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onSelectArena: (id) => {
-        if (this.manualPractice) return;
+        if (this.manualPractice || STATIC_BETA) return;
         this.sound.unlock();
         if (!this.save.unlockedArenas.includes(id)) return;
         this.loadArena(id);
@@ -1364,7 +1374,7 @@ class PalmStrikeScript extends xb.Script {
           ? 'Camera permission denied'
           : this.cameraStatus === 'unavailable'
             ? 'No camera found'
-            : 'Hand tracking failed';
+            : name === 'NotReadableError' || name === 'TrackStartError' ? 'Camera busy' : 'Hand tracking failed';
       this.triggerCallout(
         this.cameraStatus === 'denied'
           ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
@@ -1680,6 +1690,7 @@ class PalmStrikeScript extends xb.Script {
       this.playerRig.root.visible = true;
     }
     this.phase = targetPhase;
+    this.callout = ''; // Never carry a camera preflight instruction into the match.
     this.roundNumber = 1;
     this.playerRounds = 0;
     this.enemyRounds = 0;

@@ -274,7 +274,7 @@ export class GameHUD {
   private packCards = new Map<GamePackId, HTMLButtonElement>();
   private titleTabBtns = new Map<'battle' | 'loadout' | 'online', HTMLButtonElement>();
   private titleTabPanes = new Map<'battle' | 'loadout' | 'online', HTMLDivElement>();
-  private activeTitleTab: 'battle' | 'loadout' | 'online' = 'battle';
+  private activeTitleTab: 'battle' | 'loadout' | 'online' | null = STATIC_BETA ? null : 'battle';
   private titleLoadoutSummaryEl!: HTMLDivElement;
   private modalTauntEl!: HTMLParagraphElement;
   private lastRoundBanner = '';
@@ -449,7 +449,7 @@ export class GameHUD {
   private buildDOM(): void {
     // TITLE SCREEN (Tabbed Mode Hub keeping Quick-Play front and center)
     this.titleEl = document.createElement('div');
-    this.titleEl.className = 'ps-title-screen';
+    this.titleEl.className = 'ps-title-screen' + (STATIC_BETA ? ' ps-simple-title' : '');
     this.titleEl.innerHTML = `
       <div class="ps-title-top">
         <div class="ps-brand-lockup" aria-label="PalmStrike">
@@ -462,7 +462,7 @@ export class GameHUD {
         <div class="ps-title-top-right">
           <div class="ps-title-badge"><span class="ps-status-dot"></span> HAND TRACKING REQUIRED</div>
           <div class="ps-title-badge" id="ps-title-stats" aria-live="polite">WINS 0 &middot; BEST 0</div>
-          <button class="ps-btn-secondary ps-settings-shortcut" id="ps-open-settings" type="button">Settings</button>
+          ${STATIC_BETA ? '' : '<button class="ps-btn-secondary ps-settings-shortcut" id="ps-open-settings" type="button">Settings</button>'}
         </div>
       </div>
 
@@ -480,12 +480,16 @@ export class GameHUD {
           <div class="ps-hero-cta-row">
             <button class="ps-btn-primary ps-hero-play" id="ps-start-duel" type="button">
               <span class="ps-hero-play-icon" aria-hidden="true">&#9654;</span>
-              Enter Arena
+              <span id="ps-enter-label">Enter Arena</span>
             </button>
-            <button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>
+            ${STATIC_BETA ? '<button class="ps-btn-secondary" id="ps-open-tutorial" type="button">How to play</button><button class="ps-btn-secondary" id="ps-open-settings" type="button">Settings</button>' : '<button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>'}
           </div>
 
-          <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
+          <div class="ps-camera-setup" id="ps-camera-setup"${STATIC_BETA ? ' hidden' : ''}>
+            <div class="ps-camera-ready" id="ps-camera-ready" role="status" aria-live="polite">Camera off · enable to fight</div>
+            ${STATIC_BETA ? '<div id="ps-title-preview"></div><p id="ps-camera-help">Show your hands in good light. Your camera stays on this device.</p><button class="ps-btn-secondary ps-hero-camera" id="ps-title-cam" type="button">Enable Camera</button>' : ''}
+          </div>
+          ${STATIC_BETA ? '<p class="ps-simple-mode">Solo beta · Random arena</p>' : ''}
           <p class="ps-landscape-hint">Phone players: turn your phone sideways for combat.</p>
           <p class="ps-camera-note"><span class="ps-status-dot"></span> ${STATIC_BETA ? 'Camera-controlled solo beta. Your camera is processed on your device. Cloud multiplayer is paused pending hosting-plan verification.' : 'Camera-controlled anonymous fights. Your camera is processed on your device; opponents see your fighter, not your video.'}</p>
 
@@ -496,7 +500,7 @@ export class GameHUD {
           </div>
         </section>
 
-        <section class="ps-title-menu" aria-label="Main game menu">
+        <section class="ps-title-menu" aria-label="Main game menu" ${STATIC_BETA ? 'hidden inert' : ''}>
           <div class="ps-menu-heading">
             <div>
               <span class="ps-menu-eyebrow">YOUR NEXT MATCH</span>
@@ -509,12 +513,12 @@ export class GameHUD {
 
           <div class="ps-title-hub">
             <div class="ps-hub-tabs" role="tablist" aria-label="Game menu sections">
-              <button class="ps-hub-tab active" id="ps-tab-battle" data-hub-tab="battle" role="tab" aria-selected="true" aria-controls="ps-pane-battle" type="button">Play</button>
-              <button class="ps-hub-tab" id="ps-tab-loadout" data-hub-tab="loadout" role="tab" aria-selected="false" aria-controls="ps-pane-loadout" type="button" tabindex="-1">Fighters</button>
+              <button class="ps-hub-tab ${STATIC_BETA ? '' : 'active'}" id="ps-tab-battle" data-hub-tab="battle" role="tab" aria-selected="${!STATIC_BETA}" aria-controls="ps-pane-battle" type="button">${STATIC_BETA ? 'Arena & modes' : 'Play'}</button>
+              <button class="ps-hub-tab" id="ps-tab-loadout" data-hub-tab="loadout" role="tab" aria-selected="false" aria-controls="ps-pane-loadout" type="button" tabindex="-1">${STATIC_BETA ? 'Styles' : 'Fighters'}</button>
               <button class="ps-hub-tab" id="ps-tab-online" data-hub-tab="online" role="tab" aria-selected="false" aria-controls="ps-pane-online" type="button" tabindex="-1">${STATIC_BETA ? 'Extras' : 'Connect'}</button>
             </div>
 
-            <div class="ps-hub-pane" data-hub-pane="battle" id="ps-pane-battle" role="tabpanel" aria-labelledby="ps-tab-battle">
+            <div class="ps-hub-pane ${STATIC_BETA ? 'hidden' : ''}" data-hub-pane="battle" id="ps-pane-battle" role="tabpanel" aria-labelledby="ps-tab-battle" aria-hidden="${STATIC_BETA}">
               <div class="ps-panel-label-row">
                 <span>QUICK START</span>
                 <span>SOLO &middot; LOCAL</span>
@@ -543,9 +547,9 @@ export class GameHUD {
               </div>
               <div class="ps-pack-grid" id="ps-pack-grid"></div>
               <div class="ps-hub-btn-row">
-                <button class="ps-btn-secondary" id="ps-open-roster" type="button">Fighter Roster</button>
+                ${STATIC_BETA ? '' : '<button class="ps-btn-secondary" id="ps-open-roster" type="button">Fighter Roster</button>'}
                 <button class="ps-btn-secondary" id="ps-open-abilities" type="button">Ability Designer</button>
-                <button class="ps-btn-secondary" id="ps-open-vrm" type="button">VRM Studio</button>
+                ${STATIC_BETA ? '' : '<button class="ps-btn-secondary" id="ps-open-vrm" type="button">VRM Studio</button>'}
               </div>
             </div>
 
@@ -557,7 +561,7 @@ export class GameHUD {
               <div class="ps-hub-btn-row">
                 <button class="ps-btn-secondary ps-online-primary" id="ps-open-online" type="button" ${STATIC_BETA ? 'disabled' : ''}>${STATIC_BETA ? 'Multiplayer paused <span>Solo camera beta</span>' : 'Online Rooms <span>4v4 / 8-player Royale</span>'}</button>
                 <button class="ps-btn-secondary" id="ps-open-replays" type="button">Battle Replays</button>
-                <button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>
+                ${STATIC_BETA ? '' : '<button class="ps-btn-secondary" id="ps-open-tutorial" type="button">Gesture Tutorial</button>'}
               </div>
               <p class="ps-hub-note">${STATIC_BETA ? 'Review saved fights or tune hand tracking. Multiplayer requires a separately verified free hosting plan.' : 'Create a room, invite friends with a code, review saved fights, or tune your hand-tracking setup.'}</p>
             </div>
@@ -583,7 +587,7 @@ export class GameHUD {
     this.titleEl.querySelectorAll<HTMLButtonElement>('[data-hub-tab]').forEach((tabBtn) => {
       const id = tabBtn.dataset.hubTab as 'battle' | 'loadout' | 'online';
       this.titleTabBtns.set(id, tabBtn);
-      tabBtn.addEventListener('click', () => this.switchTitleTab(id));
+      tabBtn.addEventListener('click', () => this.switchTitleTab(STATIC_BETA && this.activeTitleTab === id ? null : id));
       tabBtn.addEventListener('keydown', (event: KeyboardEvent) => {
         const order = ['battle', 'loadout', 'online'] as const;
         const currentIndex = order.indexOf(id);
@@ -640,9 +644,10 @@ export class GameHUD {
     }
 
     this.titleEl.querySelector('#ps-start-duel')!.addEventListener('click', () => {
+      if (STATIC_BETA) this.switchTitleTab(null);
       this.callbacks.onStartDuel(this.currentSelectedArena());
     });
-    this.titleEl.querySelector('#ps-open-roster')!.addEventListener('click', () => {
+    this.titleEl.querySelector('#ps-open-roster')?.addEventListener('click', () => {
       this.rosterModal.show(this.lastSnapCache);
     });
     this.openAbilitiesBtn.addEventListener('click', () => {
@@ -662,7 +667,7 @@ export class GameHUD {
     this.openReplaysBtn.addEventListener('click', () => {
       this.replayModal.show(this.lastSnapCache);
     });
-    this.titleEl.querySelector('#ps-open-vrm')!.addEventListener('click', () => {
+    this.titleEl.querySelector('#ps-open-vrm')?.addEventListener('click', () => {
       this.vrmModal.show();
       if (this.lastSnapCache) this.vrmModal.render(this.lastSnapCache);
     });
@@ -677,12 +682,14 @@ export class GameHUD {
       this.openSettings();
     });
     this.titleCamBtn.addEventListener('click', () => {
-      this.callbacks.onToggleCamera();
+      if (STATIC_BETA && this.lastSnapCache && !['loading', 'active'].includes(this.lastSnapCache.cameraStatus)) {
+        this.callbacks.onStartDuel(this.currentSelectedArena());
+      } else this.callbacks.onToggleCamera();
     });
 
     // ACTIVE HUD LAYER
     this.hudLayerEl = document.createElement('div');
-    this.hudLayerEl.className = 'hidden';
+    this.hudLayerEl.className = 'hidden' + (STATIC_BETA ? ' ps-simple-fight' : '');
     this.hudLayerEl.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
     this.hudLayerEl.innerHTML = `
       <div class="ps-damage-vignette" id="ps-damage-vignette"></div>
@@ -1049,18 +1056,19 @@ export class GameHUD {
       dockBar.appendChild(s);
     };
 
-    for (const aId of SELECTABLE_ARENAS) {
+    for (const aId of STATIC_BETA ? [] : SELECTABLE_ARENAS) {
       const cfg = ARENAS[aId];
       const b = makeBtn(cfg.name.split(' ')[0], () => this.callbacks.onSelectArena(aId));
       this.dockArenaBtns.set(aId, b);
     }
-    makeSep();
-    for (const sId of STYLE_ORDER) {
+    if (!STATIC_BETA) makeSep();
+    for (const sId of STATIC_BETA ? [] : STYLE_ORDER) {
       const b = makeBtn(STYLES[sId].name, () => this.callbacks.onSelectStyle(sId));
       this.dockStyleBtns.set(sId, b);
     }
-    makeSep();
+    if (!STATIC_BETA) makeSep();
     this.dockModeBtn = makeBtn('Explore', () => this.callbacks.onToggleExplore());
+    if (STATIC_BETA) this.dockModeBtn.hidden = true;
     this.dockCamBtn = makeBtn('Cam: Off', () => this.callbacks.onToggleCamera());
     this.fightViewpointBtn = makeBtn('View: Auto', () =>
       this.callbacks.onFightViewpointChange(nextFightViewpoint(this.lastSnapCache?.save.fightViewpoint)));
@@ -1070,11 +1078,10 @@ export class GameHUD {
     this.fightViewpointBtn.classList.add('ps-fight-viewpoint');
     this.fightViewpointBtn.setAttribute('aria-keyshortcuts','V');
     this.dockMuteBtn = makeBtn('Audio', () => this.callbacks.onToggleMute());
-    makeBtn('Roster', () => this.rosterModal.show(this.lastSnapCache));
-    makeBtn('VRM', () => {
-      this.vrmModal.show();
-      if (this.lastSnapCache) this.vrmModal.render(this.lastSnapCache);
-    });
+    if (!STATIC_BETA) {
+      makeBtn('Roster', () => this.rosterModal.show(this.lastSnapCache));
+      makeBtn('VRM', () => { this.vrmModal.show(); if (this.lastSnapCache) this.vrmModal.render(this.lastSnapCache); });
+    }
     makeBtn('Settings', () => this.openSettings());
     makeBtn('Pause', () => this.callbacks.onTogglePause());
 
@@ -2192,7 +2199,26 @@ export class GameHUD {
         ? 'Cancel camera startup'
         : camActive ? 'Disable camera' : `Enable camera (${camLabel})`,
     );
-    this.titleCamBtn.textContent = camActive ? (snap.cameraReady ? 'Camera Ready' : 'Camera On') : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
+    this.titleCamBtn.textContent = STATIC_BETA
+      ? (camActive || snap.cameraStatus === 'loading' ? 'Cancel camera' : 'Retry camera')
+      : camActive ? (snap.cameraReady ? 'Camera Ready' : 'Camera On') : camLabel === 'Cam: Off' ? 'Enable Camera' : camLabel;
+    if (STATIC_BETA) {
+      const setup = this.titleEl.querySelector<HTMLElement>('#ps-camera-setup')!;
+      setup.hidden = snap.cameraStatus === 'off' && !snap.cameraWaiting;
+      const play = this.titleEl.querySelector<HTMLButtonElement>('#ps-start-duel')!;
+      const label = this.titleEl.querySelector<HTMLElement>('#ps-enter-label')!;
+      const waiting = snap.cameraWaiting && (camActive || snap.cameraStatus === 'loading');
+      play.disabled = waiting;
+      label.textContent = waiting ? (camActive ? 'Waiting for hands…' : 'Starting camera…') : 'Enter Arena';
+      if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
+      const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
+      help.textContent = snap.cameraStatus === 'denied'
+        ? 'Allow camera in your browser site permissions, then retry Enter Arena.'
+        : snap.cameraStatus === 'unavailable' ? 'Connect a webcam or use a phone with a working camera.'
+        : snap.cameraStatus === 'error' ? (snap.gestureLabel === 'Camera busy' ? 'Close other apps or tabs using your camera, then retry.' : 'Tracking could not start. Retry or open Settings for camera calibration.')
+        : snap.cameraStatus === 'loading' ? (snap.gestureLabel.includes('permission') ? 'Allow access in the browser permission prompt.' : 'Loading local hand AI. First launch may take a minute.')
+        : 'Hold an open hand in view. Two hands let you move. Camera stays on your device.';
+    }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
     const cameraMessage = cameraReadinessMessage(snap);
     if (cameraReadyEl.textContent !== cameraMessage) cameraReadyEl.textContent = cameraMessage;
@@ -2254,7 +2280,12 @@ export class GameHUD {
 
     // Show PIP only when camera is active or loading (hidden during replay playback)
     this.pipVisible = snap.cameraStatus === 'active' || snap.cameraStatus === 'loading';
-    this.pipCardEl.classList.toggle('hidden', !this.pipVisible || isTitle || isReplay);
+    if (STATIC_BETA) {
+      // Move the existing canvas rather than duplicating capture or inference.
+      const parent = isTitle ? this.titleEl.querySelector('#ps-title-preview')! : this.hudLayerEl;
+      if (this.pipCardEl.parentElement !== parent) parent.appendChild(this.pipCardEl);
+    }
+    this.pipCardEl.classList.toggle('hidden', !this.pipVisible || (isTitle && !STATIC_BETA) || isReplay);
     this.dockAnchorEl.classList.toggle('hidden', isReplay || !!snap.manualPractice);
     this.practicePadEl.classList.toggle('hidden', !snap.manualPractice || snap.phase !== GamePhase.TRAINING);
     this.replayBarEl.classList.toggle('hidden', !isReplay || !snap.replayState);
@@ -2282,7 +2313,7 @@ export class GameHUD {
       const packDef = GAME_PACKS[snap.gamePack];
       const stDef = STYLES[snap.styleId];
       const arDef = ARENAS[snap.arenaId];
-      this.titleLoadoutSummaryEl.textContent = `${packDef.name.toUpperCase()} (${packDef.badge}) · ${stDef.name.toUpperCase()} · ${arDef.name.toUpperCase()}`;
+      this.titleLoadoutSummaryEl.textContent = STATIC_BETA ? `${arDef.name} · ${packDef.name}` : `${packDef.name.toUpperCase()} (${packDef.badge}) · ${stDef.name.toUpperCase()} · ${arDef.name.toUpperCase()}`;
 
       const repCount = snap.replays?.length ?? 0;
       this.openReplaysBtn.textContent = repCount > 0 ? `Battle Replays (${repCount})` : 'Battle Replays';
@@ -2699,13 +2730,13 @@ export class GameHUD {
     }
   }
 
-  private switchTitleTab(tab: 'battle' | 'loadout' | 'online'): void {
+  private switchTitleTab(tab: 'battle' | 'loadout' | 'online' | null): void {
     this.activeTitleTab = tab;
     for (const [id, btn] of this.titleTabBtns.entries()) {
       const selected = id === this.activeTitleTab;
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-selected', String(selected));
-      btn.tabIndex = selected ? 0 : -1;
+      btn.tabIndex = selected || (tab === null && id === 'battle') ? 0 : -1;
     }
     for (const [id, pane] of this.titleTabPanes.entries()) {
       const active = id === this.activeTitleTab;
@@ -2840,11 +2871,10 @@ export class GameHUD {
 
     if (snap.phase === GamePhase.PAUSED) {
       addBtn(snap.manualPractice || snap.cameraReady || (isServer && srv?.selfTeam === 'spectator') ? 'Resume' : cameraReadinessMessage(snap), true, () => this.callbacks.onResume());
-      addBtn('Roster', false, () => this.rosterModal.show(snap));
-      addBtn('VRM Studio', false, () => {
-        this.vrmModal.show();
-        this.vrmModal.render(snap);
-      });
+      if (!STATIC_BETA) {
+        addBtn('Roster', false, () => this.rosterModal.show(snap));
+        addBtn('VRM Studio', false, () => { this.vrmModal.show(); this.vrmModal.render(snap); });
+      }
       addBtn('Settings', false, () => this.openSettings());
       if (!isServer) addBtn('Restart', false, () => this.callbacks.onRematch());
       addBtn('Title', false, () => {
@@ -2870,7 +2900,7 @@ export class GameHUD {
         addBtn(`Next Bout · Stage ${snap.arcadeStage + 1}`, true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Title', false, () => this.callbacks.onReturnTitle());
-      } else if (!isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
+      } else if (!STATIC_BETA && !isArcade && !isOnline && nextId && snap.save.unlockedArenas.includes(nextId)) {
         addBtn('Next Arena', true, () => this.callbacks.onNextArena());
         if (snap.lastReplayId) addBtn('Watch Replay', false, () => this.callbacks.onWatchReplay(snap.lastReplayId));
         addBtn('Rematch', false, () => this.callbacks.onRematch());

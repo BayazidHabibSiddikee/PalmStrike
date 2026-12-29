@@ -35,3 +35,20 @@ The connected Cloudflare identity could not read billing subscriptions
 a cloud multiplayer Worker or assume it is free. Real phone tests remain
 required before the public multiplayer release. The separate secure local
 tester supports multiplayer without a Cloudflare bill.
+
+## Simplified entry
+The public menu has Enter Arena, How to play, and Settings only. Enter
+requests landscape and camera permission, shows local tracking feedback,
+and selects one of the five combat arenas after fresh hands are observed.
+Training Village is excluded; no immediate map repeat. Rematches keep the
+current map. The camera setup can be cancelled; permission denial and a busy
+camera show different recovery instructions. The private build keeps its
+advanced tools and selectors. No avatar studio, roster, or map-selection
+controls are reachable in the public menu or in the fight dock.
+
+For public-beta browser regression, serve dist-static-beta on localhost
+and run `bun run test:simple-camera-entry` with the same browser and
+official hand-photo fixture configuration used by check-webcam-browser.cjs.
+This exercises phone rotation, permission denial, retry, fresh actual
+MediaPipe results, and entry into a randomly assigned combat map. It
+does not represent physical-camera testing.

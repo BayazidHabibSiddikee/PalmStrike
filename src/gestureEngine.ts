@@ -230,6 +230,8 @@ export class GestureEngine {
         this.failCamera('denied', 'Camera Denied');
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         this.failCamera('unavailable', 'No Camera Found');
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        this.failCamera('error', 'Camera busy');
       } else {
         this.failCamera('error', 'Hand AI unavailable — retry');
       }
