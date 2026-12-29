@@ -52,3 +52,15 @@ official hand-photo fixture configuration used by check-webcam-browser.cjs.
 This exercises phone rotation, permission denial, retry, fresh actual
 MediaPipe results, and entry into a randomly assigned combat map. It
 does not represent physical-camera testing.
+
+Camera startup diagnostics (source-only follow-up): permission prompts
+remain cancellable even if the browser never answers. Once permission is
+granted, component loading, first video frame, and local detector startup
+show separate statuses and bounded errors. Cancellation stops late streams.
+No camera frames are transmitted or logged. The existing three-fresh-hand
+observation gate and 400 ms limit are unchanged.
+
+Set `PALMSTRIKE_CHECK_STARTUP_STAGES=1 PALMSTRIKE_DEFAULT_GRAPHICS=1` in the
+browser regression to hold and release permission, component and video
+startup independently, then verify actual MediaPipe recognition and arena
+entry at the default Auto graphics setting with test footage.

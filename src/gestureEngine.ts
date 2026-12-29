@@ -35,6 +35,7 @@ const HAND_CONNECTIONS: Array<[number, number]> = [
 import { HAND_MODEL_PATH, HAND_WASM_PATH } from './input/handTrackerAssets.ts';
 
 import { CAMERA_FRAME_MAX_AGE_MS } from './input/cameraCapture.ts';
+import { CameraStartupTimeout, startupDeadline, waitForFirstCameraFrame } from './input/cameraStartup.ts';
 import { HandWorkerClient, canUseHandWorker, captureHandBitmap } from './input/handWorkerClient.ts';
 import type { HandReading } from './input/handWorkerProtocol.ts';
 
@@ -177,7 +178,7 @@ export class GestureEngine {
     }
 
     const gen = ++this.startGeneration;
-    this.setStatus('loading', 'Starting Camera...');
+    this.setStatus('loading', providedStream ? 'Waiting for first camera frame' : 'Requesting camera permission');
     try {
       const stream = providedStream ?? await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
@@ -201,9 +202,11 @@ export class GestureEngine {
         }
       };
       videoTracks.forEach(t => t.addEventListener('ended', this.streamEnded!));
+      this.setStatus('loading', 'Waiting for first camera frame');
       this.video.srcObject = stream;
-      await this.video.play();
+      await startupDeadline(Promise.resolve(this.video.play()), 'video');
       if (gen !== this.startGeneration) return;
+      if (!await waitForFirstCameraFrame(this.video, () => gen === this.startGeneration)) return;
 
       if (!this.landmarker && canUseHandWorker()) {
         this.setStatus('loading', 'Loading Hand AI...');
@@ -217,7 +220,7 @@ export class GestureEngine {
           this.closeHandWorker();
         }
       }
-      if (!this.handWorker) await this.initMainDetector(gen);
+      if (!this.handWorker) await startupDeadline(this.initMainDetector(gen), 'detector');
       if (gen !== this.startGeneration) return;
       this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');
@@ -232,6 +235,8 @@ export class GestureEngine {
         this.failCamera('unavailable', 'No Camera Found');
       } else if (name === 'NotReadableError' || name === 'TrackStartError') {
         this.failCamera('error', 'Camera busy');
+      } else if (err instanceof CameraStartupTimeout) {
+        this.failCamera('error', err.stage === 'video' ? 'No first camera frame' : 'Hand AI timed out');
       } else {
         this.failCamera('error', 'Hand AI unavailable — retry');
       }
@@ -272,7 +277,7 @@ export class GestureEngine {
     this.stopPolling();
     this.resetTracking('Recovering hand tracking');
     try {
-      await this.initMainDetector(gen);
+      await startupDeadline(this.initMainDetector(gen), 'detector');
       if (gen !== this.startGeneration) return;
       this.lastGoodFrameMs = performance.now();
       this.setStatus('active', 'Ready');

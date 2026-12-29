@@ -1,6 +1,6 @@
 import { STATIC_BETA } from './game/releaseProfile.ts';
 import { FIGHT_VIEWPOINTS, fightViewpointLabel, nextFightViewpoint, normalizeFightViewpoint, type FightViewpoint } from './game/fightViewpoint.ts';
-import { cameraReadinessMessage } from './input/cameraReadiness.ts';
+import { cameraReadinessMessage, cameraStartupHelp } from './input/cameraStartup.ts';
 import type { PracticeControl } from './input/localPractice.ts';
 import { normalizeGraphicsProfile, type GraphicsProfile } from './game/graphicsProfile.ts';
 import { AuthLeaderboardRow, AuthRoomSummary, ServerRoomMode, TeamSide } from './authoritativeClient.ts';
@@ -2212,12 +2212,7 @@ export class GameHUD {
       label.textContent = waiting ? (camActive ? 'Waiting for hands…' : 'Starting camera…') : 'Enter Arena';
       if (waiting && snap.gestureLabel === 'Waiting for camera frames') label.textContent = 'Waiting for camera frames…';
       const help = this.titleEl.querySelector<HTMLElement>('#ps-camera-help')!;
-      help.textContent = snap.cameraStatus === 'denied'
-        ? 'Allow camera in your browser site permissions, then retry Enter Arena.'
-        : snap.cameraStatus === 'unavailable' ? 'Connect a webcam or use a phone with a working camera.'
-        : snap.cameraStatus === 'error' ? (snap.gestureLabel === 'Camera busy' ? 'Close other apps or tabs using your camera, then retry.' : 'Tracking could not start. Retry or open Settings for camera calibration.')
-        : snap.cameraStatus === 'loading' ? (snap.gestureLabel.includes('permission') ? 'Allow access in the browser permission prompt.' : 'Loading local hand AI. First launch may take a minute.')
-        : 'Hold an open hand in view. Two hands let you move. Camera stays on your device.';
+      help.textContent = cameraStartupHelp(snap);
     }
     const cameraReadyEl = this.titleEl.querySelector<HTMLElement>('#ps-camera-ready')!;
     const cameraMessage = cameraReadinessMessage(snap);

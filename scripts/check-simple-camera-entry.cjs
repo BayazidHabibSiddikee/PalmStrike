@@ -6,6 +6,7 @@ const crypto=require('node:crypto');
 async function check(){
  const base=process.env.PALMSTRIKE_BROWSER_URL||'http://127.0.0.1:4173/';
  const origin=new URL(base).origin;
+ const diagnostics=process.env.PALMSTRIKE_CHECK_STARTUP_STAGES==='1';
  const fixture=process.env.PALMSTRIKE_HAND_FIXTURE;
  if(!fixture)throw Error('Set PALMSTRIKE_HAND_FIXTURE to the official MediaPipe thumb_up.jpg test photo.');
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(fixture)).digest('hex'),
@@ -20,14 +21,17 @@ async function check(){
   page.on('pageerror',e=>{errors.push(e.message);console.error('page error',e.message);});
   page.on('console',m=>{if(m.text().includes('Hand worker recovering'))console.log(m.text());if(m.type()==='error'&&!/ERR_BLOCKED_BY_CLIENT/.test(m.text()))console.log('browser error:',m.text().slice(0,300));});
   page.context().on('response',r=>{if(r.url().includes('/hand-ai/'))assets.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
-  await page.route('**/*',r=>{
+  let releaseImport;
+  const componentGate=new Promise(resolve=>{releaseImport=resolve;});
+  await page.route('**/*',async r=>{
     const url=r.request().url();
     if(url===origin+'/__hand-fixture.jpg')return r.fulfill({path:fixture,contentType:'image/jpeg'});
     if(url.startsWith('http')&&new URL(url).origin!==origin){blocked.push(url);return r.abort('blockedbyclient');}
+    if(diagnostics&&/\/assets\/gestureEngine-[^/]+\.js$/.test(new URL(url).pathname))await componentGate;
     return r.continue();
   });
-  await page.addInitScript((activeTracking)=>{
-   localStorage.setItem('palmstrike_save_v1',JSON.stringify({graphicsProfile:'smooth',muted:true,selectedArena:'training_village'}));
+  await page.addInitScript(({defaultGraphics,diagnostics})=>{
+   localStorage.setItem('palmstrike_save_v1',JSON.stringify({...(defaultGraphics?{}:{graphicsProfile:'smooth'}),muted:true,selectedArena:'training_village'}));
    window.cameraFixture={requests:0,tracks:[],deny:true,show:false,draws:0,positiveResults:0,ages:[]};
    const NativeWorker=window.Worker;
    window.Worker=class extends NativeWorker{
@@ -56,6 +60,7 @@ async function check(){
     if(options.audio!==false)throw new Error('Unexpected microphone request');
     window.cameraFixture.requests++;
     if(window.cameraFixture.deny)throw new DOMException("Permission denied","NotAllowedError");
+    if(diagnostics)await new Promise(resolve=>{window.cameraFixture.releasePermission=resolve;});
     const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
     const ctx=canvas.getContext('2d'),image=new Image();
     image.src='/__hand-fixture.jpg';await image.decode();
@@ -74,7 +79,14 @@ async function check(){
     const interval=setInterval(()=>{if(track.readyState==='ended')clearInterval(interval);else draw();},65);
     return stream;
    };
-  },process.env.PALMSTRIKE_ACTIVE_TRACKING==='1'?(process.env.PALMSTRIKE_ACTIVE_ARENA||'training_village'):null);
+   if(diagnostics){
+     const play=HTMLMediaElement.prototype.play;
+     HTMLMediaElement.prototype.play=async function(...args){
+       if(this instanceof HTMLVideoElement && this.srcObject)await new Promise(resolve=>{window.cameraFixture.releaseVideo=resolve;});
+       return play.apply(this,args);
+     };
+   }
+  },{defaultGraphics:process.env.PALMSTRIKE_DEFAULT_GRAPHICS==='1',diagnostics});
 
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#ps-boot').waitFor({state:'detached'});
@@ -119,6 +131,17 @@ async function check(){
   console.log('Denied permission produced an actionable retry after rotation.');
   await page.evaluate(()=>{window.cameraFixture.deny=false;});
   await page.locator('#ps-title-cam').tap();
+  if(diagnostics){
+    await page.waitForFunction(()=>typeof window.cameraFixture.releasePermission==='function');
+    assert.match(await readiness.textContent(),/Allow camera access/);
+    await page.evaluate(()=>window.cameraFixture.releasePermission());
+    await page.waitForFunction(()=>document.querySelector('#ps-camera-ready')?.textContent.includes('Camera allowed'));
+    releaseImport();
+    await page.waitForFunction(()=>typeof window.cameraFixture.releaseVideo==='function');
+    assert.match(await readiness.textContent(),/first camera frame/);
+    await page.evaluate(()=>window.cameraFixture.releaseVideo());
+    console.log('Verified permission, granted-component, and first-frame progress states independently.');
+  }
   await page.waitForFunction(()=>/(Show a hand|Waiting for fresh camera frames)/.test(document.querySelector('#ps-camera-ready')?.textContent||''),null,{timeout:90000});
   assert.equal(await enter.isDisabled(),true);
   assert.ok(await preview.isVisible());

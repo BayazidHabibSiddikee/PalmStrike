@@ -25,13 +25,4 @@ export class CameraReadiness {
   reset(): void { this.last = -Infinity; this.count = 0; }
 }
 
-export function cameraReadinessMessage(s: {cameraStatus: string; cameraReady: boolean; cameraWaiting: boolean; handsDetected: number; gestureLabel?: string}): string {
-  if (s.cameraStatus === 'loading') return s.gestureLabel?.includes('permission') ? 'Allow camera access…' : 'Loading local hand tracking…';
-  if (s.cameraStatus === 'denied') return 'Camera denied · enable permission and retry';
-  if (s.cameraStatus === 'unavailable') return 'No camera found · connect a camera';
-  if (s.cameraStatus === 'error') return s.gestureLabel === 'Camera busy' ? 'Camera busy · close other camera apps' : 'Tracking unavailable · enable camera to retry';
-  if (s.cameraStatus !== 'active') return 'Camera off · enable to fight';
-  if (!s.cameraReady && s.gestureLabel === 'Waiting for camera frames') return 'Waiting for fresh camera frames…';
-  if (!s.cameraReady) return s.handsDetected > 0 ? 'Hold your hand in view…' : s.cameraWaiting ? 'Show a hand to continue · waiting for tracking' : 'Show a hand to the camera to get ready';
-  return s.handsDetected === 2 ? 'Ready · both hands detected' : 'Ready · one hand detected (two for movement)';
-}
+export { cameraReadinessMessage } from './cameraStartup.ts';

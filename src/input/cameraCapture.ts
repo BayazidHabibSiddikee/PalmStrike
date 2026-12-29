@@ -6,6 +6,8 @@ export class PendingCameraCapture {
   private cancelled = false;
   private stream: MediaStream | null = null;
   private readonly result: Promise<MediaStream | null>;
+  private releaseWait!: () => void;
+  private readonly cancelledWait = new Promise<null>(resolve => { this.releaseWait = () => resolve(null); });
 
   constructor(request: Promise<MediaStream>) {
     this.result = request.then(stream => {
@@ -20,8 +22,12 @@ export class PendingCameraCapture {
     void this.result.catch(() => undefined);
   }
 
+  async waitGranted(): Promise<boolean> {
+    return (await Promise.race([this.result, this.cancelledWait])) !== null && !this.cancelled;
+  }
+
   async take(): Promise<MediaStream | null> {
-    const stream = await this.result;
+    const stream = await Promise.race([this.result, this.cancelledWait]);
     if (this.cancelled || this.stream !== stream) return null;
     this.stream = null;
     return stream;
@@ -29,6 +35,7 @@ export class PendingCameraCapture {
 
   cancel(): void {
     this.cancelled = true;
+    this.releaseWait();
     this.stream?.getTracks().forEach(track => track.stop());
     this.stream = null;
   }

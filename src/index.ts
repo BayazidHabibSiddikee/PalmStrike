@@ -92,6 +92,7 @@ import { LocalPracticeInput, practiceActive, practiceKey } from './input/localPr
 import { InputHub, type AggregatedInputState } from './input/inputHub.ts';
 import { LandscapeGate } from './game/landscapeGate.ts';
 import { PendingCameraCapture } from './input/cameraCapture.ts';
+import { CameraStartupTimeout, startupDeadline } from './input/cameraStartup.ts';
 import { CameraReadiness } from './input/cameraReadiness.ts';
 import { cameraPreflightIdle, prefersCpuHandTracking } from './game/cameraPreflight.ts';
 import { CameraRenderPacer } from './game/cameraRenderPacer.ts';
@@ -1345,7 +1346,13 @@ class PalmStrikeScript extends xb.Script {
     this.gestureLabel = capture ? 'Requesting camera permission' : 'Loading hand AI';
     this.pushHud();
     try {
-      const engine = await this.ensureGestureEngine();
+      if (capture) {
+        // Do not mislabel component loading as an unanswered permission prompt.
+        if (!await capture.waitGranted() || requestGeneration !== this.cameraRequestGeneration || document.hidden) return;
+        this.gestureLabel = 'Loading camera component';
+        this.pushHud();
+      }
+      const engine = await startupDeadline(this.ensureGestureEngine(), 'component');
       if (capture) {
         const stream = await capture.take();
         if (!stream) return;
@@ -1374,7 +1381,7 @@ class PalmStrikeScript extends xb.Script {
           ? 'Camera permission denied'
           : this.cameraStatus === 'unavailable'
             ? 'No camera found'
-            : name === 'NotReadableError' || name === 'TrackStartError' ? 'Camera busy' : 'Hand tracking failed';
+            : name === 'NotReadableError' || name === 'TrackStartError' ? 'Camera busy' : error instanceof CameraStartupTimeout ? 'Camera component timed out' : 'Hand tracking failed';
       this.triggerCallout(
         this.cameraStatus === 'denied'
           ? 'ALLOW CAMERA ACCESS IN YOUR BROWSER'
