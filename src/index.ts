@@ -1,3 +1,4 @@
+import {projectPlayerMarker} from './game/playerMarker.ts';
 import { STATIC_BETA } from './game/releaseProfile.ts';
 import { loadPublicHumanCast } from './game/publicHumanEntry.ts';
 import { chooseRandomFightArena } from './game/randomArena.ts';
@@ -754,6 +755,7 @@ class PalmStrikeScript extends xb.Script {
         this.pushHud();
       },
       onTogglePause: () => this.toggleRoundPause(),
+      onSendDuelChat: text => DIRECT_P2P_BETA && this.mode === 'online' && this.net.sendDuelChat(text),
       onResume: () => this.resumeExistingRound(),
       onReturnTitle: () => this.returnToTitle(),
       onRematch: () => {
@@ -5364,7 +5366,14 @@ class PalmStrikeScript extends xb.Script {
       ? (this.mode === 'server_arena' ? this.authClient.getSnapshot().roundCountdown :
         this.mode === 'online' && this.net.role === 'guest' ? this.net.bout.countdown : this.localRoundCountdown)
       : 0;
+    const markerCam=xb.core.camera;
+    const markerAnchor=this.playerRig?.getHeadWorldPosition(this._scratchA);
+    if(markerAnchor)markerAnchor.y+=.22;
+    const playerMarker=!isRep&&(this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&this.playerHp>0&&this.playerRig?.root.visible&&markerAnchor&&markerCam instanceof THREE.Camera
+      ? projectPlayerMarker(markerAnchor,markerCam):null;
     const snapshot: CombatSnapshot = {
+      playerMarker,
+      duelChat:DIRECT_P2P_BETA&&this.mode==='online'&&!isRep?this.net.getDuelChatSnapshot():undefined,
       phase: this.phase,
       mode: isRep && this.activeReplay ? this.activeReplay.mode : this.mode,
       difficulty: isRep && this.activeReplay ? this.activeReplay.difficulty : this.difficulty,

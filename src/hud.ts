@@ -65,6 +65,7 @@ export interface HudCallbacks {
   onSfxVolumeChange: (val: number) => void;
   onAmbianceVolumeChange: (val: number) => void;
   onTogglePause: () => void;
+  onSendDuelChat?: (text:string)=>boolean;
   onResume: () => void;
   onReturnTitle: () => void;
   onRematch: () => void;
@@ -414,6 +415,10 @@ export class GameHUD {
   private calCurlMarkEl!: HTMLDivElement;
   private fightViewpointSelect!: HTMLSelectElement;
   private fightViewpointBtn!: HTMLButtonElement;
+  private compactViewMenu?: HTMLDetailsElement;
+  private compactPracticeGuide?: HTMLDetailsElement;
+  private lastDuelChatId='';
+  private lastChatRenderKey='';
   private practiceViewpointBtn!: HTMLButtonElement;
   private graphicsProfileSelect!: HTMLSelectElement;
   private settingsSensitivitySlider!: HTMLInputElement;
@@ -716,9 +721,11 @@ export class GameHUD {
             <div class="ps-bar-trail" id="ps-p-trail" style="width:100%"></div>
             <div class="ps-bar-fill" id="ps-p-fill" style="width:100%"></div>
           </div>
+          ${STATIC_BETA ? '<div class="ps-compact-chi-row">' : ''}
           <div class="ps-chi-track">
             <div class="ps-chi-fill" id="ps-p-chi" style="width:0%"></div>
           </div>
+          ${STATIC_BETA ? '<span id="ps-compact-chi-label" class="ps-compact-chi-label">CHI 0%</span></div>' : ''}
           <div class="ps-guard-track">
             <div class="ps-guard-fill" id="ps-p-guard" style="width:0%"></div>
           </div>
@@ -771,6 +778,8 @@ export class GameHUD {
         </div>
       </div>
 
+      <div id="ps-player-marker" class="ps-player-marker hidden" aria-hidden="true"><b>YOU</b><span></span></div>
+      <details id="ps-duel-chat" class="ps-duel-chat hidden"><summary>Chat</summary><div id="ps-duel-chat-lines" role="log" aria-live="polite"></div><form id="ps-duel-chat-form"><input id="ps-duel-chat-input" type="text" maxlength="160" autocomplete="off" aria-label="Message to opponent" placeholder="Message opponent"><button type="submit" aria-label="Send message">Send</button></form><small id="ps-duel-chat-status" role="status"></small></details>
       <div class="ps-danger-indicator" id="ps-danger">STRIKE INCOMING</div>
       <div id="ps-voice-control" class="ps-voice-control hidden" role="group" aria-label="Room voice chat">
         <span id="ps-voice-status" class="ps-voice-status" role="status" aria-live="polite">VOICE OFF</span>
@@ -900,6 +909,18 @@ export class GameHUD {
       <button class="ps-capture-return hidden" id="ps-rep-return" type="button" aria-label="Show replay controls">Show controls (H / Esc)</button>
     `;
     this.root.appendChild(this.hudLayerEl);
+    const chatForm=this.hudLayerEl.querySelector<HTMLFormElement>('#ps-duel-chat-form')!;
+    const chatInput=this.hudLayerEl.querySelector<HTMLInputElement>('#ps-duel-chat-input')!;
+    chatInput.addEventListener('keydown',event=>event.stopPropagation());
+    chatInput.addEventListener('keyup',event=>event.stopPropagation());
+    chatForm.addEventListener('submit',event=>{
+      event.preventDefault();
+      const text=chatInput.value.trim();
+      if(!text)return;
+      const accepted=this.callbacks.onSendDuelChat?.(text)??false;
+      const status=this.hudLayerEl.querySelector('#ps-duel-chat-status')!;
+      if(accepted){chatInput.value='';status.textContent='';}else status.textContent='Not sent. Wait a moment or check the peer connection.';
+    });
 
     // Grab refs
     this.pNameEl = this.hudLayerEl.querySelector('#ps-p-name')!;
@@ -1086,6 +1107,7 @@ export class GameHUD {
     this.dockModeBtn = makeBtn('Explore', () => this.callbacks.onToggleExplore());
     if (STATIC_BETA) this.dockModeBtn.hidden = true;
     this.dockCamBtn = makeBtn('Cam: Off', () => this.callbacks.onToggleCamera());
+    if(STATIC_BETA)this.dockCamBtn.hidden=true;
     this.fightViewpointBtn = makeBtn('View: Auto', () =>
       this.callbacks.onFightViewpointChange(nextFightViewpoint(this.lastSnapCache?.save.fightViewpoint)));
     this.fightViewpointBtn.id = 'ps-fight-viewpoint';
@@ -1094,12 +1116,32 @@ export class GameHUD {
     this.fightViewpointBtn.classList.add('ps-fight-viewpoint');
     this.fightViewpointBtn.setAttribute('aria-keyshortcuts','V');
     this.dockMuteBtn = makeBtn('Audio', () => this.callbacks.onToggleMute());
+    if(STATIC_BETA){
+      this.fightViewpointBtn.hidden=true;
+      this.dockMuteBtn.hidden=true;
+      this.compactViewMenu=document.createElement('details');
+      this.compactViewMenu.className='ps-compact-view-menu';
+      this.compactViewMenu.id='ps-compact-view-menu';
+      this.compactViewMenu.innerHTML=`<summary class="ps-dock-btn ps-compact-view-summary" aria-label="Fight viewpoint: Auto">View <span aria-hidden="true">▾</span></summary>
+        <div class="ps-compact-view-options" role="group" aria-label="Fight viewpoints">${FIGHT_VIEWPOINTS.map(view=>`<button type="button" class="ps-dock-btn" data-compact-view="${view.id}" aria-pressed="false">${view.label}</button>`).join('')}</div>`;
+      this.compactViewMenu.querySelectorAll<HTMLButtonElement>('[data-compact-view]').forEach(button=>button.addEventListener('click',()=>{
+        this.callbacks.onFightViewpointChange(normalizeFightViewpoint(button.dataset.compactView));
+        this.compactViewMenu!.open=false;
+      }));
+      dockBar.appendChild(this.compactViewMenu);
+    }
     if (!STATIC_BETA) {
       makeBtn('Roster', () => this.rosterModal.show(this.lastSnapCache));
       makeBtn('VRM', () => { this.vrmModal.show(); if (this.lastSnapCache) this.vrmModal.render(this.lastSnapCache); });
     }
-    makeBtn('Settings', () => this.openSettings());
-    makeBtn('Pause', () => this.callbacks.onTogglePause());
+    const settingsBtn=makeBtn('Settings', () => {if(this.compactViewMenu)this.compactViewMenu.open=false;this.openSettings();});
+    const pauseBtn=makeBtn('Pause', () => {if(this.compactViewMenu)this.compactViewMenu.open=false;this.callbacks.onTogglePause();});
+    if(STATIC_BETA){
+      settingsBtn.id='ps-compact-settings';settingsBtn.title='Settings';settingsBtn.setAttribute('aria-label','Settings');settingsBtn.classList.add('ps-compact-icon');
+      settingsBtn.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4l.65 3.1 2 .95 2.8-1.2 2 3.45-2.25 2.05v2.2l2.25 2.05-2 3.45-2.8-1.2-2 .95L14 22h-4l-.65-3.1-2-.95-2.8 1.2-2-3.45 2.25-2.05v-2.2L2.55 9.4l2-3.45 2.8 1.2 2-.95L10 3Z"/><circle cx="12" cy="12" r="3.1"/></svg>';
+      pauseBtn.id='ps-compact-pause';pauseBtn.title='Pause';pauseBtn.setAttribute('aria-label','Pause');pauseBtn.classList.add('ps-compact-icon');
+      pauseBtn.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+    }
 
     this.rosterModal = new FighterRosterModal(this.root, {
       onSelectStyle: (styleId) => this.callbacks.onSelectStyle(styleId),
@@ -1534,6 +1576,15 @@ export class GameHUD {
         </div>
       </div>`;
     this.root.appendChild(this.settingsEl);
+    if(STATIC_BETA){
+      const guide=document.createElement('details');
+      guide.className='ps-compact-practice-guide';
+      guide.hidden=true;
+      guide.innerHTML='<summary>Practice guide &amp; progress</summary>';
+      guide.appendChild(this.trainingCardEl);
+      this.settingsEl.querySelector('.ps-settings-basic')?.prepend(guide);
+      this.compactPracticeGuide=guide;
+    }
 
     this.fightViewpointSelect = this.settingsEl.querySelector('#ps-settings-fight-viewpoint')!;
     this.fightViewpointSelect.addEventListener('change', () =>
@@ -2216,6 +2267,18 @@ export class GameHUD {
       if (button.getAttribute('aria-label') !== ariaLabel) button.setAttribute('aria-label', ariaLabel);
     }
     this.fightViewpointBtn.classList.toggle('hidden', snap.phase !== GamePhase.PLAYING && snap.phase !== GamePhase.TRAINING);
+    if(this.compactViewMenu){
+      const summary=this.compactViewMenu.querySelector('summary')!;
+      const label='Fight viewpoint: '+viewLabel;
+      if(summary.getAttribute('aria-label')!==label)summary.setAttribute('aria-label',label);
+      summary.title='View: '+viewLabel;
+      this.compactViewMenu.querySelectorAll<HTMLButtonElement>('[data-compact-view]').forEach(button=>{
+        const selected=button.dataset.compactView===normalizeFightViewpoint(snap.save.fightViewpoint);
+        if(button.getAttribute('aria-pressed')!==String(selected))button.setAttribute('aria-pressed',String(selected));
+        button.classList.toggle('active',selected);
+      });
+      if(isTitle)this.compactViewMenu.open=false;
+    }
     this.dockCamBtn.textContent = camLabel;
     this.dockCamBtn.classList.toggle('cam-on', camActive);
     this.dockCamBtn.setAttribute(
@@ -2382,6 +2445,34 @@ export class GameHUD {
       this.customProgPillEl.classList.add('hidden');
     }
 
+    const marker=this.hudLayerEl.querySelector<HTMLElement>('#ps-player-marker')!;
+    const markerPoint=snap.playerMarker;
+    marker.classList.toggle('hidden',!markerPoint);
+    if(markerPoint){marker.style.left=markerPoint.x+'%';marker.style.top=markerPoint.y+'%';}
+    const chat=this.hudLayerEl.querySelector<HTMLDetailsElement>('#ps-duel-chat')!;
+    const channel=snap.duelChat;
+    const available=!!channel?.available&&!isReplay;
+    chat.classList.toggle('hidden',!available);
+    if(!available){if(chat.open)chat.open=false;this.lastDuelChatId='';this.lastChatRenderKey='';}
+    else if(channel){
+      const lines=chat.querySelector<HTMLElement>('#ps-duel-chat-lines')!;
+      if(this.lastDuelChatId!==channel.boutId){
+        this.lastDuelChatId=channel.boutId;
+        chat.querySelector<HTMLInputElement>('#ps-duel-chat-input')!.value='';
+        chat.querySelector('#ps-duel-chat-status')!.textContent='';
+      }
+      const key=JSON.stringify(channel.lines);
+      if(key!==this.lastChatRenderKey){
+        this.lastChatRenderKey=key;lines.replaceChildren();
+        for(const line of channel.lines){
+          const row=document.createElement('div');row.className='ps-chat-line '+line.from;
+          const who=document.createElement('b');who.textContent=line.from==='you'?'You: ':'Opponent: ';
+          const message=document.createElement('span');message.textContent=line.text;row.append(who,message);lines.appendChild(row);
+        }
+        lines.scrollTop=lines.scrollHeight;
+      }
+    }
+
     // Active HUD bars
     const pPct = Math.max(0, Math.min(100, (snap.playerHp / snap.playerMaxHp) * 100));
     const ePct = Math.max(0, Math.min(100, (snap.enemyHp / snap.enemyMaxHp) * 100));
@@ -2394,6 +2485,9 @@ export class GameHUD {
 
     this.pChiFillEl.style.width = `${Math.min(100, snap.playerChi)}%`;
     this.pChiFillEl.classList.toggle('ready', snap.playerChi >= 100);
+    const compactChi=this.hudLayerEl.querySelector('#ps-compact-chi-label');
+    const chiLabel=`CHI ${Math.round(Math.min(100,Math.max(0,snap.playerChi)))}%`;
+    if(compactChi&&compactChi.textContent!==chiLabel)compactChi.textContent=chiLabel;
     this.pGuardFillEl.style.width = `${Math.min(100, snap.playerGuard)}%`;
     this.eGuardFillEl.style.width = `${Math.min(100, snap.enemyGuard)}%`;
     const activeBranchLabel =
@@ -2707,6 +2801,7 @@ export class GameHUD {
 
     // Training checklist
     this.trainingCardEl.classList.toggle('hidden', snap.phase !== GamePhase.TRAINING || !!snap.manualPractice);
+    if(this.compactPracticeGuide)this.compactPracticeGuide.hidden=snap.phase!==GamePhase.TRAINING||!!snap.manualPractice;
     if(snap.phase===GamePhase.TRAINING){
       const perf=this.trainingCardEl.querySelector<HTMLElement>('#ps-training-timing')!;
       const line=snap.cameraTiming?.processingMs

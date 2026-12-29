@@ -5495,3 +5495,62 @@ body.ps-camera-preflight .ps-title-screen {
   .ps-simple-fight .ps-training-row { font-size: 10px; padding: 2px 0; gap: 5px; }
   .ps-simple-fight .ps-training-card .ps-sens-wrap { display: none; }
 }
+
+/* Markup-inspired compact camera battle: keep the fighters and arena in view. */
+.ps-simple-fight { --ps-compact-pip-width:136px; }
+.ps-simple-fight .ps-hud-top { top:8px; left:10px; right:10px; gap:9px; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
+.ps-simple-fight .ps-fighter-bar { gap:3px; min-width:0; }
+.ps-simple-fight .ps-fighter-header { gap:5px; }
+.ps-simple-fight .ps-fighter-name { font-size:clamp(9px,1.45vw,12px); letter-spacing:.045em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.ps-simple-fight .ps-fighter-hp-num { font-size:10px; flex-shrink:0; }
+.ps-simple-fight .ps-bar-track { height:9px; border-radius:3px; }
+.ps-simple-fight .ps-compact-chi-row { width:100%; display:flex; align-items:center; gap:5px; min-width:0; }
+.ps-simple-fight .ps-compact-chi-row .ps-chi-track { flex:1; height:5px; width:auto; border-radius:2px; }
+.ps-simple-fight .ps-compact-chi-label { color:#bce3ff; font:700 9px var(--font-mono); white-space:nowrap; text-shadow:0 1px 3px #000; }
+.ps-simple-fight .ps-guard-track { height:3px; }
+.ps-simple-fight .ps-round-pips { margin-top:1px; gap:5px; }
+.ps-simple-fight .ps-round-pip { width:6px; height:6px; }
+.ps-simple-fight .ps-route-pips,.ps-simple-fight .ps-ai-state-tag,.ps-simple-fight .ps-finisher-pill:not(.ready) { display:none; }
+.ps-simple-fight .ps-center-clock { min-width:66px; padding:3px 7px; border-radius:6px; background:#151318d9; }
+.ps-simple-fight .ps-round-label,.ps-simple-fight .ps-arena-sub { font-size:8px; letter-spacing:.03em; }
+.ps-simple-fight .ps-timer-value { font-size:20px; }
+.ps-simple-fight .ps-callout { top:72px; }
+.ps-simple-fight .ps-pip-card { right: max(8px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); width:var(--ps-compact-pip-width); border-radius:10px; border-color:#c2a57180; box-shadow:0 4px 18px #0008; background:#14151b; }
+.ps-simple-fight .ps-pip-header { padding:5px 6px; font:700 8px var(--font-mono); letter-spacing:0; gap:4px; }
+.ps-simple-fight #ps-pip-status { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ps-simple-fight #ps-pip-hands { flex-shrink:0; color:#d5e5e0; white-space:nowrap; }
+.ps-simple-fight .ps-pip-canvas { height:auto; aspect-ratio:5/3; background:#101218; }
+.ps-simple-fight .ps-pip-footer { display:flex; justify-content:center; padding:4px 6px; font-size:9px; }
+.ps-simple-fight .ps-pip-footer > span:first-child { display:none; }
+.ps-simple-fight .ps-pip-gesture { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.ps-simple-fight .ps-dock-anchor { left:auto; right:max(8px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); transform:none; max-width:none; align-items:flex-end; z-index:5; }
+.ps-simple-fight:has(.ps-pip-card:not(.hidden)) .ps-dock-anchor { bottom:calc(max(8px,env(safe-area-inset-bottom)) + var(--ps-compact-pip-width)*.6 + 50px); }
+.ps-simple-fight .ps-dock-bar { background:transparent; border:0; padding:0; gap:4px; flex-wrap:nowrap; }
+.ps-simple-fight .ps-dock-bar > .ps-dock-btn[hidden] { display:none !important; }
+.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary { display:flex; align-items:center; justify-content:center; pointer-events:auto; background:#14151de8; border:1px solid #c2a57190; color:#f6efdd; border-radius:8px; min-height:34px; min-width:34px; padding:5px 7px; cursor:pointer; }
+.ps-simple-fight .ps-compact-view-summary { list-style:none; gap:4px; }
+.ps-simple-fight .ps-compact-view-summary::-webkit-details-marker { display:none; }
+.ps-simple-fight .ps-compact-view-menu { position:relative; pointer-events:auto; }
+.ps-simple-fight .ps-compact-view-options { position:absolute; right:0; bottom:calc(100% + 5px); display:flex; flex-direction:column; gap:4px; min-width:120px; padding:5px; background:#14151df5; border:1px solid #c2a57190; border-radius:8px; }
+.ps-simple-fight .ps-compact-view-menu:not([open]) .ps-compact-view-options { display:none; }
+.ps-simple-fight .ps-compact-view-options .ps-dock-btn { text-align:left; min-height:30px; border-radius:5px; }
+.ps-simple-fight .ps-compact-view-options .ps-dock-btn.active { color:#d3ffef; background:#24624a; border-color:#83d4b5; }
+.ps-compact-practice-guide { border:1px solid var(--ps-border-subtle); padding:9px; border-radius:8px; }
+.ps-compact-practice-guide[hidden] { display:none; }
+.ps-compact-practice-guide summary { color:var(--ps-gold); cursor:pointer; font-size:12px; font-weight:700; }
+.ps-compact-practice-guide .ps-training-card { position:static; display:block; width:100%; max-height:none; overflow:visible; border:0; padding:9px 0 0; background:transparent; }
+@media(pointer:coarse){.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:40px;min-width:40px;}}
+@media(max-height:330px){.ps-simple-fight{--ps-compact-pip-width:110px}.ps-simple-fight .ps-compact-icon,.ps-simple-fight .ps-compact-view-summary{min-height:34px;min-width:34px}.ps-simple-fight .ps-compact-view-options .ps-dock-btn{min-height:26px}}
+.ps-player-marker { position:absolute; transform:translate(-50%,-100%); pointer-events:none; display:flex; flex-direction:column; align-items:center; gap:2px; z-index:2; }
+.ps-player-marker b { color:#ecfff9; background:#123d36d9; border:1px solid #8ee9c0; border-radius:5px; font:700 9px var(--font-mono); padding:2px 5px; text-shadow:0 1px 3px #000; }
+.ps-player-marker span { width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:6px solid #8ee9c0;filter:drop-shadow(0 1px 2px #000); }
+.ps-duel-chat { position:absolute; left:10px; bottom:10px; max-width:min(210px,38vw); z-index:6; pointer-events:auto; background:#151820e8; color:#f5efdf; border:1px solid #c2a57190; border-radius:8px; padding:5px 7px; font-size:11px; }
+.ps-duel-chat summary { cursor:pointer; font-weight:700; padding:3px;color:#ded2ac; }
+#ps-duel-chat-lines { max-height:80px; overflow:auto; overflow-wrap:anywhere; }
+.ps-chat-line { margin:3px 0; }
+.ps-chat-line.you b { color:#8ee9c0; }
+.ps-chat-line.opponent b { color:#e2bd87; }
+#ps-duel-chat-form { display:flex; gap:4px; margin-top:4px; }
+#ps-duel-chat-input { min-width:0; flex:1; background:#20242c; color:#fff; border:1px solid #c2a57170; padding:5px; border-radius:5px; }
+#ps-duel-chat-form button { border:1px solid #c2a57190; background:#303b36; color:#fff; border-radius:5px; font-size:10px; padding:5px; }
+#ps-duel-chat-status { font-size:10px;color:#f1cf91; }

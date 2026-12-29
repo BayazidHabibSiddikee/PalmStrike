@@ -1,3 +1,4 @@
+import {cleanDuelChatText,DuelChatHistory,type DuelChatSnapshot} from './game/duelChat.ts';
 import { PeerBout, validCombatPacket, type BoutControl, type BoutStamp, type BoutClock } from './game/peerBout.ts';
 import {
   ArenaId,
@@ -91,6 +92,7 @@ export type NetMessage =
   | NetControlMsg
   | NetPingMsg
   | NetRosterSyncMsg
+  | {type:'duel_chat';boutId:string;text:string}
   | BoutControl;
 
 export interface NetSnapshot {
@@ -221,6 +223,7 @@ export class MultiplayerManager {
   public peerStyle: FighterStyleId = FighterStyleId.BOXING;
   public peerReady = false;
   public readonly bout = new PeerBout();
+  private readonly duelChat=new DuelChatHistory();
   public wsUrl = '';
   public roster: GroupRoomMember[] = [];
   public myGroupRole: GroupMemberRole | 'none' = 'none';
@@ -794,7 +797,29 @@ export class MultiplayerManager {
     });
   }
 
+  public getDuelChatSnapshot():DuelChatSnapshot {
+    const id=this.bout.id;
+    const link=this.peers.get(this.bout.peerId);
+    const available=!!id&&this.bout.ready&&this.bout.phase!=='waiting'&&this.bout.phase!=='ended'&&link?.dc?.readyState==='open';
+    this.duelChat.useBout(available?id:'');
+    return this.duelChat.snapshot(available);
+  }
+
+  public sendDuelChat(value:string):boolean{
+    const snap=this.getDuelChatSnapshot();
+    const text=cleanDuelChatText(value);
+    const link=this.peers.get(this.bout.peerId);
+    const at=performance.now();
+    if(!snap.available||!text||!link?.dc||link.dc.bufferedAmount>64*1024||!this.duelChat.canAppend('you',at))return false;
+    try{link.dc.send(JSON.stringify({type:'duel_chat',boutId:snap.boutId,text}));}
+    catch{return false;}
+    this.duelChat.append('you',text,at);
+    this.onStatusChange();return true;
+  }
+
   public send(msg: NetMessage, targetPeerId?: string): void {
+    // Text chat only travels through sendDuelChat, never the broadcast route.
+    if(msg.type==='duel_chat')return;
     if (msg.type === 'combat_action' || msg.type === 'pose') {
       const stamp = this.bout.stamp();
       if (!stamp) return;
@@ -972,6 +997,12 @@ export class MultiplayerManager {
             this.peerStyle = champ.styleId;
           }
           this.onStatusChange();
+          return;
+        }
+
+        if(msg.type==='duel_chat'){
+          const snap=this.getDuelChatSnapshot();
+          if(snap.available&&this.bout.matches(link.id,msg.boutId)&&this.duelChat.append('opponent',msg.text,performance.now()))this.onStatusChange();
           return;
         }
 
