@@ -437,20 +437,24 @@ export function buildArenaEnvironment(
     // stays out of the scene. Late arrivals are released on arena changes.
     void new GLTFLoader().loadAsync(OBSIDIAN_COURTYARD).then(({scene}) => {
       if (disposed) { disposeDecorativeAsset(scene); return; }
-      importedAssets.push(scene);
-      scenery.useStone(scene);
-      courtyardDetail?.useCourtyardMaterial(scene);
-      if (installCourtyardSurfaces(scene, outerGround, ringBase)) {
-        outerGroundMat.color.setHex(amber ? 0xcda578 : 0x9aabbb);
-        ringRimMat.color.setHex(amber ? 0xdfbc88 : 0x8c9fb1);
-      }
+      cameraBudget.authoredUpdate(()=>{
+        importedAssets.push(scene);
+        scenery.useStone(scene);
+        courtyardDetail?.useCourtyardMaterial(scene);
+        if (installCourtyardSurfaces(scene, outerGround, ringBase)) {
+          outerGroundMat.color.setHex(amber ? 0xcda578 : 0x9aabbb);
+          ringRimMat.color.setHex(amber ? 0xdfbc88 : 0x8c9fb1);
+        }
+      });
     }, () => { /* Keep local terrain and wood materials. */ });
     const loader = new THREE.TextureLoader();
     void installObsidianFloor(url => loader.loadAsync(url), ringTopMat, () => disposed,
       maps => {
-        importedTextures.push(...maps);
-        ringTopMat.color.setHex(amber ? 0xeac892 : 0xa5bcd0);
-        ringTopMat.roughness = amber ? .95 : .71;
+        cameraBudget.authoredUpdate(()=>{
+          importedTextures.push(...maps);
+          ringTopMat.color.setHex(amber ? 0xeac892 : 0xa5bcd0);
+          ringTopMat.roughness = amber ? .95 : .71;
+        });
       }, textures.darkFloorMap.anisotropy);
     const count = amber ? 48 : 84;
     ambientDrifter = new THREE.InstancedMesh(trackGeo(new THREE.OctahedronGeometry(amber ? .012 : .023, 0)),
@@ -549,7 +553,12 @@ export function buildArenaEnvironment(
     portals.push({ targetArena: target, position: pos, ringMesh });
   });
 
-  cameraBudget.preserveCore(skyMesh,outerGround,ringBase,ringTop);
+  // Emergency is a performance mode, not an empty ring mode. The scenery
+  // is retained in every map; only high-overdraw FX and small loose stones
+  // are expendable. Lamps (including flames), mountains and facades stay.
+  if(ambientDrifter)cameraBudget.omitInEmergency(ambientDrifter);
+  if(courtyardDetail)cameraBudget.omitInEmergency(courtyardDetail.group);
+  if(firelight)cameraBudget.omitInEmergency(firelight.halos,firelight.pools,firelight.embers);
   const setCameraBudget=(active:boolean,emergency=false)=>{
     if(cameraBudget.active===active&&cameraBudget.reducedScenery===emergency)return;
     const changed=cameraBudget.reducedScenery!==emergency;

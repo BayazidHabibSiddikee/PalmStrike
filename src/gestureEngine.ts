@@ -894,8 +894,10 @@ export class GestureEngine {
     let label = assigned.length === 0 ? 'Show Hands' : 'Stance';
     let isEdge = false;
 
+    // Chest height varies with a landscape selfie camera's mounting angle.
+    // Require both knuckles in the useful frame, not a fixed upper-half pose.
     const bothHigh =
-      !!leftLm && !!rightLm && leftLm[9].y < 0.72 && rightLm[9].y < 0.72;
+      !!leftLm && !!rightLm && leftLm[9].y < 0.84 && rightLm[9].y < 0.84;
     const handDist =
       leftLm && rightLm
         ? Math.hypot(leftLm[9].x - rightLm[9].x, leftLm[9].y - rightLm[9].y)
@@ -947,19 +949,37 @@ export class GestureEngine {
     // never reach combat. A special is a deliberate, stationary two-fist
     // pose held briefly and fires once until the pose is released.
     const magicReady=this.specialAvailable();
-    const specialPose = magicReady && bothHigh && leftFist && rightFist && !handsClose;
-    const specialStill = specialPose && assigned.every(hand => hand.continuous) &&
-      leftPower < 0.65 && rightPower < 0.65;
+    // Close fists at the chest are normal when standing farther from a
+    // camera. Measure separation against hand size and distinguish them
+    // from actually crossed/stacked wrists (which keep cross guard).
+    const castSeparation = Math.max(.065, Math.min(.14, avgHandScale * .65));
+    const castHorizontal = leftLm && rightLm ? Math.abs(leftLm[9].x - rightLm[9].x) : 0;
+    const castVertical = leftLm && rightLm ? Math.abs(leftLm[9].y - rightLm[9].y) : 1;
+    const uncrossed = !!leftLm && !!rightLm &&
+      leftLm[9].x > rightLm[9].x && leftLm[0].x > rightLm[0].x;
+    const castGeometry = bothHigh && castHorizontal >= castSeparation &&
+      castVertical <= Math.max(.12, avgHandScale * 1.4) &&
+      castHorizontal >= castVertical * .8 && (!handsClose || uncrossed);
+    const specialPose = magicReady && castGeometry && leftFist && rightFist;
+    const specialQuiet = specialPose && !leftCanPunch && !rightCanPunch &&
+      leftSpeed < .40 && rightSpeed < .40;
+    const specialStill = specialQuiet && assigned.every(hand => hand.continuous);
     if (!specialPose) {
       this.specialPoseSince = null;
-      if ((leftLm && rightLm && handsClose) || (leftLm && (!leftFist || leftLm[9].y >= 0.72)) ||
-          (rightLm && (!rightFist || rightLm[9].y >= 0.72))) this.specialPoseLatched = false;
-    } else if (specialStill) {
-      this.specialPoseSince ??= now;
+      // Missing camera observations and CSS/UI readiness are not release.
+      // A clearly open/lowered hand or a verified crossed guard is.
+      if ((leftLm && rightLm && handsClose && !uncrossed) ||
+          (leftLm && (!leftFist || leftLm[9].y >= 0.84)) ||
+          (rightLm && (!rightFist || rightLm[9].y >= 0.84))) this.specialPoseLatched = false;
+    } else if (!specialQuiet) {
+      this.specialPoseSince = null;
+    } else if (!specialStill) {
+      // Start a new timer after a missed/ambiguous sample. A single frame
+      // can never complete the hold; the next must be a timely continuous
+      // observation, including slower 300–400ms camera cadences.
+      this.specialPoseSince = now;
     } else {
-      // The first two-fist observation starts timing; a later continuous,
-      // stationary observation is still required before it can cast.
-      this.specialPoseSince = this.specialPoseSince===null&&leftPower<.65&&rightPower<.65 ? now : null;
+      this.specialPoseSince ??= now;
     }
 
     // One hand can request a kick with an unmistakable V-sign. No
@@ -1020,9 +1040,9 @@ export class GestureEngine {
       this.specialPoseLatched = true;
       this.holdLabel = 'SPECIAL!';
       this.holdLabelUntil = now + 520;
-    } else if (kickPose || specialStill) {
+    } else if (kickPose || specialPose) {
       moveX = moveZ = 0;
-      if (specialStill) label = this.specialPoseLatched ? 'Release fists to repeat' : 'Hold fists apart · Spell';
+      if (specialPose) label = this.specialPoseLatched ? 'Release fists to repeat' : 'Hold both fists still · Spell';
     } else if (handsClose) {
       move = MoveType.STRONG_GUARD;
       label = 'Cross Guard';

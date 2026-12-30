@@ -588,6 +588,7 @@ test('close guard no longer masks either fist strike through the real gesture/pr
   engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
   provider=new WebcamHandProvider(engine);
   const hub=new InputHub();hub.register(provider);
+  engine.setSpecialAvailability(()=>false);
   await engine.start(fakeStream().stream);
   const frame=(reading:any,dt=50)=>{clock+=dt;(engine as any).applyReading(reading,clock);return hub.poll(0,clock);};
   const pair=(l:number,r:number)=>joinHands(trackedFist(l,0,'Right'),trackedFist(r,0,'Left'));
@@ -836,6 +837,71 @@ test('two fists at chest-height charge only when Chi is ready, even with sparse 
  for(let i=0;i<5;i++)frame();
  expect(moves.filter(m=>m===MoveType.SPECIAL)).toHaveLength(1);
 });
+test('close chest fists cast once with fresh sparse observations, but actual crossed guard and low Chi never cast',async()=>{
+ engine.dispose();
+ let provider:WebcamHandProvider, ready=false;
+ engine=new GestureEngine((move,edge)=>provider?.pushGestureEdge(move,edge),()=>{});
+ engine.setSpecialAvailability(()=>ready);
+ provider=new WebcamHandProvider(engine);const hub=new InputHub();hub.register(provider);
+ await engine.start(fakeStream().stream);
+ const e=engine as any;clock+=1000;
+ const chest=(crossed=false, jitter=0)=>{
+   const pair=joinHands(trackedFist(crossed?.56:.43,0,'Right'),trackedFist(crossed?.43:.56,0,'Left'));
+   pair.landmarks.forEach(lm=>lm.forEach(p=>{p.y+=.125+jitter;}));return pair;
+ };
+ const frame=(sample:any,dt=160)=>{
+   clock+=dt;e.applyReading(sample,clock);return hub.poll(0,clock);
+ };
+ let events:MoveType[]=[];
+ for(let i=0;i<5;i++){
+  const result=frame(chest());
+  expect(result.strongGuardHeld).toBeTrue();
+  events.push(...result.actions.filter(a=>a.pressed).map(a=>a.action));
+ }
+ expect(events).not.toContain(MoveType.SPECIAL);
+ ready=true;
+ events=[];
+ for(let i=0;i<8;i++)events.push(...frame(chest(false,(i%2)*.002),180).actions.filter(a=>a.pressed).map(a=>a.action));
+ expect(events.filter(a=>a===MoveType.SPECIAL)).toEqual([MoveType.SPECIAL]);
+ expect(hub.poll(0,clock).actions).toEqual([]);
+ // A missing frame cannot be mistaken for release; still holding the
+ // same fists after recovery does not send a second special.
+ frame({landmarks:[],handedness:[]});
+ for(let i=0;i<6;i++)events.push(...frame(chest(),180).actions.filter(a=>a.pressed).map(a=>a.action));
+ expect(events.filter(a=>a===MoveType.SPECIAL)).toHaveLength(1);
+ frame(joinHands(openHand(.43,'Right'),openHand(.56,'Left')));
+ for(let i=0;i<8;i++)events.push(...frame(chest(),180).actions.filter(a=>a.pressed).map(a=>a.action));
+ expect(events.filter(a=>a===MoveType.SPECIAL)).toHaveLength(2);
+ // Reset identity so this branch explicitly tests true crossed anatomical
+ // wrists rather than a detector label flip on an existing hand track.
+ frame({landmarks:[],handedness:[]}); clock+=450;
+ events=[];
+ for(let i=0;i<8;i++){
+  const result=frame(chest(true),180);
+  if(i>=2)expect(result.strongGuardHeld).toBeTrue();
+  events.push(...result.actions.filter(a=>a.pressed).map(a=>a.action));
+ }
+ expect(events).not.toContain(MoveType.SPECIAL);
+ hub.dispose();
+});
+
+test('350ms consecutive fresh chest-fist observations can cast, but a stale or isolated observation never completes hold',async()=>{
+ await engine.start(fakeStream().stream);const e=engine as any;
+ const pair=joinHands(trackedFist(.40,0,'Right'),trackedFist(.57,0,'Left'));
+ pair.landmarks.forEach(lm=>lm.forEach(p=>p.y+=.10));
+ clock+=1000;
+ e.applyReading(pair,clock);
+ expect(engine.getSnapshot().move).not.toBe(MoveType.SPECIAL);
+ clock+=500;e.applyReading(pair,clock-450);
+ expect(engine.getSnapshot().move).toBe(MoveType.NONE);
+ clock+=50;e.applyReading(pair,clock);
+ expect(engine.getSnapshot().move).not.toBe(MoveType.SPECIAL);
+ clock+=350;e.applyReading(pair,clock);
+ expect(engine.getSnapshot().move).toBe(MoveType.SPECIAL);
+ clock+=350;e.applyReading(pair,clock);
+ expect(engine.getSnapshot().move).not.toBe(MoveType.SPECIAL);
+});
+
 test('a genuine 12 percent apparent fist growth can register at a sparse 300ms cadence without fake stationary punches',async()=>{
  await engine.start(fakeStream().stream);
  const e=engine as any;clock+=1000;

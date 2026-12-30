@@ -323,11 +323,13 @@ export class PackVfxEngine {
     p1Pos: THREE.Vector3,
     p2Pos: THREE.Vector3,
     particles: CombatParticles,
+    chiDt=dt,
   ): void {
     for (const p of this.projectiles) {
       if (!p.active) continue;
       const newborn=p.life===0;
-      p.life += dt;
+      const elapsed=p.spell===MoveType.SPECIAL?Math.max(0,Math.min(.2,chiDt)):dt;
+      p.life += elapsed;
       if(newborn&&p.keepLaunchFrame)continue; // guaranteed visible launch frame
       if (p.life >= p.maxLife) {
         p.active = false;
@@ -341,7 +343,7 @@ export class PackVfxEngine {
       else this._target.set(tgtBase.x, 1.24, tgtBase.z);
       this._dir.subVectors(this._target, p.group.position);
       const dist = this._dir.length();
-      if (dist <= 0.45 + p.speed * dt) {
+      if (dist <= 0.45 + p.speed * elapsed) {
         const cb = p.onImpact;
         const hitPos = dist > 0.45 ? this._target.clone() : p.group.position.clone();
         p.active = false;
@@ -352,10 +354,10 @@ export class PackVfxEngine {
       }
 
       this._dir.divideScalar(dist);
-      p.group.position.addScaledVector(this._dir, p.speed * dt);
-      this.animateVisual(p,dt,this._dir);
+      p.group.position.addScaledVector(this._dir, p.speed * elapsed);
+      this.animateVisual(p,elapsed,this._dir);
 
-      p.trailTimer -= dt;
+      p.trailTimer -= elapsed;
       if (p.trailTimer <= 0) {
         p.trailTimer = 0.035;
         particles.spawnBurst(p.group.position, p.colorHex, 2, 1.8, 0.55);

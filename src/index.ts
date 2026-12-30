@@ -334,6 +334,7 @@ class PalmStrikeScript extends xb.Script {
   private p1CounterVulnTimer = 0;
   private bufferedMove: MoveType = MoveType.NONE;
   private bufferedTimer = 0;
+  private pendingChiUntil=0; // one verified cast edge, bounded in real time
   private customSeqHistory: Array<{ move: MoveType; time: number }> = [];
   private customProgressSnap: {
     name: string;
@@ -1283,7 +1284,7 @@ class PalmStrikeScript extends xb.Script {
             const changed = ready !== this.cameraHadHands || gSnap.handsDetected !== this.cameraHandCount;
             // Empty but timely results are ordinary hand loss. Drop any
             // queued strike/held controls without stopping the round.
-            if (!gSnap.handsDetected && this.cameraHandCount > 0) this.releaseNetworkInput();
+            if (!gSnap.handsDetected && this.cameraHandCount > 0) this.releaseNetworkInput(false);
             this.cameraHadHands = ready;
             this.cameraHandCount = gSnap.handsDetected;
             if (ready || this.pendingCameraAction && !this.pendingCameraNeedsHands || this.cameraPausePhase !== null) this.runCameraReadyAction();
@@ -1295,7 +1296,7 @@ class PalmStrikeScript extends xb.Script {
         );
 
         engine.setSpecialAvailability(()=>this.phase===GamePhase.TITLE&&this.tutorialOpen ||
-          (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.settingsOpen&&this.localRoundCountdown<=0&&canCastChi(this.playerChi,this.playerChiReserve) && (this.mode==='server_arena'||this.playerMove===MoveType.NONE&&this.playerHitstunTimer<=0));
+          (this.phase===GamePhase.PLAYING||this.phase===GamePhase.TRAINING)&&!this.settingsOpen&&this.localRoundCountdown<=0&&canCastChi(this.playerChi,this.playerChiReserve));
         engine.setSensitivity(this.save.sensitivity);
         engine.setCalibration(this.save.calibration);
         engine.setCalibrationOverlay(this.settingsOpen);
@@ -1747,6 +1748,7 @@ class PalmStrikeScript extends xb.Script {
     this.playerMoveHitDone = false;
     this.bufferedMove = MoveType.NONE;
     this.bufferedTimer = 0;
+    this.pendingChiUntil=0;
     this.playerHeldBlock = false;
     this.playerHeldStrongGuard = false;
     this.playerHitstunTimer = 0;
@@ -2059,7 +2061,8 @@ class PalmStrikeScript extends xb.Script {
     } else this.requestCameraThen(resume, offline || this.authClient.getSnapshot().anonymous===true);
   }
 
-  private releaseNetworkInput(): void {
+  private releaseNetworkInput(clearAcceptedChi=true): void {
+    if(clearAcceptedChi)this.pendingChiUntil=0;
     this.practiceInput.clear();
     this.webcamProvider?.clear();
     this.bufferedMove = MoveType.NONE;
@@ -2243,6 +2246,17 @@ class PalmStrikeScript extends xb.Script {
       this.triggerCallout('CHARGE CHI FIRST');
       return;
     }
+    // A fresh, deliberate spell gesture may arrive during a punch or hit
+    // reaction. Keep only one short-lived request; do not burn Chi or latch
+    // the gesture on a transient animation lockout.
+    if(move===MoveType.SPECIAL&&(this.playerHitstunTimer>0||this.playerMove!==MoveType.NONE)){
+      if(this.pendingChiUntil<=performance.now()){
+        this.pendingChiUntil=performance.now()+1000;
+        this.triggerCallout('CHI · CAST QUEUED');
+      }
+      return;
+    }
+    if(this.pendingChiUntil>performance.now()&&move!==MoveType.SPECIAL)return;
     if (this.playerHitstunTimer > 0) return;
 
     if (this.playerMove !== MoveType.NONE) {
@@ -2254,7 +2268,24 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
+    if(move===MoveType.SPECIAL)this.pendingChiUntil=0;
     this.executePlayerMove(move);
+  }
+
+  private tryQueuedChi(nowMs:number):void {
+    // The deadline is wall-clock based, not a slow simulation timer. An
+    // accepted cast survives ordinary hand loss for this short window but
+    // never survives a pause, new round, blur or orientation change.
+    if(this.pendingChiUntil>0){
+      if(nowMs>=this.pendingChiUntil||!canCastChi(this.playerChi,this.playerChiReserve)){
+        if(nowMs>=this.pendingChiUntil&&canCastChi(this.playerChi,this.playerChiReserve))this.triggerCallout('CAST INTERRUPTED · RETRY');
+        this.pendingChiUntil=0;
+      }
+      else if(this.playerHitstunTimer<=0&&this.playerMove===MoveType.NONE){
+        this.pendingChiUntil=0;
+        this.executePlayerMove(MoveType.SPECIAL);
+      }
+    }
   }
 
   private spendEnemyChi():boolean{
@@ -2301,6 +2332,8 @@ class PalmStrikeScript extends xb.Script {
       this.sound.playSpecial();
       this.camZoomBoost = Math.max(this.camZoomBoost, 6.5);
       this.particles.spawnRing(this._scratchA.copy(this.enemyPos).setY(1.2), 0xff6f4a, 5.2);
+      this.enemyMoveHitDone=true;
+      this.resolveEnemyAttack(move,false);
     } else {
       this.sound.playWhoosh(move === MoveType.LEFT_PUNCH ? 1.04 : 0.88, 0.25);
     }
@@ -2368,6 +2401,8 @@ class PalmStrikeScript extends xb.Script {
       const spent=spendChi(this.playerChi,this.playerChiReserve);
       if(!spent)return;
       this.playerChi=spent.chi;this.playerChiReserve=spent.reserve;this.playerSpellDamage=spent.damage;
+      this.pendingChiUntil=0;
+      this.bufferedMove=MoveType.NONE;this.bufferedTimer=0;
       this.playerRig.setChiAura(chiAuraRatio(this.playerChi,this.playerChiReserve));
       this.trackedTips?.setCharge(spent.reserve);
       for(const side of ['left','right'] as const){
@@ -2400,6 +2435,11 @@ class PalmStrikeScript extends xb.Script {
         color: pack.accentHex || style.auraColor,
         callout: `${pack.specialName.toUpperCase()}!`,
       });
+      // Debit and launch atomically, rather than waiting on a windup that
+      // can be interrupted by an opponent or a slow draw. Keep out-of-range
+      // feedback visible after the cast's normal callout.
+      this.playerMoveHitDone=true;
+      this.resolvePlayerHit();
     } else {
       this.sound.playWhoosh(
         move === MoveType.HEAVY_STRIKE ? 0.72 : move === MoveType.LEFT_PUNCH ? 1.12 : 0.94,
@@ -2717,7 +2757,8 @@ class PalmStrikeScript extends xb.Script {
       this.mode === 'versus' ? this.enemyHeldStrongGuard : this.ai.getDefenseReduction() > 0.7;
     const guardBroken =
       enemyBlocking &&
-      ((isFinisher && branch === 'seismic') || ((!!data.guardBreak || isFinisher) && !isStrongBlock));
+      (strikeMove===MoveType.SPECIAL || (isFinisher && branch === 'seismic') || ((!!data.guardBreak || isFinisher) && !isStrongBlock));
+    if(guardBroken&&strikeMove===MoveType.SPECIAL){this.enemyGuard=0;this.enemyHeldBlock=false;this.enemyHeldStrongGuard=false;}
 
     // P2 timed parry window
     if (this.mode === 'versus' && enemyBlocking && this.p2ParryTimer > 0 && strikeMove !== MoveType.SPECIAL) {
@@ -3053,12 +3094,18 @@ class PalmStrikeScript extends xb.Script {
     const data = MOVE_DATA[move];
     const pack = GAME_PACKS[this.gamePack];
     if (!spellImpact && usesSpellProjectile(move,pack.projectileMode)) {
-      if (dist > data.range * pack.rangeMult + .4) return;
+      if (move!==MoveType.SPECIAL&&dist > data.range * pack.rangeMult + .4) return;
       const origin=this.enemyRig.getGloveWorldPosition(move===MoveType.LEFT_PUNCH?'left':'right',new THREE.Vector3());
       const dark=this.arenaId===ArenaId.DARK_ARENA;
       if(move===MoveType.SPECIAL){
         const damage=this.enemySpellDamage;
-        this.packVfx.launchTwinChi('p2',this.enemyRig.getGloveWorldPosition('left',new THREE.Vector3()),origin,dark,pos=>this.resolveEnemyAttack(move,isP2Finisher,pos,damage));
+        const inRange=dist<=data.range*pack.rangeMult+.35;
+        const direction=this.playerPos.clone().sub(this.enemyPos).setY(0).normalize();
+        const destination=inRange?undefined:this.enemyPos.clone().setY(1.24).addScaledVector(direction,data.range*pack.rangeMult);
+        this.packVfx.launchTwinChi('p2',this.enemyRig.getGloveWorldPosition('left',new THREE.Vector3()),origin,dark,pos=>{
+          if(inRange)this.resolveEnemyAttack(move,isP2Finisher,pos,damage);
+        },destination);
+        this.forceNextCombatDraw=true;
         return;
       }
       this.packVfx.launchProjectile({owner:'p2',origin,spell:move,dark,colorHex:spellColor(move,dark),
@@ -3135,7 +3182,8 @@ class PalmStrikeScript extends xb.Script {
       return;
     }
 
-    const guardBroken = isBlocking && (!!data.guardBreak || isP2Finisher) && !isStrong;
+    const guardBroken = isBlocking && (move===MoveType.SPECIAL || (!!data.guardBreak || isP2Finisher) && !isStrong);
+    if(guardBroken&&move===MoveType.SPECIAL){this.playerGuard=0;this.playerHeldBlock=false;this.playerHeldStrongGuard=false;}
 
     if (isBlocking && !guardBroken) {
       const statBoost = this.getPlayerStatMultipliers();
@@ -4416,6 +4464,7 @@ class PalmStrikeScript extends xb.Script {
       if (this.bufferedTimer <= 0) this.bufferedMove = MoveType.NONE;
     }
 
+    this.tryQueuedChi(nowMs);
     // No manual input ever enters the webcam/network hub, even if a room joins.
     const inputState = this.neutraliseRotatedInput(this.manualPractice && this.phase === GamePhase.TRAINING && this.mode === 'solo'
       ? this.practiceInput.poll(nowMs, this.canUsePracticeInput())
@@ -4715,7 +4764,7 @@ class PalmStrikeScript extends xb.Script {
       if(!this.playerMoveHitDone&&usesSpellProjectile(this.playerMove,GAME_PACKS[this.gamePack].projectileMode))this.packVfx.showCastSigil(this.playerMove,this.playerRig.getGloveWorldPosition(this.playerMove===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),this.p1AnimP,dark);
       if(!this.enemyMoveHitDone&&usesSpellProjectile(this.enemyMove,GAME_PACKS[this.gamePack].projectileMode))this.packVfx.showCastSigil(this.enemyMove,this.enemyRig.getGloveWorldPosition(this.enemyMove===MoveType.LEFT_PUNCH?'left':'right',this._scratchB),this.p2AnimP,dark);
     }
-    this.packVfx.update(dt, this.playerPos, this.enemyPos, this.particles);
+    this.packVfx.update(dt, this.playerPos, this.enemyPos, this.particles,localActive?Math.min(.2,attackClock):dt);
     this.particles.update(dt, xb.core.camera.position);
     this.updateCamera(dt);
     this.captureReplayFrame(dt);

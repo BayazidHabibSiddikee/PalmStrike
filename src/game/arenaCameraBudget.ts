@@ -6,14 +6,19 @@ export class ArenaCameraBudget {
   private enabled=false;
   private emergency=false;
   private readonly hidden=new Map<THREE.Object3D,boolean>();
-  private readonly essential=new Set<THREE.Object3D>();
+  private readonly optional=new Set<THREE.Object3D>();
   private readonly originalMesh=new Map<THREE.Mesh,THREE.Material|THREE.Material[]>();
   private readonly originalLight=new Map<THREE.PointLight,boolean>();
   private readonly simple=new Map<THREE.MeshStandardMaterial,THREE.MeshLambertMaterial>();
   constructor(private readonly root:THREE.Object3D){}
   get active():boolean{return this.enabled;}
   get reducedScenery():boolean{return this.emergency;}
-  preserveCore(...objects:THREE.Object3D[]):void{for(const obj of objects)this.essential.add(obj);}
+  /** Only explicitly tagged ancillary effects/detail may disappear. New scenery
+   * and asynchronously loaded architecture remain visible by default. */
+  omitInEmergency(...objects:THREE.Object3D[]):void{
+    for(const obj of objects)this.optional.add(obj);
+    if(this.emergency){this.restoreVisibility();this.reduceScenery();}
+  }
   setEmergency(active:boolean):void{
     if(active===this.emergency)return;
     this.restoreVisibility();
@@ -21,12 +26,11 @@ export class ArenaCameraBudget {
     if(active)this.reduceScenery();
   }
   private reduceScenery():void{
-    // Under measured multi-hundred-ms contention, preserve the five maps'
-    // own floor, sky, ring and textures but stop submitting optional props.
-    this.root.traverse(obj=>{
-      if(this.essential.has(obj)||!(obj as THREE.Mesh).isMesh)return;
+    // Architecture, terrain silhouettes, ring fixtures and light sources
+    // define the map. Never hide them just because tracking is slow.
+    for(const obj of this.optional){
       this.hidden.set(obj,obj.visible);obj.visible=false;
-    });
+    }
   }
   private restoreVisibility():void{
     for(const [obj,visible] of this.hidden)obj.visible=visible;
@@ -89,7 +93,7 @@ export class ArenaCameraBudget {
   dispose():void{
     this.restoreVisibility();this.emergency=false;this.restore();this.enabled=false;
     for(const material of this.simple.values())material.dispose();
-    this.simple.clear();
+    this.simple.clear();this.optional.clear();
   }
 }
 

@@ -53,9 +53,9 @@ export async function attachDecorativeAsset(
     mesh.receiveShadow = true;
     // Authored sector batches remain frustum culled, not permanent draw calls.
   });
-  own(asset);
   parent.add(asset);
   parent.remove(fallback);
+  own(asset);
   return true;
 }
 

@@ -34,3 +34,21 @@ test('AI opponent cannot cast without charge, and normal difficulty can cast bot
  for(let i=0;i<100;i++)step(false);
  expect(casts).toEqual([30,15]);
 });
+
+test('actual local attack queue keeps a valid cast through hitstun, fires once, and expires safely',async()=>{
+ const source=await Bun.file(new URL('../src/index.ts',import.meta.url)).text();
+ const body=source.slice(source.indexOf('  private queuePlayerAttack('),source.indexOf('  private spendEnemyChi('));
+ const js=new Bun.Transpiler({loader:'ts'}).transformSync('class LocalChiQueue {\n'+body+'\n}');
+ const {GamePhase}=await import('../src/types.ts');let now=1000;
+ const LocalChiQueue=new Function('GamePhase','MoveType','canCastChi','performance',js+';return LocalChiQueue')(GamePhase,MoveType,canCastChi,{now:()=>now});
+ const game:any=new LocalChiQueue();const fired:MoveType[]=[];const callouts:string[]=[];
+ Object.assign(game,{phase:GamePhase.PLAYING,mode:'solo',bossCutsceneTimer:0,localRoundCountdown:0,playerChi:100,playerChiReserve:false,
+  playerMove:MoveType.LEFT_PUNCH,playerHitstunTimer:.3,pendingChiUntil:0,triggerCallout:(x:string)=>callouts.push(x),
+  executePlayerMove:(move:MoveType)=>{fired.push(move);const cast=spendChi(game.playerChi,game.playerChiReserve)!;game.playerChi=cast.chi;game.playerChiReserve=cast.reserve;game.playerMove=move;}});
+ game.queuePlayerAttack(MoveType.SPECIAL);expect(game.pendingChiUntil).toBe(2000);expect(game.playerChi).toBe(100);
+ now=1300;game.queuePlayerAttack(MoveType.SPECIAL);expect(game.pendingChiUntil).toBe(2000);game.tryQueuedChi(now);expect(fired).toEqual([]);
+ game.playerMove=MoveType.NONE;game.playerHitstunTimer=0;now=1500;game.tryQueuedChi(now);game.tryQueuedChi(now);
+ expect(fired).toEqual([MoveType.SPECIAL]);expect(game.playerChi).toBe(50);
+ now=1600;game.queuePlayerAttack(MoveType.SPECIAL);expect(game.pendingChiUntil).toBe(2600);game.playerMove=MoveType.NONE;
+ now=2700;game.tryQueuedChi(now);expect(fired).toHaveLength(1);expect(game.playerChi).toBe(50);expect(callouts.at(-1)).toContain('RETRY');
+});

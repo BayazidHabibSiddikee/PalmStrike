@@ -210,7 +210,7 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     move: MoveType.SPECIAL,
     short: 'Special',
     title: 'Palmstorm Special',
-    instruction: 'At full Chi, raise both closed fists and hold them still for 0.3 seconds to cast. Release the pose before repeating.',
+    instruction: 'When Chi is ready, hold both closed fists still, side-by-side and uncrossed at chest height for 0.3 seconds. Open or lower a hand, then repeat for the second cast.',
     iconSvg: `<svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="#fff0b3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="30" r="18" fill="rgba(247,220,155,0.14)" stroke="#f7dc9b"/><path d="M32 6v6M32 48v6M8 30h6M50 30h6M15 13l4 4M45 43l4 4M49 13l-4 4M19 43l-4 4"/><rect x="19" y="25" width="11" height="11" rx="3" fill="rgba(95,184,255,0.35)" stroke="#5fb8ff"/><rect x="34" y="25" width="11" height="11" rx="3" fill="rgba(255,122,72,0.35)" stroke="#ff7a48"/></svg>`,
   },
 ];
@@ -830,7 +830,7 @@ export class GameHUD {
         <div class="ps-training-row" data-drill="rightPunch"><span>Right fist · Cross</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="block"><span>One open palm · Block</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="strongGuard"><span>Hands together · Guard</span><span>&#9675;</span></div>
-        <div class="ps-training-row" data-drill="special"><span>Full Chi · Both fists high 0.3s</span><span>&#9675;</span></div>
+        <div class="ps-training-row" data-drill="special"><span>Chi ready · Side-by-side fists 0.3s</span><span>&#9675;</span></div>
         <div class="ps-training-row" data-drill="kick"><span id="ps-spell-heavy-hint">Hold index + middle up · Kick</span><span>&#9675;</span></div>
         <label class="ps-sens-wrap">
           <span>Gesture Sensitivity</span>
@@ -2209,7 +2209,7 @@ export class GameHUD {
       } else if (lPose === 'palm' || rPose === 'palm') {
         this.tutCoachEl.textContent = 'Both hands seen — curl them into FISTS and lift them high together!';
       } else {
-        this.tutCoachEl.textContent = 'Lift both fists high near the top half of the preview box together!';
+        this.tutCoachEl.textContent = 'Hold both fists still, side-by-side and uncrossed at chest height for 0.3s. Open or lower a hand before repeating.';
       }
     }
   }
@@ -2813,7 +2813,7 @@ export class GameHUD {
       this.trainingCardEl.querySelector('#ps-spell-heavy-hint')!.textContent = magic
         ? 'Hold V-sign 0.15s · Rune Shatter'
         : snap.gamePack==='hand_combat' ? 'Hold V-sign 0.15s · Kick' : 'Hold V-sign 0.15s · Heavy';
-      for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Full Chi · Both fists high 0.3s':'Full Chi · Both fists high 0.3s']]){
+      for(const [drill,label] of [['leftPunch',magic?'Left fist · Ember Bolt':'Left fist · Jab'],['rightPunch',magic?'Right fist · Arcane Lance':'Right fist · Cross'],['special',magic?'Chi ready · Side-by-side fists 0.3s':'Chi ready · Side-by-side fists 0.3s']]){
         const item=this.trainingCardEl.querySelector<HTMLElement>('[data-drill="'+drill+'"] span');
         if(item&&item.textContent!==label)item.textContent=label;
       }

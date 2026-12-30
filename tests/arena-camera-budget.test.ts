@@ -58,8 +58,19 @@ test('all five combat maps retain authored meshes and restore all original mater
   expect(lowSlots).toBe(pbrSlots);
   for(const r of meshRecords)expect(r.mesh.geometry).toBe(r.geo);
   if(fullCount)expect(arena.ambientDrifter!.count).toBe(Math.ceil(fullCount*.35));
+  const visible=(obj:THREE.Object3D)=>{for(let node:THREE.Object3D|null=obj;node;node=node.parent)if(!node.visible)return false;return true;};
+  const visibleBefore=meshRecords.filter(r=>visible(r.mesh));
+  const permanent=visibleBefore.filter(({mesh})=>mesh!==arena.ambientDrifter&&mesh.parent?.name!=='Obsidian procedural scree'&& !['Flame glow','Warm pools on stone','Rising sparks'].includes(mesh.name));
+  // The four structural base meshes alone are not a map. Every map must
+  // keep its real landmark architecture and natural horizon under pressure.
+  expect(permanent.length).toBeGreaterThan(12);
+  arena.setCameraBudget(true,true);
+  for(const {mesh} of permanent)expect(visible(mesh)).toBeTrue();
+  expect(meshRecords.filter(r=>visible(r.mesh)).length).toBeGreaterThan(12);
+  for(const {mesh} of visibleBefore.filter(r=>!permanent.includes(r)))expect(visible(mesh)).toBeFalse();
   arena.update(1,.016);arena.setCameraBudget(false);
   for(const r of meshRecords)expect(r.mesh.material).toBe(r.material);
+  for(const {mesh} of visibleBefore)expect(visible(mesh)).toBeTrue();
   expect(arena.ambientDrifter?.count??0).toBe(fullCount);
   console.log(id,'scenery PBR slots simplified:',lowSlots,'ambient:',fullCount,'→',Math.ceil(fullCount*.35));
   arena.dispose();
@@ -91,13 +102,14 @@ test('emergency camera quality preserves raster resolution and only hides tagged
  g.dispose();base.dispose();outline.dispose();hidden.dispose();
 });
 
-test('emergency scenery retains core map surfaces and restores previous visibility including late assets',()=>{
- const root=new THREE.Group(),core=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()),decor=core.clone(),hidden=core.clone();
- hidden.visible=false;root.add(core,decor,hidden);
- const budget=new ArenaCameraBudget(root);budget.preserveCore(core);budget.setActive(true);budget.setEmergency(true);
- expect(core.visible).toBeTrue();expect(decor.visible).toBeFalse();expect(hidden.visible).toBeFalse();
- const late=core.clone();budget.authoredUpdate(()=>root.add(late));expect(late.visible).toBeFalse();
- budget.setEmergency(false);expect(decor.visible).toBeTrue();expect(hidden.visible).toBeFalse();expect(late.visible).toBeTrue();
+test('emergency scenery omits only tagged effects, retains untagged late architecture and restores visibility',()=>{
+ const root=new THREE.Group(),core=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial()),decor=core.clone(),hidden=core.clone(),effect=core.clone();
+ const scree=new THREE.Group();scree.add(effect);hidden.visible=false;root.add(core,decor,hidden,scree);
+ const budget=new ArenaCameraBudget(root);budget.omitInEmergency(scree,hidden);budget.setActive(true);budget.setEmergency(true);
+ expect(core.visible).toBeTrue();expect(decor.visible).toBeTrue();expect(hidden.visible).toBeFalse();expect(scree.visible).toBeFalse();
+ const late=new THREE.Group(),lateWall=core.clone();late.add(lateWall);budget.authoredUpdate(()=>root.add(late));expect(late.visible).toBeTrue();expect(lateWall.visible).toBeTrue();expect(lateWall.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+ const lateEffect=core.clone();root.add(lateEffect);budget.omitInEmergency(lateEffect);expect(lateEffect.visible).toBeFalse();
+ budget.setEmergency(false);expect(decor.visible).toBeTrue();expect(hidden.visible).toBeFalse();expect(scree.visible).toBeTrue();expect(lateEffect.visible).toBeTrue();
  budget.dispose();core.geometry.dispose();(core.material as THREE.Material).dispose();
 });
 test('emergency avatar shading preserves skeleton geometry and texture and restores exact material',async()=>{

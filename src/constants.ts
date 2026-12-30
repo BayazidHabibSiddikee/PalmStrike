@@ -168,7 +168,7 @@ export const MOVE_DATA: Record<MoveType, MoveFrameData> = {
     chiGain: 0,
     hitstop: 0.08,
     shake: 0.28,
-    range: 3.1,
+    range: 4.2,
     guardBreak: true,
   },
 };

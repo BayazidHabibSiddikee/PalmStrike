@@ -57,7 +57,10 @@ test('scene replacement is atomic; error retains fallback',async()=>{
  expect(await attachDecorativeAsset(async()=>{throw Error('unavailable')},parent,fallback,()=>false,a=>assets.push(a))).toBe(false);
  expect(parent.children).toEqual([fallback]);expect(assets).toEqual([]);
  const model=new THREE.Group();const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());model.add(mesh);
- expect(await attachDecorativeAsset(async()=>model,parent,fallback,()=>false,a=>assets.push(a))).toBe(true);
+ expect(await attachDecorativeAsset(async()=>model,parent,fallback,()=>false,a=>{
+   expect(parent.children).toEqual([model]); // budget sees attached geometry
+   assets.push(a);
+ })).toBe(true);
  expect(parent.children).toEqual([model]);expect(assets).toEqual([model]);expect(mesh.castShadow&&mesh.receiveShadow&&mesh.frustumCulled).toBe(true);
 });
 test('late model is disposed exactly once after arena exit',async()=>{

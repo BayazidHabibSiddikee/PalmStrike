@@ -35,7 +35,7 @@ const MOVE_SPECS = {
   left_punch: { dmg: 9, range: 1.75, dur: 0.34, chi: 10 },
   right_punch: { dmg: 12, range: 1.85, dur: 0.4, chi: 14 },
   heavy_strike: { dmg: 20, range: 2, dur: 0.62, chi: 18, guardBreak: true },
-  special: { dmg: 28, range: 2.5, dur: 0.72, chi: 0, guardBreak: true },
+  special: { dmg: 28, range: 4.2, dur: 0.72, chi: 0, guardBreak: true },
   dodge_left: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
   dodge_right: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
 };
@@ -287,13 +287,13 @@ function expireHeldInput(fighter, now) {
 function neutralStoredFighter(fighter) {
   // Movement and held guard never survive eviction, even if the last write
   // happened less than one lease ago. Keep accepted attacks and knockback.
-  return {...fighter, inputX:0, inputZ:0, blocking:false, strongGuard:false, parryTimer:0, lastInputAt:0};
+  return {...fighter, inputX:0, inputZ:0, blocking:false, strongGuard:false, parryTimer:0, lastInputAt:0,pendingChiUntil:0};
 }
 
 function resetFighter(fighter) {
   fighter.hp = 100;
   fighter.maxHp = 100;
-  fighter.chi = 30;fighter.chiReserve=false;fighter.spellDamage=30;
+  fighter.chi = 30;fighter.chiReserve=false;fighter.spellDamage=30;fighter.pendingChiUntil=0;
   fighter.guard = 0;
   fighter.move = "none";
   fighter.moveTimer = 0;
@@ -460,6 +460,28 @@ function spendFighterChi(f){
 }
 function gainFighterChi(f,amount){f.chi=f.chiReserve===true?50:Math.min(100,f.chi+amount);}
 
+/** One fresh deliberate Chi request may wait through a short animation
+ * lockout. Charge and release are atomic when the fighter can act.
+ */
+function requestFighterChi(room,f,now){
+  if(room.phase!=="fighting"||room.roundCountdown>0||room.roundTransitionTimer>0||f.ko||!canCastFighterChi(f))return false;
+  if(f.move!=="none"||f.hitstunTimer>0){
+    if(!((f.pendingChiUntil??0)>now))f.pendingChiUntil=now+1000;
+    return true;
+  }
+  f.pendingChiUntil=0;
+  const pack=PACK_TUNING[room.gamePack]||PACK_TUNING.hand_combat;
+  if(!spendFighterChi(f))return false;
+  f.move="special";f.moveTimer=0;f.moveDur=MOVE_SPECS.special.dur/pack.speed;f.hitDone=true;
+  castRoomSpell(room,f,pack);
+  return true;
+}
+function advancePendingChi(room,f,now){
+  if(!((f.pendingChiUntil??0)>0))return;
+  if(now>=(f.pendingChiUntil??0)||f.ko||room.phase!=="fighting"||room.roundCountdown>0||room.roundTransitionTimer>0||!canCastFighterChi(f)){f.pendingChiUntil=0;return;}
+  if(f.move==="none"&&f.hitstunTimer<=0)requestFighterChi(room,f,now);
+}
+
 function spellSpeed(move) {
   return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
 }
@@ -544,7 +566,8 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove,spellDamage) {
       pushEvent(room, { kind: "parry", x: target.x, z: target.z, text: "PARRY!", targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
       continue;
     }
-    const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
+    const guardBroken = blocking && (move==="special"||!!spec.guardBreak && !target.strongGuard);
+    if(guardBroken&&move==="special"){target.guard=0;target.blocking=false;target.strongGuard=false;target.parryTimer=0;}
     if (blocking && !guardBroken) {
       const chip = Math.max(1, Math.round((move==="special"?(spellDamage??attacker.spellDamage??30):spec.dmg*pack.dmg)*(target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (move === "heavy_strike" ? 35 : 18));
@@ -573,6 +596,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove,spellDamage) {
     }
     pushEvent(room, { kind: guardBroken ? "break" : "hit", x: target.x, z: target.z, text: "-" + damage, targetId: target.id, attackerId: attacker.id, ...(spellMove?{spell:spellMove}:{}) });
     if (target.hp <= 0) {
+      target.pendingChiUntil=0;
       target.ko = true;
       clearHeldInput(target);
       target.vx = 0;
@@ -590,7 +614,7 @@ function resolveHit(room, attacker, pack, onlyTarget, spellMove,spellDamage) {
 function stepRoom(room, dt, now = Date.now()) {
   // All held inputs expire before the first fighter can resolve a hit.
   for (const fighter of room.fighters.values()) {
-    if (room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) clearHeldInput(fighter);
+    if (room.phase !== "fighting" || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {clearHeldInput(fighter);fighter.pendingChiUntil=0;}
     else expireHeldInput(fighter, now);
   }
   for (let index = room.events.length - 1; index >= 0; index--) {
@@ -634,6 +658,7 @@ function stepRoom(room, dt, now = Date.now()) {
     fighter.parryTimer = Math.max(0, fighter.parryTimer - dt);
     fighter.dodgeTimer = Math.max(0, fighter.dodgeTimer - dt);
     fighter.hitstunTimer = Math.max(0, fighter.hitstunTimer - dt);
+    advancePendingChi(room,fighter,now);
     if (!fighter.blocking && !fighter.strongGuard && fighter.guard > 0) fighter.guard = Math.max(0, fighter.guard - dt * 15);
     if (fighter.ko) {
       if (room.mode !== "royale" && fighter.respawnTimer > 0) {
@@ -1554,11 +1579,11 @@ export class RoomHub extends DurableObject {
       fighter.blocking = nextBlock;
       fighter.strongGuard = nextGuard;
       const action = typeof msg.action === "string" ? msg.action : "none";
-      if (msg.pressed === true && action !== "none" && action !== "block" &&
+      if(msg.pressed===true&&action==="special"){requestFighterChi(room,fighter,receivedAt);}
+      else if (msg.pressed === true && action !== "none" && action !== "block" &&
         action !== "strong_guard" && fighter.move === "none" && fighter.hitstunTimer <= 0) {
         const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
         if (!spec) return;
-        if(action==="special"&&!spendFighterChi(fighter))return;
         const pack = PACK_TUNING[room.gamePack] || PACK_TUNING.hand_combat;
         fighter.move = action;
         fighter.moveTimer = 0;

@@ -7,10 +7,10 @@ import {CombatParticles} from '../src/particles.ts';
 
 const workerText=await Bun.file(new URL('../cloudflare/worker.js',import.meta.url)).text();
 const W=new Function(workerText.slice(workerText.indexOf('const CODE_CHARS'),workerText.indexOf('export class RoomHub'))+
-  ';return {makeRoom,makeFighter,stepRoom,castRoomSpell,advanceRoomSpells,serializeRoom,restoreRoom,PACK_TUNING,spendFighterChi,gainFighterChi};')();
+  ';return {makeRoom,makeFighter,stepRoom,castRoomSpell,advanceRoomSpells,serializeRoom,restoreRoom,PACK_TUNING,spendFighterChi,gainFighterChi,requestFighterChi,advancePendingChi};')();
 const serverText=await Bun.file(new URL('../server.ts',import.meta.url)).text();
 const serverJs=new Bun.Transpiler({loader:'ts'}).transformSync(serverText.slice(serverText.indexOf('interface PackTuning'),serverText.indexOf('async function main(')));
-const S=new Function(serverJs+';return {stepRoom,castRoomSpell,advanceRoomSpells,PACK_TUNING,spendFighterChi,gainFighterChi};')();
+const S=new Function(serverJs+';return {stepRoom,castRoomSpell,advanceRoomSpells,PACK_TUNING,spendFighterChi,gainFighterChi,requestFighterChi,advancePendingChi};')();
 function room(mode='1v1'){
   const r=W.makeRoom('MAGIC1',mode,'sorcery_clash','a');
   const a=W.makeFighter({id:'a',name:'A',styleId:'boxing'},mode==='royale'?'ffa':'red');
@@ -233,4 +233,45 @@ test('both room implementations spend two reserves and capture 30/15 damage inde
   expect(r.events.filter((e:any)=>e.kind==='hit').map((e:any)=>e.text)).toEqual(['-30','-15']);
   impl.gainFighterChi(a,100);expect(impl.spendFighterChi(a)).toBeTrue();expect(a.spellDamage).toBe(30);
  }
+});
+
+test('charged magic survives busy animation and breaks both guards for exactly 30 then 15 in a normal duel',()=>{
+ for(const impl of [W,S]){
+  const {r,a,b}=room();r.gamePack='hand_combat';a.chi=100;a.move='left_punch';a.hitstunTimer=.2;
+  a.z=-1.8;b.z=1.8;
+  expect(impl.requestFighterChi(r,a,1000)).toBeTrue();
+  expect(a.chi).toBe(100);expect(r.spells).toHaveLength(0);
+  expect(impl.requestFighterChi(r,a,1200)).toBeTrue();expect(a.pendingChiUntil).toBe(2000);
+  a.move='none';a.hitstunTimer=0;
+  impl.advancePendingChi(r,a,1400);
+  expect(a.chi).toBe(50);expect(a.chiReserve).toBeTrue();expect(a.hitDone).toBeTrue();expect(r.spells).toHaveLength(1);
+  expect(r.spells[0].damage).toBe(30);
+  // A counterattack can interrupt the animation but not erase the released orb.
+  a.move='none';a.hitstunTimer=.5;b.strongGuard=true;b.blocking=true;b.guard=99;
+  for(let i=0;i<15;i++)impl.advanceRoomSpells(r,.05,impl.PACK_TUNING.hand_combat);
+  expect(b.hp).toBe(70);expect(b.guard).toBe(0);expect(b.strongGuard).toBeFalse();
+  expect(r.events.filter((e:any)=>e.spell==='special').map((e:any)=>e.text)).toEqual(['-30']);
+  a.hitstunTimer=0;b.blocking=true;b.strongGuard=true;
+  expect(impl.requestFighterChi(r,a,2200)).toBeTrue();expect(a.chi).toBe(0);expect(r.spells[0].damage).toBe(15);
+  for(let i=0;i<15;i++)impl.advanceRoomSpells(r,.05,impl.PACK_TUNING.hand_combat);
+  expect(b.hp).toBe(55);expect(r.events.filter((e:any)=>e.spell==='special').map((e:any)=>e.text)).toEqual(['-30','-15']);
+  expect(impl.requestFighterChi(r,a,3500)).toBeFalse();
+ }
+});
+test('expired or round-invalid buffered Chi gesture cannot consume charge or launch',()=>{
+ for(const impl of [W,S]){
+  const {r,a}=room();a.chi=100;a.hitstunTimer=.5;
+  expect(impl.requestFighterChi(r,a,1000)).toBeTrue();a.hitstunTimer=0;
+  impl.advancePendingChi(r,a,2000);expect(a.chi).toBe(100);expect(r.spells).toHaveLength(0);
+  a.hitstunTimer=.4;expect(impl.requestFighterChi(r,a,3000)).toBeTrue();
+  r.roundCountdown=2;impl.advancePendingChi(r,a,3200);expect(a.pendingChiUntil).toBe(0);expect(a.chi).toBe(100);
+  expect(impl.requestFighterChi(r,a,3200)).toBeFalse();
+ }
+});
+test('slow-render twin Chi travel uses bounded active combat clock and still resolves once',()=>{
+ const fx=new PackVfxEngine(),particles=new CombatParticles(),l=new THREE.Vector3(-.3,1.24,0),r=new THREE.Vector3(.3,1.24,0),target=new THREE.Vector3(0,0,4);
+ let hits=0;fx.launchTwinChi('p1',l,r,false,()=>hits++);
+ fx.update(.05,l,target,particles,.17);expect(fx.captureSpellFrames()).toHaveLength(2);
+ for(let i=0;i<7;i++)fx.update(.05,l,target,particles,.17);
+ expect(hits).toBe(1);fx.dispose();particles.dispose();
 });

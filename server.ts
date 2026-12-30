@@ -32,7 +32,7 @@ const MOVE_SPECS: Record<
   left_punch: { dmg: 9, range: 1.75, dur: 0.34, chi: 10 },
   right_punch: { dmg: 12, range: 1.85, dur: 0.4, chi: 14 },
   heavy_strike: { dmg: 20, range: 2.0, dur: 0.62, chi: 18, guardBreak: true },
-  special: { dmg: 28, range: 2.5, dur: 0.72, chi: 0, guardBreak: true },
+  special: { dmg: 28, range: 4.2, dur: 0.72, chi: 0, guardBreak: true },
   dodge_left: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
   dodge_right: { dmg: 0, range: 0, dur: 0.34, chi: 0 },
 };
@@ -50,6 +50,7 @@ interface ServerFighter {
   chi: number;
   chiReserve?:boolean;
   spellDamage?:30|15;
+  pendingChiUntil?:number;
   guard: number;
   move: string;
   moveTimer: number;
@@ -219,7 +220,7 @@ function expireHeldInput(f: ServerFighter, now: number): void {
 function resetFighterForFight(f: ServerFighter): void {
   f.hp = 100;
   f.maxHp = 100;
-  f.chi = 30;f.chiReserve=false;f.spellDamage=30;
+  f.chi = 30;f.chiReserve=false;f.spellDamage=30;f.pendingChiUntil=0;
   f.guard = 0;
   f.move = 'none';
   f.moveTimer = 0;
@@ -329,7 +330,7 @@ function broadcastRoom(room: ArenaRoom): void {
 function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
   // Expire every fighter before resolving any hit (independent of iteration order).
   for (const f of room.fighters.values()) {
-    if (room.phase !== 'fighting' || room.roundCountdown > 0 || room.roundTransitionTimer > 0) clearHeldInput(f);
+    if (room.phase !== 'fighting' || room.roundCountdown > 0 || room.roundTransitionTimer > 0) {clearHeldInput(f);f.pendingChiUntil=0;}
     else expireHeldInput(f, now);
   }
   // Expire transient combat events
@@ -379,6 +380,7 @@ function stepRoom(room: ArenaRoom, dt: number, now = Date.now()): void {
     if (f.parryTimer > 0) f.parryTimer = Math.max(0, f.parryTimer - dt);
     if (f.dodgeTimer > 0) f.dodgeTimer = Math.max(0, f.dodgeTimer - dt);
     if (f.hitstunTimer > 0) f.hitstunTimer = Math.max(0, f.hitstunTimer - dt);
+    advancePendingChi(room,f,now);
     if (!f.blocking && !f.strongGuard && f.guard > 0) {
       f.guard = Math.max(0, f.guard - dt * 15);
     }
@@ -561,6 +563,28 @@ function spendFighterChi(f:ServerFighter):boolean{
 }
 function gainFighterChi(f:ServerFighter,amount:number):void{f.chi=f.chiReserve===true?50:Math.min(100,f.chi+amount);}
 
+/** One fresh deliberate Chi request may wait through a short animation
+ * lockout. Charge and release are atomic when the fighter can act.
+ */
+function requestFighterChi(room:ArenaRoom,f:ServerFighter,now:number):boolean{
+  if(room.phase!=="fighting"||room.roundCountdown>0||room.roundTransitionTimer>0||f.ko||!canCastFighterChi(f))return false;
+  if(f.move!=="none"||f.hitstunTimer>0){
+    if(!((f.pendingChiUntil??0)>now))f.pendingChiUntil=now+1000;
+    return true;
+  }
+  f.pendingChiUntil=0;
+  const pack=PACK_TUNING[room.gamePack]||PACK_TUNING.hand_combat;
+  if(!spendFighterChi(f))return false;
+  f.move="special";f.moveTimer=0;f.moveDur=MOVE_SPECS.special.dur/pack.speed;f.hitDone=true;
+  castRoomSpell(room,f,pack);
+  return true;
+}
+function advancePendingChi(room:ArenaRoom,f:ServerFighter,now:number){
+  if(!((f.pendingChiUntil??0)>0))return;
+  if(now>=(f.pendingChiUntil??0)||f.ko||room.phase!=="fighting"||room.roundCountdown>0||room.roundTransitionTimer>0||!canCastFighterChi(f)){f.pendingChiUntil=0;return;}
+  if(f.move==="none"&&f.hitstunTimer<=0)requestFighterChi(room,f,now);
+}
+
 function spellSpeed(move:string):number {
   return move === "special" ? 12.2 : move === "heavy_strike" ? 9.2 : 11;
 }
@@ -664,7 +688,8 @@ function resolveAuthoritativeHit(
       continue;
     }
 
-    const guardBroken = blocking && !!spec.guardBreak && !target.strongGuard;
+    const guardBroken = blocking && (move==='special'||!!spec.guardBreak && !target.strongGuard);
+    if(guardBroken&&move==='special'){target.guard=0;target.blocking=false;target.strongGuard=false;target.parryTimer=0;}
     if (blocking && !guardBroken) {
       const chip = Math.max(1, Math.round((move==="special"?(spellDamage??attacker.spellDamage??30):spec.dmg*pack.dmg)*(target.strongGuard ? 0.14 : 0.28)));
       target.guard = Math.min(100, target.guard + (move === 'heavy_strike' ? 35 : 18));
@@ -721,6 +746,7 @@ function resolveAuthoritativeHit(
     });
 
     if (target.hp <= 0) {
+      target.pendingChiUntil=0;
       target.ko = true;
       clearHeldInput(target);
       target.vx = 0;
@@ -1110,6 +1136,7 @@ async function main(): Promise<void> {
         f.strongGuard = nextGuard;
 
         const action = typeof msg.action === 'string' ? msg.action : 'none';
+        if(msg.pressed===true&&action==='special'){requestFighterChi(room,f,receivedAt);return;}
         if (
           msg.pressed === true &&
           action !== 'none' &&
@@ -1120,7 +1147,6 @@ async function main(): Promise<void> {
         ) {
           const spec = Object.hasOwn(MOVE_SPECS, action) ? MOVE_SPECS[action] : undefined;
           if (!spec) return;
-          if(action==='special'&&!spendFighterChi(f))return;
           const pack = PACK_TUNING[room.gamePack] ?? PACK_TUNING.hand_combat;
           f.move = action;
           f.moveTimer = 0;
