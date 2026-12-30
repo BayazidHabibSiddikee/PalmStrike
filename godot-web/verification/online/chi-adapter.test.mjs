@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {compactChi} from '../../web/anonymous-room.mjs';
+const a={id:'a'},b={id:'b'};
+const s={id:1,move:'special',ownerId:'a',targetId:'b',x:0,z:1};
+const e={id:4,kind:'hit',spell:'special',attackerId:'a',targetId:'b',x:0,z:2,text:'-30'};
+const state={phase:'fighting',roundCountdown:0,roundTransitionTimer:0,spells:[s,s,{...s,id:2,x:Infinity},{...s,id:3,ownerId:'unknown'},{...s,id:4,move:'left_punch'}],events:[e,e,{...e,id:5,text:'-15'},{...e,id:6,spell:'left_punch'}]};
+assert.deepEqual(compactChi(state,a,b),{spells:[[1,0,1,0,1]],events:[[4,0,1,0,2,30],[5,0,1,0,2,15]]});
+assert.deepEqual(compactChi(state,b,a).spells,[[1,1,0,0,1]]);
+assert.deepEqual(compactChi({...state,roundCountdown:2},a,b),{spells:[],events:[]});
+assert.deepEqual(compactChi({...state,roundTransitionTimer:1},a,b).spells,[]);
+assert.deepEqual(compactChi(state,a,null),{spells:[],events:[]});
+assert.equal(compactChi({...state,events:[{...e,text:'-922'}]},a,b).events[0][5],0);
+assert.equal(compactChi({...state,spells:Array.from({length:30},(_,i)=>({...s,id:i+1}))},a,b).spells.length,8);
+console.log('Chi compact snapshot validation PASS');

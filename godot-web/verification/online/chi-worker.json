@@ -1,0 +1,31 @@
+{
+  "castDamage": [
+    30,
+    15
+  ],
+  "thirdRejected": true,
+  "serverHP": 55,
+  "serverChi": 0,
+  "views": [
+    {
+      "casts": [
+        1,
+        2
+      ],
+      "impacts": [
+        30,
+        15
+      ]
+    },
+    {
+      "casts": [
+        1,
+        2
+      ],
+      "impacts": [
+        30,
+        15
+      ]
+    }
+  ]
+}

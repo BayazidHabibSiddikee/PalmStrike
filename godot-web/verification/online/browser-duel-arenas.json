@@ -1,0 +1,122 @@
+{
+  "arena": "amber_aqueduct",
+  "start": [
+    {
+      "arena": "amber_aqueduct",
+      "arena_ready": true,
+      "chi": [
+        30,
+        30
+      ],
+      "countdown": 0,
+      "health": [
+        100,
+        100
+      ],
+      "impact_count": 0,
+      "kind": "online_ack",
+      "moves": [
+        "GUARD",
+        "GUARD"
+      ],
+      "opponent": true,
+      "phase": "fighting",
+      "position": [
+        0,
+        0.360000014305115
+      ],
+      "round": 1,
+      "seq": 192,
+      "spell_count": 0
+    },
+    {
+      "arena": "amber_aqueduct",
+      "arena_ready": true,
+      "chi": [
+        30,
+        30
+      ],
+      "countdown": 0,
+      "health": [
+        100,
+        100
+      ],
+      "impact_count": 0,
+      "kind": "online_ack",
+      "moves": [
+        "GUARD",
+        "GUARD"
+      ],
+      "opponent": true,
+      "phase": "fighting",
+      "position": [
+        0,
+        -0.360000014305115
+      ],
+      "round": 1,
+      "seq": 196,
+      "spell_count": 0
+    }
+  ],
+  "both": [
+    {
+      "arena": "amber_aqueduct",
+      "arena_ready": true,
+      "chi": [
+        48,
+        48
+      ],
+      "countdown": 0,
+      "health": [
+        80,
+        80
+      ],
+      "impact_count": 0,
+      "kind": "online_ack",
+      "moves": [
+        "GUARD",
+        "KICK"
+      ],
+      "opponent": true,
+      "phase": "fighting",
+      "position": [
+        0,
+        0.465589225292206
+      ],
+      "round": 1,
+      "seq": 297,
+      "spell_count": 0
+    },
+    {
+      "arena": "amber_aqueduct",
+      "arena_ready": true,
+      "chi": [
+        48,
+        48
+      ],
+      "countdown": 0,
+      "health": [
+        80,
+        80
+      ],
+      "impact_count": 0,
+      "kind": "online_ack",
+      "moves": [
+        "GUARD",
+        "GUARD"
+      ],
+      "opponent": true,
+      "phase": "fighting",
+      "position": [
+        0,
+        -0.471199989318848
+      ],
+      "round": 1,
+      "seq": 302,
+      "spell_count": 0
+    }
+  ],
+  "serverHP": 20,
+  "departed": true,
+  "localDamageRejected": true
+}

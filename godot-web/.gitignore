@@ -1,0 +1,15 @@
+.godot/
+assets/private/
+node_modules/
+dist/
+*.vrm
+*.glb
+*.wasm
+*.wasm.gz
+*.pck
+*.task
+*.apk
+*.zip
+*.png
+*.jpg
+*.log

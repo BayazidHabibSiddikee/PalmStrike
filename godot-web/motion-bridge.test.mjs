@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {makeMotionBridge} from "./motion-bridge.mjs";
+let now=1000;const packets=[];
+const bridge=makeMotionBridge(x=>packets.push(JSON.parse(x)),()=>now);
+assert(bridge({moveX:.6,moveZ:-.8},950));
+assert(!bridge({moveX:1,moveZ:0},950));
+assert(!bridge({moveX:2,moveZ:0},960));
+assert(!bridge({moveX:0,moveZ:NaN},960));
+assert(!bridge({moveX:0,moveZ:0},1001));
+now=1400;
+assert(!bridge({moveX:0,moveZ:1},1000));
+assert(bridge({moveX:0,moveZ:0},1399));
+assert.deepEqual(packets.map(p=>[p.seq,p.age_ms,p.x,p.z]),[[1,50,.6,-.8],[2,1,0,0]]);
+console.log("Motion bridge: PASS");

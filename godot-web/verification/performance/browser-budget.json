@@ -1,0 +1,130 @@
+{
+  "cinematic": {
+    "frames": [
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 6,
+        "p50": 429.4,
+        "p90": 457.2,
+        "primitives": 485942
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 5,
+        "p50": 522.2,
+        "p90": 656.1,
+        "primitives": 485942
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 6,
+        "p50": 412.5,
+        "p90": 438.9,
+        "primitives": 485942
+      }
+    ],
+    "quality": {
+      "kind": "render_quality",
+      "level": "Cinematic",
+      "mode": "Cinematic",
+      "scale": 1,
+      "shadows": true
+    },
+    "arena": "amber_aqueduct"
+  },
+  "smooth": {
+    "frames": [
+      {
+        "camera_pressure": 0,
+        "draws": 75,
+        "kind": "render_budget",
+        "level": "Smooth",
+        "n": 7,
+        "p50": 468.1,
+        "p90": 962.9,
+        "primitives": 186082
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 75,
+        "kind": "render_budget",
+        "level": "Smooth",
+        "n": 14,
+        "p50": 147.5,
+        "p90": 169,
+        "primitives": 186082
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 75,
+        "kind": "render_budget",
+        "level": "Smooth",
+        "n": 13,
+        "p50": 149.2,
+        "p90": 172,
+        "primitives": 186082
+      }
+    ],
+    "quality": {
+      "kind": "render_quality",
+      "level": "Smooth",
+      "mode": "Smooth",
+      "scale": 0.649999976158142,
+      "shadows": false
+    },
+    "arena": "amber_aqueduct"
+  },
+  "restore": {
+    "frames": [
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 7,
+        "p50": 372.8,
+        "p90": 439.1,
+        "primitives": 485942
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 5,
+        "p50": 344.7,
+        "p90": 630.3,
+        "primitives": 485942
+      },
+      {
+        "camera_pressure": 0,
+        "draws": 156,
+        "kind": "render_budget",
+        "level": "Cinematic",
+        "n": 6,
+        "p50": 389.1,
+        "p90": 412.7,
+        "primitives": 485942
+      }
+    ],
+    "quality": {
+      "kind": "render_quality",
+      "level": "Cinematic",
+      "mode": "Cinematic",
+      "scale": 1,
+      "shadows": true
+    },
+    "arena": "amber_aqueduct"
+  },
+  "autoPressure": true,
+  "errors": []
+}
